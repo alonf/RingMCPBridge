@@ -184,6 +184,20 @@ describe("OutboxStore", () => {
     expect(resent[0]?.body).toMatchObject({ name: "sent before the restart" });
   });
 
+  it("keeps the last synchronized event rules through an offline restart", async () => {
+    const path = join(folder, "outbox.db");
+    const before = await open(path);
+    expect(await before.savedEventRules(signal)).toEqual([]);
+    const rules = [
+      { location_id: "house", camera_id: "camera", action: "drop" },
+    ] as const;
+    await before.saveEventRules(rules, signal);
+    await before.close();
+    const after = await open(path);
+    expect(await after.savedEventRules(signal)).toEqual(rules);
+    await after.saveEventRules([], signal);
+    expect(await after.savedEventRules(signal)).toEqual([]);
+  });
   it("keeps state versions increasing across a restart", async () => {
     const path = join(folder, "outbox.db");
     const before = await open(path);

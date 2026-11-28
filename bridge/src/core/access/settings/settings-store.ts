@@ -29,6 +29,8 @@ import {
   signingKeyId,
 } from "../../../utilities/security/index.ts";
 import type { PublicSigningKey } from "../../../utilities/security/index.ts";
+import { householdRules, changeHouseholdRule } from "./household-rules.ts";
+import type { EventRule } from "../../../utilities/config/index.ts";
 import { SettingsStoreError } from "./settings-store-error.ts";
 
 /** How long a pending enrollment request waits for the owner (PT-32): 10 minutes. */
@@ -453,6 +455,24 @@ export class SettingsStore {
   }
 
   /** The global battery threshold, in percent (FR-001): the owner's, or the configured default. */
+  eventRules(signal: AbortSignal) {
+    return householdRules(this.#store, signal);
+  }
+  changeEventRule(
+    rule: EventRule,
+    remove: boolean,
+    revision: string,
+    signal: AbortSignal,
+  ) {
+    return changeHouseholdRule(
+      this.#store,
+      rule,
+      remove,
+      revision,
+      this.#clock.now(),
+      signal,
+    );
+  }
   async batteryThresholdPct(signal: AbortSignal): Promise<number> {
     const row = await this.#guard(
       signal,

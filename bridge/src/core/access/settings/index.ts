@@ -26,3 +26,15 @@ export type {
 /** The error every operation throws: `unavailable` or `failed`. */
 export { SettingsStoreError } from "./settings-store-error.ts";
 export type { SettingsStoreErrorKind } from "./settings-store-error.ts";
+
+export {
+  clientWantsEvent,
+  savePushRule,
+  type PushRule,
+} from "./push-preferences.ts";
+
+export {
+  householdRules,
+  changeHouseholdRule,
+  rulesRevision,
+} from "./household-rules.ts";

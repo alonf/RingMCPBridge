@@ -1,3 +1,4 @@
+import { clientWantsEvent } from "../core/access/settings/index.ts";
 // Mode H's core as a service (T027 part 4): the HTTP server in front of the core's components. It
 // takes its database, secrets and owner sign-in already made, so the tests start it on SQLite with
 // a stand-in Entra; `core.ts` makes the real ones (Azure SQL, Key Vault, Entra).
@@ -214,6 +215,8 @@ export async function startCoreService(
           keptFromSharedLocation(core.priorityPolicy, kind))
       );
     },
+    clientWants: (client, event, fallback, signal) =>
+      clientWantsEvent(store, client, event, fallback, signal),
     clientAllowed: (clientId, read) => issuer.allowsClient(clientId, read),
     deviceLabel: async (deviceId, read) => {
       const device = await core.state.device(deviceId, read);
@@ -246,6 +249,25 @@ export async function startCoreService(
       state: core.state,
       settings: core.settings,
       publicUrl,
+      deploymentRules: settings.eventRules,
+      rulesChanged: () =>
+        core.links.pairedSession?.syncRules() ?? Promise.resolve(),
+      canDirect: () => core.links.pairedSession?.directCapable === true,
+      direct: (read, signal) =>
+        core.links.pairedSession?.directRead(read, signal) ??
+        Promise.resolve({ status: "unavailable", code: "HOME_OFFLINE" }),
+      locateEvent: async (id, signal) => {
+        const row = await store.get(
+          {
+            sql: "SELECT location_id,device_id FROM event WHERE event_id=@id",
+            params: { id },
+          },
+          signal,
+        );
+        return typeof row?.device_id === "string"
+          ? { location_id: String(row.location_id), device_id: row.device_id }
+          : undefined;
+      },
       eventMatches: (home, camera, event, signal) =>
         eventLog.fromCamera(store, home, camera, event, signal),
       source:
@@ -279,7 +301,9 @@ export async function startCoreService(
       logger,
       events: delivery,
       get media() {
-        return resources.eventMediaSource || core.links.mediaSource
+        return resources.eventMediaSource ||
+          core.links.mediaSource ||
+          core.links.pairedSession?.directCapable
           ? media
           : undefined;
       },

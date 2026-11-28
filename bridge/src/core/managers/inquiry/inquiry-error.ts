@@ -13,7 +13,11 @@
  * - `failed`: something the bridge did not expect, such as a row State did not write (`INTERNAL`).
  */
 export type InquiryErrorKind =
-  "invalid_argument" | "not_found" | "unavailable" | "failed";
+  | "ring_unavailable"
+  | "invalid_argument"
+  | "not_found"
+  | "unavailable"
+  | "failed";
 
 /** What an `invalid_argument` error tells the agent, so it can ask again. */
 export interface InquiryErrorDetails {

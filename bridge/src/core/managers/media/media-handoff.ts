@@ -1,3 +1,8 @@
+import { rulesRevision } from "../../access/settings/index.ts";
+import type { EventRule } from "../../../utilities/config/index.ts";
+import { randomUUID } from "node:crypto";
+import type { DirectRead } from "../../../connector/clients/core-link/messages/index.ts";
+import type { DirectResult } from "../../clients/connector-link/messages/index.ts";
 import { readFile } from "node:fs/promises";
 import { MediaRepresentationUnavailable } from "../../access/media/index.ts";
 import type {
@@ -16,6 +21,16 @@ import type {
 import type { StateStore } from "../../access/state/index.ts";
 import { untilAborted } from "../../../utilities/query-layer/index.ts";
 
+type CaptureTool = "get_frame" | "get_burst" | "get_clip";
+interface CaptureInput {
+  device_id?: string;
+  event_id?: string;
+  seconds?: number;
+  count?: number;
+  max_age_s?: number;
+  fresh?: boolean;
+  cacheOnly?: boolean;
+}
 export interface ShareRequest {
   location_id: string;
   device_id: string;
@@ -91,6 +106,14 @@ interface Dependencies {
   state: StateStore;
   settings: SettingsStore;
   source?: EventMediaSource;
+  rulesChanged?: () => Promise<void>;
+  deploymentRules?: readonly EventRule[] | undefined;
+  canDirect?: () => boolean;
+  direct?: (read: DirectRead, signal: AbortSignal) => Promise<DirectResult>;
+  locateEvent?: (
+    id: string,
+    signal: AbortSignal,
+  ) => Promise<{ location_id: string; device_id: string } | undefined>;
   sharedPersonEventsAllowed: boolean;
   publicUrl: string;
   eventMatches: (
@@ -210,6 +233,205 @@ export class MediaHandoff {
     if (!policy.enabled) throw denied("camera_disabled");
     if (!approval) throw denied("approval_missing");
     return { policy, approval, zone: location.time_zone };
+  }
+  async householdFilters(signal: AbortSignal) {
+    const saved = await this.deps.settings.eventRules(signal);
+    return {
+      saved,
+      defaults: this.deps.deploymentRules ?? [],
+      revision: rulesRevision(saved),
+    };
+  }
+  async changeRule(
+    rule: EventRule,
+    remove: boolean,
+    revision: string,
+    signal: AbortSignal,
+  ) {
+    if (!(await this.deps.state.location(rule.location_id, signal)))
+      throw denied("household_unknown");
+    if ("camera_id" in rule)
+      await this.checkCamera(rule.location_id, rule.camera_id, signal);
+    const result = await this.deps.settings.changeEventRule(
+      rule,
+      remove,
+      revision,
+      signal,
+    );
+    if (result === "saved") await this.deps.rulesChanged?.();
+    return result;
+  }
+  get supportsDirect() {
+    return this.deps.canDirect?.() ?? false;
+  }
+  direct(
+    input: CaptureInput,
+    tool: CaptureTool,
+    client: string,
+    requestSignal: AbortSignal,
+  ) {
+    const signal = AbortSignal.any([requestSignal, this.deps.lifetime.signal]);
+    signal.throwIfAborted();
+    return this.deps.lifetime.track(this.capture(input, tool, client, signal));
+  }
+  private async capture(
+    input: CaptureInput,
+    tool: CaptureTool,
+    client: string,
+    signal: AbortSignal,
+  ) {
+    const deps = this.deps;
+    const event = input.event_id
+      ? await deps.locateEvent?.(input.event_id, signal)
+      : undefined;
+    const id = event?.device_id ?? input.device_id;
+    const camera = id && (await deps.state.device(id, signal));
+    if (
+      !camera ||
+      (input.event_id && event?.location_id !== camera.location_id)
+    )
+      return { status: "unavailable", code: "NOT_FOUND" } as const;
+    const home = camera.location_id,
+      device = camera.device_id;
+    const captureAccess = async () => {
+      try {
+        return await this.access(home, device, client, signal);
+      } catch (error) {
+        if (error instanceof MediaDenied)
+          await deps.tickets.audit(
+            {
+              location_id: home,
+              device_id: device,
+              requester: client,
+              receiver: client,
+              ...(input.event_id && { event_id: input.event_id }),
+              operation: "share",
+              outcome: "denied",
+              ...(error.reason && { denialReason: error.reason }),
+            },
+            AbortSignal.timeout(30000),
+          );
+        throw error;
+      }
+    };
+    const access = await captureAccess();
+    const base = {
+      householdId: home,
+      cameraId: device,
+      batteryCap: access.policy.batteryCap ?? 6,
+    };
+    let read: DirectRead;
+    if (tool === "get_frame")
+      read = {
+        operation: "frame",
+        ...base,
+        fresh: input.fresh ?? false,
+        cacheOnly: input.cacheOnly ?? false,
+        ...(input.max_age_s !== undefined && { maxAge: input.max_age_s }),
+      };
+    else if (tool === "get_burst")
+      read = { operation: "burst", ...base, count: input.count ?? 5 };
+    else if (input.event_id)
+      read = {
+        operation: "event_clip",
+        householdId: home,
+        cameraId: device,
+        eventId: input.event_id,
+        sound: access.policy.sound,
+      };
+    else
+      read = {
+        operation: "clip",
+        ...base,
+        seconds: input.seconds ?? 1,
+        sound: access.policy.sound,
+      };
+    const result = await deps.direct?.(read, signal);
+    if (!result || result.status === "history")
+      return { status: "unavailable", code: "HOME_OFFLINE" } as const;
+    if (result.status === "unavailable") return result;
+    const verify = async () => {
+      const current = await captureAccess();
+      if (
+        current.policy.generation !== access.policy.generation ||
+        current.approval !== access.approval
+      )
+        throw denied("approval_changed");
+    };
+    await verify();
+    if (
+      (result.hasSound && !access.policy.sound) ||
+      (tool === "get_clip" && !result.clip)
+    )
+      throw denied("recorded_sound_disabled");
+    const captureId = input.event_id ?? randomUUID();
+    let uri: string | undefined, itemId: string | undefined;
+    if (result.clip && tool === "get_clip") {
+      const bytes = Buffer.from(result.clip, "base64");
+      const item = await deps.media.stage(
+        {
+          householdId: home,
+          cameraId: device,
+          eventId: captureId,
+          kind: "clip",
+          capturedAt: result.capturedAt,
+          hasSound: !!result.hasSound,
+        },
+        () => Promise.resolve({ length: bytes.length, body: [bytes] }),
+        signal,
+      );
+      await verify();
+      const ticket = await deps.tickets.issue(
+        item.id,
+        client,
+        access.policy.generation,
+        access.approval,
+        item.expiresAt,
+        signal,
+      );
+      const url = new URL("/media/items/" + item.id, deps.publicUrl);
+      url.searchParams.set("grant", ticket.token);
+      uri = url.href;
+      itemId = item.id;
+    }
+    await deps.tickets.audit(
+      {
+        location_id: home,
+        device_id: device,
+        event_id: captureId,
+        requester: client,
+        receiver: client,
+        operation: "share",
+        outcome: "allowed",
+        ...(itemId && { item: itemId }),
+      },
+      signal,
+    );
+    return {
+      status: "ready",
+      frames: result.frames,
+      zone: access.zone,
+      capturedAt: result.capturedAt,
+      source: result.source,
+      data: {
+        device_id: device,
+        media_id: itemId ?? captureId,
+        ...(tool === "get_frame" && { source: result.source }),
+        ...(tool === "get_burst" && {
+          frames: result.frames.map((frame, i) => ({
+            media_id: captureId + "-" + String(i),
+            offset_ms: frame.offset_ms,
+          })),
+        }),
+        ...(uri && {
+          uri,
+          mime_type: "video/mp4",
+          duration_s: result.duration,
+          has_sound: !!result.hasSound,
+          key_frame_count: result.frames.length,
+        }),
+      },
+    } as const;
   }
   async testImage(
     home: string,

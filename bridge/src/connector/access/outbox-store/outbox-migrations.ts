@@ -79,4 +79,13 @@ export const OUTBOX_MIGRATIONS: readonly Migration<"sqlite">[] = [
       ],
     },
   },
+  {
+    version: 5,
+    name: "last-household-event-rules",
+    statements: {
+      sqlite: [
+        "CREATE TABLE home_event_rules (id INTEGER PRIMARY KEY CHECK(id=1), rules TEXT NOT NULL) STRICT",
+      ],
+    },
+  },
 ];

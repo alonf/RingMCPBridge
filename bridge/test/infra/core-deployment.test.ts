@@ -26,6 +26,7 @@ const LEFT_AT_DEFAULT: ReadonlySet<string> = new Set([
   SETTING_VARIABLES.readsPerHour,
   SETTING_VARIABLES.clipsPerHour,
   SETTING_VARIABLES.framesPerHour,
+  SETTING_VARIABLES.batteryThresholds,
   SETTING_VARIABLES.batteryThresholdPct,
   SETTING_VARIABLES.staleAfterS,
   SETTING_VARIABLES.eventRetentionDays,

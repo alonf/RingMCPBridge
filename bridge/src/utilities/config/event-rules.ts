@@ -59,7 +59,25 @@ interface SourceEvent {
   readonly kind: string;
 }
 
-function ruleSource(rule: EventRule): string {
+export function mergeEventRules(
+  base: readonly EventRule[] | undefined,
+  overrides: readonly EventRule[],
+) {
+  const result = [...(base ?? [])];
+  for (const rule of overrides) {
+    const index = result.findIndex(
+      (item) =>
+        item.location_id === rule.location_id &&
+        ruleSource(item) === ruleSource(rule) &&
+        item.kind === rule.kind,
+    );
+    if (index >= 0) result.splice(index, 1);
+    result.push(rule);
+  }
+  return result;
+}
+
+export function ruleSource(rule: EventRule): string {
   if ("camera_id" in rule) return "camera:" + rule.camera_id;
   if ("sensor_type" in rule) return "sensor:" + rule.sensor_type;
   return "alarm";

@@ -6,6 +6,9 @@ import {
   RING_CALL_LIMITS,
   RingCallGate,
 } from "../connector/access/ring-adapter/call-limits.ts";
+import { join } from "node:path";
+import { DirectCapture } from "../connector/access/ring-adapter/direct-capture.ts";
+import { directHistory } from "../connector/access/ring-adapter/direct-history.ts";
 import { RingApiAdapter } from "../connector/access/ring-adapter/ring-api-adapter.ts";
 import { createRingClient } from "../connector/access/ring-adapter/ring-client.live.ts";
 import type { EventRule } from "../utilities/config/index.ts";
@@ -48,7 +51,20 @@ export async function openRingHome(
     saveRefreshToken: (token) => file.update({ ringRefreshToken: token }),
     onConnectionStuck,
   });
+  const capture = new DirectCapture(
+    ring,
+    settings.ffmpegPath,
+    () => clock.now(),
+    join(settings.dataDir, "capture-usage.sqlite"),
+  );
   return {
+    directRead: (request, signal) => {
+      if (request.operation === "history")
+        return directHistory(ring, request, ring.eventRules, signal);
+      if (request.operation === "event_clip")
+        return Promise.resolve({ status: "unavailable", code: "NOT_FOUND" });
+      return capture.capture(request, signal);
+    },
     ring,
     push: ring,
     history: ring,
@@ -58,6 +74,7 @@ export async function openRingHome(
       : { enrollmentCode: secrets.enrollmentCode }),
     // Closing stops new token rotations; the one being saved, if any, is waited for.
     close: async () => {
+      capture.close();
       ring.close();
       await ring.drained();
     },

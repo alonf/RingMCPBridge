@@ -102,6 +102,10 @@ export function assembleCore(options: CoreAssemblyOptions): CoreAssembly {
     );
   const eventLog = new EventLog({ clock });
   const inquiry = new InquiryManager({
+    batteryThresholds: options.settings.batteryThresholds ?? {},
+    historySource: (q, s) =>
+      links.pairedSession?.directRead(q, s) ??
+      Promise.resolve({ status: "unavailable", code: "HOME_OFFLINE" }),
     state,
     settings,
     clock,
@@ -168,6 +172,8 @@ export function assembleCore(options: CoreAssemblyOptions): CoreAssembly {
         priorityPolicy,
         eventRetentionDays: options.settings.eventRetentionDays,
         eventRules: options.settings.eventRules,
+        batteryThresholdPct: options.settings.batteryThresholdPct,
+        batteryThresholds: options.settings.batteryThresholds,
       }),
     link: { admin, clock, logger },
   });

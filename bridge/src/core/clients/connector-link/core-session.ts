@@ -1,3 +1,5 @@
+import type { DirectResult } from "./messages/index.ts";
+import type { DirectRead } from "../../../connector/clients/core-link/messages/index.ts";
 // One link from home, as the core sees it (CP-09, T017), from the first message to the close:
 //
 //   first      --hello {version, key_id}-->  version N or N-1? key active? -> challenge -> challenged
@@ -14,6 +16,7 @@
 // says so, because a revoked key stops the home for good. The core's other reasons are its own,
 // and the home dials again after them (SC2).
 import { randomUUID } from "node:crypto";
+import { directResult } from "./messages/index.ts";
 import { MediaTransfer } from "./media-transfer.ts";
 import { PartnerCalls } from "./partner-calls.ts";
 import type { PartnerOperation } from "../../../connector/clients/core-link/messages/index.ts";
@@ -184,6 +187,41 @@ export class CoreSession {
     return this.#state.phase === "open";
   }
 
+  #rulesCapable = false;
+  #ruleWrites: Promise<void> = Promise.resolve();
+  syncRules() {
+    this.#ruleWrites = this.#ruleWrites
+      .catch(() => undefined)
+      .then(async () => {
+        if (!this.#rulesCapable || !(await this.#activeKey())) return;
+        const rules = await this.#context.admin.eventRules(this.#signal);
+        this.#send("event_rules", { rules });
+      });
+    return this.#ruleWrites;
+  }
+
+  get directCapable() {
+    return this.isOpen && this.#media.directCapable;
+  }
+  async directRead(
+    read: DirectRead,
+    signal: AbortSignal,
+  ): Promise<DirectResult> {
+    if (!this.directCapable || !(await this.#activeKey()))
+      return { status: "unavailable", code: "HOME_OFFLINE" };
+    const result = await this.#media.request(
+      { read },
+      AbortSignal.any([signal, this.#signal]),
+    );
+    if (result.status !== "available" || !(await this.#activeKey()))
+      return { status: "unavailable", code: "RING_UNAVAILABLE" };
+    const content = await result.load(signal);
+    const chunks: Uint8Array[] = [];
+    for await (const chunk of content.body) chunks.push(chunk);
+    return directResult.parse(
+      JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown,
+    );
+  }
   get mediaCapable() {
     return this.isOpen && this.#media.capable;
   }
@@ -273,6 +311,18 @@ export class CoreSession {
   // A frame stops counting once the core has answered it, or when its step ends.
   #arrived(frame: LinkFrame): void {
     if (this.#state.phase === "closed") {
+      return;
+    }
+    if (
+      this.isOpen &&
+      frame.kind === "message" &&
+      frame.type === "event_rules_request"
+    ) {
+      if (this.#rulesCapable) return;
+      this.#rulesCapable = true;
+      void this.syncRules().catch(() => {
+        this.#context.link.close("core_unavailable");
+      });
       return;
     }
     if (

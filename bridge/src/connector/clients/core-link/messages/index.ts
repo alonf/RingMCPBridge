@@ -8,6 +8,9 @@ export {
   type PartnerOperation,
 } from "./partner-request.ts";
 export {
+  directRequest,
+  directRead,
+  type DirectRead,
   mediaRequest,
   mediaCancel,
   type MediaRequest,

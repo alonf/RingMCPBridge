@@ -24,6 +24,9 @@ import type { z } from "zod";
 import {
   errorEnvelope,
   getDeviceTool,
+  getMotionTool,
+  getHistoryTool,
+  pushFilterTool,
   getEventsTool,
   getHealthTool,
   getOverviewTool,
@@ -52,7 +55,14 @@ export const LOCAL_CLIENT = "local";
 /** The Inquiry reads the tools make. */
 export type InquiryReads = Pick<
   InquiryManager,
-  "getOverview" | "listDevices" | "getDevice" | "getHealth" | "getEvents"
+  | "setPushFilter"
+  | "getHistory"
+  | "getMotion"
+  | "getOverview"
+  | "listDevices"
+  | "getDevice"
+  | "getHealth"
+  | "getEvents"
 >;
 
 /** What a tool call has besides its input. */
@@ -191,6 +201,35 @@ export const READ_TOOLS: readonly ReadTool[] = [
     (reply) =>
       `${String(reply.data.events.length)} events${reply.data.has_more ? ", more follow" : ", up to date"}${reply.data.epoch_changed === true ? ", the log's epoch changed: read from the start and dedupe by event_id" : ""} ${asOf(reply)}.`,
   ),
+  readTool(
+    pushFilterTool,
+    (inquiry, input, signal, id) =>
+      inquiry.setPushFilter(
+        { ...present(input), enabled: input.enabled },
+        id ?? LOCAL_CLIENT,
+        signal,
+      ),
+    (reply) =>
+      String(reply.data.rules.length) +
+      " notification rules " +
+      asOf(reply) +
+      ".",
+  ),
+  readTool(
+    getHistoryTool,
+    (inquiry, input, signal) =>
+      inquiry.getHistory({ ...present(input), from: input.from }, signal),
+    (reply) =>
+      String(reply.data.entries.length) +
+      " history entries " +
+      asOf(reply) +
+      ".",
+  ),
+  readTool(
+    getMotionTool,
+    (inquiry, input, signal) => inquiry.getMotion(present(input), signal),
+    (reply) => reply.data.occupancy_summary + " " + asOf(reply),
+  ),
 ];
 
 /** The deadline's own reason, so a deadline is told apart from the client's cancellation. */
@@ -223,7 +262,10 @@ export function registerReadTools(
         description: tool.description,
         inputSchema: listedOnly(tool.input),
         outputSchema: tool.reply,
-        annotations: { readOnlyHint: true, openWorldHint: false },
+        annotations: {
+          readOnlyHint: tool.name !== "set_push_filter",
+          openWorldHint: false,
+        },
       },
       (input: unknown, ctx) =>
         callTool(tool, input, context(ctx.mcpReq.signal), options),
@@ -348,6 +390,12 @@ function failureOf(tool: string, error: unknown, logger: Logger): Failure {
         };
       case "not_found":
         return { code: "NOT_FOUND", message: error.message, retryable: false };
+      case "ring_unavailable":
+        return {
+          code: "RING_UNAVAILABLE",
+          message: error.message,
+          retryable: true,
+        };
       case "unavailable":
         return {
           code: "BRIDGE_UNAVAILABLE",

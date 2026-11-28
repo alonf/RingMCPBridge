@@ -1,3 +1,4 @@
+import type { DirectRead } from "../../../connector/clients/core-link/messages/index.ts";
 import { randomUUID } from "node:crypto";
 import type {
   LinkConnection,
@@ -23,28 +24,34 @@ interface Incoming {
 
 /** Frames are admitted only after the session proves its key. No partial buffer leaves this session. */
 export class MediaTransfer {
+  directCapable = false;
   capable = false;
   private incoming: Incoming | undefined;
   private readonly link: LinkConnection;
   constructor(link: LinkConnection) {
     this.link = link;
     link.onClose(() => {
+      this.directCapable = false;
       this.capable = false;
       this.fail();
     });
   }
   async request(
-    key: Parameters<EventMediaSource>[0],
+    key: Parameters<EventMediaSource>[0] | { read: DirectRead },
     signal: AbortSignal,
   ): Promise<Result> {
-    if (!this.capable || this.incoming) return { status: "pending" };
+    if (("read" in key ? !this.directCapable : !this.capable) || this.incoming)
+      return { status: "pending" };
     const deadline = AbortSignal.any([signal, AbortSignal.timeout(58_000)]);
     deadline.throwIfAborted();
     const id = randomUUID();
     const wait = Promise.withResolvers<Result>();
     this.incoming = {
       id,
-      limit: key.kind === "frame" ? 8 * 1024 * 1024 : 32 * 1024 * 1024,
+      limit:
+        !("read" in key) && key.kind === "frame"
+          ? 8 * 1024 * 1024
+          : 32 * 1024 * 1024,
       offset: 0,
       ...wait,
     };
@@ -54,7 +61,7 @@ export class MediaTransfer {
     deadline.addEventListener("abort", abort, { once: true });
     try {
       void this.link.send({
-        type: "media_request",
+        type: "read" in key ? "direct_read" : "media_request",
         body: { requestId: id, ...key },
       });
       return await wait.promise;
@@ -73,6 +80,10 @@ export class MediaTransfer {
     transfer.reject(new Error("Home media transfer interrupted."));
   }
   receive(frame: LinkFrame): boolean {
+    if (frame.kind === "message" && frame.type === "direct_capable") {
+      this.directCapable = mediaCapable.safeParse(frame.body).success;
+      return true;
+    }
     if (frame.type === "media_capable" && frame.kind === "message") {
       this.capable = mediaCapable.safeParse(frame.body).success;
       return true;

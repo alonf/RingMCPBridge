@@ -141,18 +141,19 @@ Errors: `INVALID_ARGUMENT`, `RATE_LIMITED`, `TIMEOUT`, `BRIDGE_UNAVAILABLE`, `IN
 
 ### `get_history` (iteration 003)
 
-Ring's history for a device or a location over a time range, including the bridge's own control entries ("who armed it, and through which agent") (FR-004, IA D7, SC5). Ring history is not stored; it is read from Ring when asked (DS §Inventory).
+Ring's history for a device or a location over a time range, including the bridge's own control entries ("who armed it, and through which agent") (FR-004, IA D7, SC5). Owned household reads page Ring camera history, then hub history, then recorded bridge controls. Shared household reads page retained events and recorded controls. Follow the returned continuation even when a page is empty.
 
 | Input | Type | Required | Notes |
 |---|---|---|---|
 | `location_id` | string | no | |
 | `device_id` | string | no | when given, the device's history; otherwise the location's |
 | `from` | string, date-time | yes | [P] |
-| `to` | string, date-time | no | [P]; omitted: now |
+| `to` | string, date-time | no | The first page fixes the upper bound at request time when omitted. |
+| `cursor` | opaque string | no | Use the previous page’s `next_cursor` with the same range and filters. |
 
 | Output `data` field | Type | Notes |
 |---|---|---|
-| `entries` | list of `{at, source, kind, summary, device, client_id}`; `source` enum `ring`, `bridge` [P] | `summary` untrusted for Ring entries; `client_id` only on bridge entries (from the audit, SC5) |
+| `entries` | list of `{at, source, kind, summary, device_id, client_id}`; `source` enum `ring`, `bridge` [P] | `summary` untrusted for Ring entries; `client_id` only on bridge entries (from the audit, SC5) |
 
 Errors: as `get_overview`, plus `RING_UNAVAILABLE`.
 
@@ -184,19 +185,19 @@ Built in T052: the cursor is the location, the log epoch and the `seq`, encoded;
 
 ### `set_push_filter` (iteration 003)
 
-Adds or removes this client's opt-ins for events not pushed by default, per sensor and priority (FR-010, IA D7, spec Key Entities "Push filter"). HIGH and MEDIUM are always pushed to every connected client. An opt-in changes only the calling client's push (US2 scenario 4).
+Adds or removes this client's opt-ins for events not pushed by default, per sensor and priority (FR-010, IA D7, spec Key Entities "Push filter"). Household-eligible HIGH and MEDIUM events reach every connected client under FR-010. A client can enable or mute optional LOW events. An opt-in changes only the calling client's push (US2 scenario 4).
 
 | Input | Type | Required | Notes |
 |---|---|---|---|
 | `location_id` | string | no | |
 | `device_id` | string | no | the sensor; omitted: every device in the location |
 | `kind` | string | no | [P]; for example `motion` |
-| `priority` | enum `HIGH`, `MEDIUM`, `LOW` | no | only `LOW` changes what is pushed |
-| `enabled` | boolean | yes | `true` adds the opt-in; `false` removes it |
+| `priority` | enum `HIGH`, `MEDIUM`, `LOW` | no | optional priority selector |
+| `enabled` | boolean | yes | `true` enables matching notifications and `false` mutes them |
 
 | Output `data` field | Type | Notes |
 |---|---|---|
-| `rules` | list of `{location_id, device_id, kind, priority}` | this client's opt-ins after the change [P] |
+| `rules` | list of `{location_id, device_id, kind, priority, enabled}` | this client's opt-ins after the change [P] |
 
 Errors: `INVALID_ARGUMENT`, `NOT_FOUND`, `RATE_LIMITED`, `TIMEOUT`, `BRIDGE_UNAVAILABLE`, `INTERNAL`.
 
@@ -251,7 +252,7 @@ A short clip, of an event or N seconds live, as an authorized resource link, plu
 |---|---|---|---|
 | `event_id` | string | no | the event's clip |
 | `device_id` | string | no | with `seconds`: a live clip |
-| `seconds` | integer, minimum 1 | no | capped so the call fits the 60 s deadline; the cap value is carried to the iteration 003 plan (G10) |
+| `seconds` | integer, minimum 1 | no | 1–30 seconds |
 
 Exactly one of `event_id`, or `device_id` with `seconds`, is checked by the server (`INVALID_ARGUMENT`).
 
@@ -262,7 +263,7 @@ Content: a `resource_link` to the clip, and the key-frame image blocks.
 | `media_id` | string | |
 | `uri` | string | direct read with the agent's own token. For handoff, the approved service uses its own token and a grant for that clip (see [Web endpoints](web-endpoints.md)) |
 | `mime_type` | string, `video/mp4` | |
-| `duration_s` | integer | |
+| `duration_s` | number | |
 | `has_sound` | boolean | [P] |
 | `key_frame_count` | integer | [P] |
 

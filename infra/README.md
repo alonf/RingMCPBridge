@@ -100,4 +100,21 @@ The owner page shows **Effective access** for each receiving service on the sele
 
 To check ChatGPT image delivery, call `test_media_image` on the approved household and camera. It returns a synthetic JPEG with three colored shapes and reads no camera footage. Then call `share_event_media` for a fresh recorded photo with ChatGPT itself as the approved receiver. For photos up to 1 MiB the MCP reply includes image content. Larger photos, clips and shares addressed to another receiver use the authenticated item URL. A browser opening the URL on its own does not supply the receiving service's credential.
 
+### Direct camera reads, event preferences and battery reports
+
+Deploy the core first, then upgrade the Hyper-V connector to the matching release using the home update instructions above. Direct camera tools appear in authenticated `tools/list` once the enrolled connector advertises support. Use the media connection and approve that client for the individual camera. After tool discovery, refresh the connector in ChatGPT.
+
+| Tool | What to ask for |
+| --- | --- |
+| `get_frame` | A JPEG by camera ID. Pass `max_age_s` for a maximum age or `fresh: true` to request a new capture. The reply gives the capture time, source and age. |
+| `get_burst` | Five to eight JPEGs from one short camera session. |
+| `get_clip` | A recorded clip by event ID, or a finite 1–30 second capture by camera ID and duration. Fetch the private MP4 with the requesting client's credential. The reply includes three key frames and honors the camera sound setting. |
+| `get_motion` | Recent motion and active rooms within the household and time window. Motion alone leaves occupancy unknown. |
+| `get_history` | Device or household history from a starting timestamp. Use the returned cursor with the same filters until it disappears, including after an empty page. Shared households return retained events and applicable bridge controls. |
+| `set_push_filter` | Change this client's delivery rules by household, device, event kind or priority. Each client can enable or mute eligible LOW notifications. FR-010 requires household-eligible HIGH and MEDIUM notifications for each connected client. |
+
+Under **Camera permissions → Household event rules**, choose a camera, sensor type or alarm, optionally enter an event kind, and save **Push**, **Store only** or **Drop**. The connector remembers the last synchronized rules through a restart. Each battery camera defaults to six fresh captures or live sessions per rolling hour. Change its cap on the camera panel. Cached reads use no camera slot. The core also limits each client's requests through `BRIDGE_FRAMES_PER_HOUR` and `BRIDGE_CLIPS_PER_HOUR` (defaults 60 and 20).
+
+Battery alerts use `BRIDGE_BATTERY_THRESHOLD_PCT` (default 20) and optional device overrides in `BRIDGE_BATTERY_THRESHOLDS`, for example `{"sample-device":30}`. A low reading or Ring low flag produces one alert until recovery. A weekly digest summarizes eligible devices in each owned household. The first maintenance run starts the seven-day interval. A client can mute the weekly report with a filter for `battery.digest` while keeping individual low-battery alerts.
+
 Record those four results independently. If an operation returns HTTP 403, record whether it came from MCP authorization, a share call, a receiver download or Ring's upstream media request. Each checks different credentials or permissions. Keep tokens, item URLs and household data out of shared logs.

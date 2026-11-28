@@ -1,3 +1,4 @@
+import type { DirectHomeRead } from "./home-media.ts";
 // One connection of Core Link (CP-09, T016): from the first message to the link's close.
 //
 //   enrolling           --enrolled {key_id}-->   send hello    -> awaiting_challenge
@@ -10,6 +11,7 @@
 // next connection does (SC2, `LINK_CLOSE_REASONS`).
 import type { Cancel, Clock } from "../../../utilities/clock/index.ts";
 import { LINK_PROTOCOL_VERSION } from "../../../utilities/link-transport/index.ts";
+import { eventRulesSetting } from "../../../utilities/config/index.ts";
 import { HomeMedia, type HomeMediaSource } from "./home-media.ts";
 import { HomePartner, type PartnerHandler } from "./home-partner.ts";
 import type {
@@ -59,6 +61,7 @@ export interface CoreLinkIdentity {
 
 /** What one session works with. */
 export interface HomeSessionContext {
+  readonly directRead?: DirectHomeRead | undefined;
   readonly mediaSource?: HomeMediaSource | undefined;
   readonly partner?: PartnerHandler | undefined;
   readonly link: LinkConnection;
@@ -94,8 +97,12 @@ export class HomeSession {
     this.#context = context;
     if (context.partner)
       this.#partner = new HomePartner(context.link, context.partner);
-    if (context.mediaSource)
-      this.#media = new HomeMedia(context.link, context.mediaSource);
+    if (context.mediaSource || context.directRead)
+      this.#media = new HomeMedia(
+        context.link,
+        context.mediaSource,
+        context.directRead,
+      );
     this.#logger = context.logger.with({ session_id: context.sessionId });
     this.#phase = context.enroll ? "enrolling" : "awaiting_challenge";
   }
@@ -127,6 +134,21 @@ export class HomeSession {
   }
 
   #received(frame: LinkFrame, signal: AbortSignal): void {
+    if (
+      this.#phase === "open" &&
+      frame.kind === "message" &&
+      frame.type === "event_rules"
+    ) {
+      const body = frame.body;
+      if (body && typeof body === "object" && "rules" in body) {
+        const rules = eventRulesSetting.safeParse(JSON.stringify(body.rules));
+        if (rules.success && rules.data)
+          void this.#context.ingest.updateEventRules(rules.data).catch(() => {
+            this.#context.link.close("core_unavailable");
+          });
+      }
+      return;
+    }
     if (
       this.#phase === "open" &&
       (this.#media?.receive(frame) || this.#partner?.receive(frame))
@@ -268,7 +290,11 @@ export class HomeSession {
     if (this.#partner)
       void this.#context.link.send({ type: "partner_capable", body: {} });
     this.#opened = true;
-    if (this.#media)
+    if (this.#context.directRead)
+      void this.#context.link.send({ type: "event_rules_request", body: {} });
+    if (this.#context.directRead)
+      void this.#context.link.send({ type: "direct_capable", body: {} });
+    if (this.#context.mediaSource)
       void this.#context.link.send({ type: "media_capable", body: {} });
     this.#context.slot.put(this.#context.link);
     this.#logger.info("core_link_session_open");

@@ -1,3 +1,4 @@
+import type { EventRule } from "../../../utilities/config/index.ts";
 // The Ring Adapter's port (CP-07, T013): what the home connector reads from Ring. Only the bridge's
 // own data crosses it, never a ring-client-api type, error or event (plan "The Ring boundary stays
 // swappable", S1). The real adapter (T013) and the scenario engine (T009) both implement it, so
@@ -107,6 +108,7 @@ export type StopWatching = () => void;
 
 /** What the home connector reads from Ring. */
 export interface RingPort {
+  updateEventRules?(rules: readonly EventRule[]): void;
   /** The session status now. */
   sessionStatus(): RingSessionStatus;
   /**

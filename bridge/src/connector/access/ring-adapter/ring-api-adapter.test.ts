@@ -120,6 +120,20 @@ describe("RingApiAdapter reads", () => {
     expect(adapter.sessionStatus()).toBe("ok");
   });
 
+  it("requires a current household match before a direct camera capture", async () => {
+    const { clock, client, adapter } = setup();
+    const id = String(FAKE_DOORBELL.id);
+    const lookup = () =>
+      driveFakeClock(clock, adapter.directCamera("loc-1", id, never()));
+    expect(await lookup()).toBeUndefined();
+    const owned = { ...FAKE_DOORBELL, location_id: "loc-1" };
+    client.upstreamCameras = [owned];
+    expect((await lookup())?.id).toBe(FAKE_DOORBELL.id);
+    const moved = { ...owned, location_id: "loc-2" };
+    client.upstreamCameras = [moved];
+    expect(await lookup()).toBeUndefined();
+  });
+
   it("maps alarm devices and cameras, leaves out the alarm panel, and keeps names exactly", async () => {
     const { clock, adapter } = setup();
     const devices = await driveFakeClock(

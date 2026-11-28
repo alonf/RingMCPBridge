@@ -29,7 +29,10 @@ export const CALLBACK_ENDPOINT_ERROR = -32015;
 
 /** What the endpoint's event methods use: Delivery, in the core. */
 export interface EventSubscriptions {
-  listen?(listener: (event: BridgeEvent) => void): () => void;
+  listen?(
+    listener: (event: BridgeEvent) => void,
+    clientId?: string,
+  ): () => void;
   eventTypes(): readonly EventTypeDescription[];
   subscribe(
     request: SubscribeRequest,

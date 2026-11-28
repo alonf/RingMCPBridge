@@ -60,6 +60,7 @@ export interface RingClientDeviceList {
 
 /** A camera's data as Ring sends it. The adapter only hands it back to its camera. */
 export interface RingClientCameraData {
+  readonly location_id?: string;
   readonly id: number;
 }
 
@@ -99,6 +100,20 @@ export interface RingClientCameraEvents {
  * changes it only when its data is replaced: the adapter does that on each read (`updateData`).
  */
 export interface RingClientCamera extends RingClientCameraFields {
+  readonly snapshotsAreBlocked?: boolean;
+  getNextSnapshot?(options: {
+    force: boolean;
+    afterMs?: number;
+    maxWaitMs: number;
+  }): Promise<Buffer & { timeMillis: number }>;
+  startLiveCall?(): Promise<{
+    stop(): void;
+    onCallEnded: RingClientStream<void>;
+    startTranscoding(options: {
+      output: string[];
+      audio?: string[];
+    }): Promise<void>;
+  }>;
   updateData(data: RingClientCameraData): void;
   /** A page of the camera's history, newest first (T053). */
   getEvents(options?: {
@@ -135,6 +150,17 @@ export interface RingClientAsset {
 
 /** One location. */
 export interface RingClientLocation {
+  getCameraEvents?(options: {
+    limit: number;
+    pagination_key?: string;
+  }): Promise<{
+    events: readonly unknown[];
+    meta?: { pagination_key?: string };
+  }>;
+  getHistory?(options: {
+    limit: number;
+    offset: number;
+  }): Promise<readonly unknown[]>;
   readonly id: string;
   readonly locationDetails: RingClientLocationDetails;
   readonly hasAlarmBaseStation: boolean;

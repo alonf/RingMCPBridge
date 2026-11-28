@@ -7,6 +7,9 @@ export {
   deviceListData,
   getDeviceInput,
   getDeviceTool,
+  getMotionTool,
+  getHistoryTool,
+  pushFilterTool,
   getHealthInput,
   getHealthTool,
   getOverviewInput,
@@ -19,6 +22,7 @@ export {
 } from "./inquiry-tools.ts";
 export type { ToolContract } from "./inquiry-tools.ts";
 
+export { frameTool, burstTool, clipTool } from "./capture-tools.ts";
 export {
   shareEventMediaTool,
   testMediaImageTool,

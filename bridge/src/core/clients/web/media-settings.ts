@@ -1,4 +1,8 @@
 import { createHash } from "node:crypto";
+import {
+  ruleSource,
+  mergeEventRules,
+} from "../../../utilities/config/index.ts";
 import { html } from "hono/html";
 import {
   effectiveReceiverAccess,
@@ -11,7 +15,8 @@ export const cameraSettingsUnavailable = () =>
     <h2>Camera permissions</h2>
     <p>Camera settings could not be loaded.</p>
   </section>`;
-export type CameraAdmin = Pick<MediaHandoff, "options" | "camera" | "save">;
+export type CameraAdmin = Pick<MediaHandoff, "options" | "camera" | "save"> &
+  Partial<Pick<MediaHandoff, "householdFilters" | "changeRule">>;
 
 const personActions = [
   ["inherit", "Use default"],
@@ -42,6 +47,7 @@ export async function cameraSettings(
         ] as const,
     ),
   );
+  const filters = await media.householdFilters?.(signal);
   const byCamera = new Map(policies);
   return html`<section
     id="cameras"
@@ -70,6 +76,66 @@ export async function cameraSettings(
           >
         </header>
         ${devices.length === 0 ? html`<p>No cameras in this household.</p>` : ""}
+        ${
+          filters
+            ? html`<details>
+                <summary>Household event rules</summary>
+                <p>
+                  Choose which events this household keeps and sends. Clients
+                  choose their optional low-priority notifications.
+                </p>
+                <ul>
+                  ${mergeEventRules(filters.defaults, filters.saved)
+                    .filter((r) => r.location_id === home.location_id)
+                    .map(
+                      (r) =>
+                        html`<li>
+                          ${"camera_id" in r ? (devices.find((d) => d.device_id === r.camera_id)?.name ?? r.camera_id) : ruleSource(r)}
+                          / ${r.kind ?? "All events"} / ${r.action}
+                        </li>`,
+                    )}
+                </ul>
+                <form method="post" action="/admin/event-rule">
+                  <input
+                    type="hidden"
+                    name="form_token"
+                    value="${formToken}"
+                  /><input
+                    type="hidden"
+                    name="location_id"
+                    value="${home.location_id}"
+                  /><input
+                    type="hidden"
+                    name="revision"
+                    value="${filters.revision}"
+                  />
+                  <label
+                    >Source
+                    <select name="source">
+                      ${devices.map((d) => html`<option value="${"camera:" + d.device_id}">${d.name}</option>`)}${["contact", "motion", "flood", "keypad", "base_station", "light", "other"].map((t) => html`<option value="${"sensor:" + t}">${t} sensors</option>`)}
+                      <option value="alarm">Alarm</option>
+                    </select></label
+                  >
+                  <label
+                    >Event kind
+                    <input name="kind" maxlength="64" placeholder="All events"
+                  /></label>
+                  <label
+                    >Delivery
+                    <select name="action">
+                      <option value="push">Push</option>
+                      <option value="store_only">Store only</option>
+                      <option value="drop">Drop</option>
+                      <option value="inherit">
+                        Restore deployment default
+                      </option>
+                    </select></label
+                  >
+                  <button type="submit">Save event rule</button>
+                </form>
+              </details>`
+            : ""
+        }
         <div class="camera-grid">
           ${devices.map((camera) => {
             const policy = byCamera.get(camera.device_id);
@@ -144,6 +210,16 @@ export async function cameraSettings(
                   />
                   Include sound in clips</label
                 >
+                <label
+                  >Battery camera captures per hour
+                  <input
+                    type="number"
+                    name="battery_cap"
+                    min="0"
+                    max="1000"
+                    value="${policy.batteryCap ?? 6}"
+                    required
+                /></label>
               </fieldset>
               <fieldset>
                 <legend>Receiving services</legend>

@@ -1,3 +1,4 @@
+import type { DirectHomeRead } from "./home-media.ts";
 // Core Link (CP-09, T016): the home's end of the link. It dials out over WSS (no inbound port at
 // home, IA D1), opens each session with a signed hello (SC2), hands what the core sends to Ingest,
 // and dials again whenever the link is down: a randomised backoff from 1 s, doubling to a 30 s cap,
@@ -25,6 +26,7 @@ const STOPPING = "connector_stopping";
 
 /** What Core Link is wired with. */
 export interface CoreLinkOptions {
+  readonly directRead?: DirectHomeRead | undefined;
   readonly mediaSource?: HomeMediaSource | undefined;
   readonly partner?: PartnerHandler | undefined;
   /** Opens one link to the core: the Link transport's `dialLink` to the configured `wss:` URL. */
@@ -134,6 +136,7 @@ export class CoreLink {
     this.#link = outcome.link;
     const session = new HomeSession({
       link: outcome.link,
+      directRead: this.#options.directRead,
       mediaSource: this.#options.mediaSource,
       partner: this.#options.partner,
       slot: this.#options.slot,

@@ -1,3 +1,9 @@
+import {
+  mergeEventRules,
+  ruleSource,
+  type EventRule,
+} from "../src/utilities/config/index.ts";
+import { rulesRevision } from "../src/core/access/settings/index.ts";
 import { randomUUID } from "node:crypto";
 import type { WebDependencies } from "../src/core/clients/web/index.ts";
 type MediaAdmin = NonNullable<WebDependencies["media"]>;
@@ -31,7 +37,27 @@ export function mediaSettingsScenario(): MediaAdmin {
     scopes: ["media" as const],
     redirect_uris: [],
   }));
+  let savedRules: EventRule[] = [];
   return {
+    householdFilters: () =>
+      Promise.resolve({
+        saved: savedRules,
+        defaults: [],
+        revision: rulesRevision(savedRules),
+      }),
+    changeRule: (rule, remove, revision) => {
+      if (revision !== rulesRevision(savedRules))
+        return Promise.resolve("stale");
+      savedRules = remove
+        ? savedRules.filter(
+            (r) =>
+              r.location_id !== rule.location_id ||
+              ruleSource(r) !== ruleSource(rule) ||
+              r.kind !== rule.kind,
+          )
+        : mergeEventRules(savedRules, [rule]);
+      return Promise.resolve("saved");
+    },
     options: () =>
       Promise.resolve({
         locations,

@@ -5,7 +5,10 @@ import type {
   EventRecord,
   StoredEvent,
 } from "../../src/core/access/event-log/index.ts";
-import { SettingsStore } from "../../src/core/access/settings/index.ts";
+import {
+  clientWantsEvent,
+  SettingsStore,
+} from "../../src/core/access/settings/index.ts";
 import { StateStore } from "../../src/core/access/state/index.ts";
 import {
   afterHeartbeat,
@@ -30,6 +33,12 @@ const BATTERY_THRESHOLD_PCT = 20;
 /** A core's read side over the standard home. */
 export interface CoreReads {
   readonly inquiry: InquiryManager;
+  readonly clientWants: (
+    id: string,
+    event: StoredEvent,
+    fallback: boolean,
+    signal: AbortSignal,
+  ) => Promise<boolean>;
   record(event: EventRecord): Promise<StoredEvent>;
   close(): Promise<void>;
 }
@@ -72,6 +81,8 @@ export async function startCoreReads(clock: Clock): Promise<CoreReads> {
   );
   const parts = inquiryEventParts(layer, clock);
   return {
+    clientWants: (id, event, fallback, signal) =>
+      clientWantsEvent(layer, id, event, fallback, signal),
     record: async (event) => {
       const result = await layer.transaction(
         (sql) => parts.eventLog.append(sql, event, never),
@@ -81,6 +92,7 @@ export async function startCoreReads(clock: Clock): Promise<CoreReads> {
       return { ...event, seq: result.seq, stored_at: result.stored_at };
     },
     inquiry: new InquiryManager({
+      historySource: () => Promise.resolve({ status: "history", entries: [] }),
       state,
       settings,
       clock,

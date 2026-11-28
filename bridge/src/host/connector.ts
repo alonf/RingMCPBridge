@@ -1,3 +1,9 @@
+import {
+  inScratch,
+  clipFrames,
+} from "../connector/access/ring-adapter/direct-capture.ts";
+import { randomUUID } from "node:crypto";
+import { join } from "node:path";
 // The connector (T027 part 5): the home part on the owner's home server, dialing the core's link
 // over WSS (`BRIDGE_CORE_URL`, `wss:` only). It keeps its outbox and Secrets File in the data
 // folder and the Secrets File's key apart from it.
@@ -19,7 +25,7 @@
 //   since the core would skip the home's changes as older (DRIFT-001-36).
 // It reaches no Azure library, oidc-provider or SQL Server driver (the dependency rule
 // `connector-reaches-no-cloud-libraries`).
-import { mkdir } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import type { Clock } from "../utilities/clock/index.ts";
 import type { Settings } from "../utilities/config/index.ts";
 import { dialLink } from "../utilities/link-transport/index.ts";
@@ -68,7 +74,9 @@ export async function startConnector(
   await mkdir(homeSettings.dataDir, { recursive: true });
   const outbox = await openHomeOutbox(homeSettings.dataDir, clock);
   let home: LocalHome;
+  let savedRules: Awaited<ReturnType<typeof outbox.savedEventRules>>;
   try {
+    savedRules = await outbox.savedEventRules(new AbortController().signal);
     home = await parts.openHome(() => {
       parts.onFatal(
         new HostError(
@@ -92,7 +100,53 @@ export async function startConnector(
   }
   let partnerService:
     Awaited<ReturnType<typeof startPartnerWebhook>> | undefined;
+  const directRead = home.directRead;
   const homeSide = assembleHome({
+    directRead:
+      directRead &&
+      (async (read, signal) => {
+        if (read.operation !== "event_clip") return directRead(read, signal);
+        const source = await partnerService?.mediaSource(
+          {
+            requestId: randomUUID(),
+            householdId: read.householdId,
+            cameraId: read.cameraId,
+            eventId: read.eventId,
+            kind: "clip",
+            hasSound: read.sound,
+          },
+          signal,
+        );
+        if (source?.status !== "available" || !source.stillAuthorized())
+          return {
+            status: "unavailable",
+            code:
+              source?.status === "pending" ? "RING_UNAVAILABLE" : "NOT_FOUND",
+          };
+        return inScratch(async (folder) => {
+          const path = join(folder, "clip.mp4");
+          await writeFile(path, source.bytes, { mode: 0o600, signal });
+          const detail = await clipFrames(
+            homeSettings.ffmpegPath,
+            folder,
+            path,
+            3,
+            signal,
+          );
+          if (!source.stillAuthorized() || (detail.hasSound && !read.sound))
+            return {
+              status: "unavailable" as const,
+              code: "NOT_FOUND" as const,
+            };
+          return {
+            status: "media" as const,
+            source: "event" as const,
+            capturedAt: source.capturedAt,
+            clip: Buffer.from(source.bytes).toString("base64"),
+            ...detail,
+          };
+        });
+      }),
     ...(partner && {
       partner: (operation) =>
         partnerService?.handle(operation) ??
@@ -122,6 +176,7 @@ export async function startConnector(
     clock,
     logger,
   });
+  homeSide.ingest.applyEventRules(savedRules);
   const health = new HealthWriter({
     dataDir: homeSettings.dataDir,
     clock,

@@ -1,6 +1,7 @@
 // The Public Contract as JSON Schema (FR-047): the documents published in `schemas/`, built with
 // z.toJSONSchema. The tool inputs keep the shape of contracts/iteration-001-tools.schema.json, one
 // `$defs` entry per tool. The snapshot test (bridge/test/contract/) checks the published files.
+import { frameTool, burstTool, clipTool } from "./capture-tools.ts";
 import { z } from "zod";
 import { errorEnvelope } from "./envelopes.ts";
 import { eventShape } from "./event.ts";
@@ -58,6 +59,9 @@ export function contractDocuments(
     ...TOOL_CATALOG,
     shareEventMediaTool,
     testMediaImageTool,
+    frameTool,
+    burstTool,
+    clipTool,
   ],
 ): readonly ContractDocument[] {
   return [

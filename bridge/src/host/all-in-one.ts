@@ -239,6 +239,7 @@ class HomePart {
     }
     const homeSide = assembleHome({
       ring: home.ring,
+      ...(home.directRead && { directRead: home.directRead }),
       eventRules: this.#eventRules,
       ...(home.history ? { history: home.history } : {}),
       ...(home.push === undefined ? {} : { push: home.push }),
@@ -256,6 +257,7 @@ class HomePart {
     if (this.#stopped) {
       return;
     }
+    homeSide.ingest.applyEventRules(await outbox.savedEventRules(signal));
     homeSide.start();
     logger.info("home_part_started", { mode: "all_in_one" });
   }

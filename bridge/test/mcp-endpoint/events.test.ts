@@ -64,6 +64,9 @@ const NO_READS: InquiryReads = {
   getOverview: notCalled,
   listDevices: notCalled,
   getDevice: notCalled,
+  setPushFilter: notCalled,
+  getHistory: notCalled,
+  getMotion: notCalled,
   getHealth: notCalled,
   getEvents: notCalled,
 };
@@ -133,6 +136,9 @@ async function start(
     withKey?: boolean;
     inquiry?: InquiryReads;
     checkToken?: typeof tokenCheck;
+    clientWants?: NonNullable<
+      ConstructorParameters<typeof Delivery>[0]["clientWants"]
+    >;
   } = {},
 ): Promise<Harness> {
   const clock = new FakeClock(START);
@@ -164,6 +170,7 @@ async function start(
     allowedHosts: [HOST],
     deviceLabel: () => Promise.resolve(undefined),
     pushedFrom: () => Promise.resolve(true),
+    ...(options.clientWants && { clientWants: options.clientWants }),
     clientAllowed: () => Promise.resolve(true),
     clock,
     logger,
@@ -426,6 +433,74 @@ describe.each(ERAS)("the %s listen stream", (era) => {
     ]);
   });
 
+  it("delivers a LOW opt-in only to the authenticated client on that stream", async () => {
+    const core = await startCoreReads(new FakeClock(START));
+    cleanups.push(() => core.close());
+    const harness = await start({
+      inquiry: core.inquiry,
+      checkToken: async (token) => {
+        const checked = await tokenCheck(token);
+        return checked.kind === "valid"
+          ? { ...checked, clientId: token }
+          : checked;
+      },
+      clientWants: core.clientWants,
+    });
+    const subscribed = await connectOverHttp(harness.url, {
+      accessToken: "client-one",
+      era,
+    });
+    cleanups.push(() => subscribed.close());
+    const rule = await subscribed.client.callTool({
+      name: "set_push_filter",
+      arguments: {
+        location_id: STANDARD_LOCATION_ID,
+        priority: "LOW",
+        enabled: true,
+      },
+    });
+    expect(rule.isError).not.toBe(true);
+    const readers = await Promise.all(
+      ["client-one", "client-two"].map(async (token) => {
+        const stream = await openStream(harness.url, era, token);
+        const reader = stream.body
+          ?.pipeThrough(new TextDecoderStream())
+          .getReader();
+        if (!reader) throw new Error("Missing stream");
+        await reader.read();
+        return reader;
+      }),
+    );
+    const [one, two] = readers;
+    if (!one || !two) throw new Error("Expected two streams.");
+    const push = async (
+      id: string,
+      priority: "HIGH" | "LOW",
+      storedOnly = false,
+    ) => {
+      const event = await core.record({
+        event_id: id,
+        location_id: STANDARD_LOCATION_ID,
+        kind: "motion",
+        summary: id,
+        priority,
+        occurred_at: START,
+        received_at: START,
+        late: false,
+      });
+      harness.delivery.eventStored({
+        event,
+        epoch: 1,
+        ...(storedOnly && { action: "store_only" as const }),
+      });
+    };
+    await push("retained", "LOW", true);
+    await push("subscribed-low", "LOW");
+    expect((await one.read()).value).toContain('"event_id":"subscribed-low"');
+    await push("everyone", "HIGH");
+    expect((await two.read()).value).toContain('"event_id":"everyone"');
+    await Promise.all(readers.map((reader) => reader.cancel()));
+  });
   it("ends an open stream when its bearer grant is revoked", async () => {
     let revoked = false;
     const harness = await start({

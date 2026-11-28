@@ -149,6 +149,12 @@ export interface DeliveryOptions {
     sharedAtIngest?: boolean,
   ) => Promise<boolean>;
   /** Whether the client may still read: the Issuer's own check of a listed, unrevoked agent. */
+  readonly clientWants?: (
+    id: string,
+    event: StoredEvent,
+    fallback: boolean,
+    signal: AbortSignal,
+  ) => Promise<boolean>;
   readonly clientAllowed: (
     clientId: string,
     signal: AbortSignal,
@@ -193,7 +199,10 @@ export class Delivery {
   readonly #stopping = new AbortController();
   readonly #inFlight = new Set<Promise<void>>();
   readonly #eventType: EventTypeDescription;
-  readonly #listeners = new Set<(event: BridgeEvent) => void>();
+  readonly #listeners = new Map<
+    (event: BridgeEvent) => void,
+    string | undefined
+  >();
 
   constructor(options: DeliveryOptions) {
     this.#options = options;
@@ -270,8 +279,11 @@ export class Delivery {
   }
 
   /** Receives the same eligible, validated events as the webhook adapter. */
-  listen(listener: (event: BridgeEvent) => void): () => void {
-    this.#listeners.add(listener);
+  listen(
+    listener: (event: BridgeEvent) => void,
+    clientId?: string,
+  ): () => void {
+    this.#listeners.set(listener, clientId);
     return () => {
       this.#listeners.delete(listener);
     };
@@ -300,11 +312,19 @@ export class Delivery {
       message.action === "drop" ||
       message.action === "store_only" ||
       event.late ||
-      (message.action !== "push" && !PUSHED.has(event.priority))
+      (!this.#options.clientWants &&
+        message.action !== "push" &&
+        !PUSHED.has(event.priority))
     ) {
       return;
     }
-    this.#track(this.#deliverEvent(event, message.shared === true));
+    this.#track(
+      this.#deliverEvent(
+        event,
+        message.shared === true,
+        message.action === "push" || PUSHED.has(event.priority),
+      ),
+    );
   }
 
   /** Stops retrying, and waits for the sends already running. */
@@ -403,6 +423,7 @@ export class Delivery {
   async #deliverEvent(
     event: StoredEvent,
     sharedAtIngest: boolean,
+    fallback: boolean,
   ): Promise<void> {
     const signal = this.#stopping.signal;
     if (
@@ -422,9 +443,14 @@ export class Delivery {
     }
     const payload = await this.#payload(event, signal);
     if (!payload) return;
-    for (const listener of this.#listeners) {
+    for (const [listener, id] of this.#listeners) {
       try {
-        listener(payload.data);
+        if (
+          id && this.#options.clientWants
+            ? await this.#options.clientWants(id, event, fallback, signal)
+            : fallback
+        )
+          listener(payload.data);
       } catch (error) {
         this.#logger.error(
           "delivery_stream_failed",
@@ -440,7 +466,7 @@ export class Delivery {
     const { body } = payload;
     await Promise.allSettled(
       subscriptions.map((subscription) =>
-        this.#deliverTo(subscription, event, body),
+        this.#deliverTo(subscription, event, body, fallback),
       ),
     );
   }
@@ -502,11 +528,21 @@ export class Delivery {
     subscription: WebhookSubscription,
     event: StoredEvent,
     body: string,
+    fallback: boolean,
   ): Promise<void> {
     const signal = this.#stopping.signal;
     for (let attempt = 1; attempt <= RETRY_DELAYS_MS.length + 1; attempt += 1) {
       const current = await this.#stillReceiving(subscription, event, attempt);
-      if (current === undefined) {
+      if (
+        current === undefined ||
+        (this.#options.clientWants &&
+          !(await this.#options.clientWants(
+            subscription.client_id,
+            event,
+            fallback,
+            signal,
+          )))
+      ) {
         return;
       }
       const outcome = await this.#attempt(current, event, body, attempt);

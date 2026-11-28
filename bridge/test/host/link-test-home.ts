@@ -1,3 +1,4 @@
+import type { DirectHomeRead } from "../../src/connector/clients/core-link/index.ts";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -32,6 +33,7 @@ export async function linkTestHome(
   partner?: {
     prepare: (dataDir: string) => Promise<string>;
     send: typeof fetch;
+    directRead?: DirectHomeRead;
   },
 ) {
   const dataDir = await mkdtemp(join(tmpdir(), "ring-bridge-e2e-"));
@@ -45,6 +47,7 @@ export async function linkTestHome(
   );
   const settings = loadSettings({
     BRIDGE_MODE: "connector",
+    BRIDGE_FFMPEG_PATH: "ffmpeg",
     BRIDGE_CORE_URL: `${core.url.replace("http:", "ws:")}/link`,
     BRIDGE_DATA_DIR: dataDir,
     BRIDGE_SECRETS_KEY_FILE: join(dataDir, "secrets.key"),
@@ -79,6 +82,7 @@ export async function linkTestHome(
     }),
     openHome: () =>
       Promise.resolve({
+        ...(partner?.directRead && { directRead: partner.directRead }),
         ring: new ScenarioEngine(clock, home),
         key,
         enrollmentCode: CODE,

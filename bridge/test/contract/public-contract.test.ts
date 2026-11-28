@@ -42,6 +42,7 @@ const BRIDGE_TEXT: ReadonlySet<string> = new Set([
   "id",
   "location_id",
   "device_id",
+  "client_id",
   "event_id",
   "next_cursor",
   "kind",

@@ -18,7 +18,7 @@ import {
 } from "./shapes.ts";
 import { getEventsTool } from "./events-tool.ts";
 import type { ToolContract } from "./tool-contract.ts";
-import { ringObject, toolDescription } from "./untrusted.ts";
+import { ringObject, ringText, toolDescription } from "./untrusted.ts";
 
 const locationIdInput = z.string().min(1).meta({
   description:
@@ -268,6 +268,88 @@ export const getHealthTool = {
   reply: replyEnvelope(healthData, "The get_health reply."),
 } satisfies ToolContract;
 
+const pushFields = {
+  location_id: locationIdInput.optional(),
+  device_id: deviceId.max(128).optional(),
+  kind: z.string().min(1).max(64).optional(),
+  priority: z.enum(["HIGH", "MEDIUM", "LOW"]).optional(),
+  enabled: z.boolean(),
+};
+export const pushFilterTool = {
+  name: "set_push_filter",
+  scope: "read",
+  description: toolDescription(
+    "Set this client's optional LOW notifications by household, device or event kind. Household rules take precedence. Eligible HIGH and MEDIUM notifications are required.",
+  ),
+  input: z.strictObject(pushFields),
+  reply: replyEnvelope(
+    z.object({
+      rules: z.array(z.object({ ...pushFields, location_id: locationIdInput })),
+    }),
+    "Saved client preferences.",
+  ),
+} satisfies ToolContract;
+export const getHistoryTool = {
+  name: "get_history",
+  scope: "read",
+  description: toolDescription(
+    "Read household or device history between UTC instants, including recorded bridge controls. Continue with next_cursor even when a filtered page is empty.",
+  ),
+  input: z.strictObject({
+    location_id: locationIdInput.optional(),
+    device_id: deviceId.optional(),
+    from: z.iso.datetime({ offset: true }),
+    to: z.iso.datetime({ offset: true }).optional(),
+    cursor: z.string().min(1).max(3000).optional(),
+  }),
+  reply: replyEnvelope(
+    z.object({
+      entries: z.array(
+        z.object({
+          at: utcTime("Time of event."),
+          source: z.enum(["bridge", "ring"]),
+          kind: z.string(),
+          summary: ringText("History description supplied by Ring."),
+          device_id: deviceId.optional(),
+          client_id: z.string().optional(),
+        }),
+      ),
+      next_cursor: z.string().optional(),
+    }),
+    "Household history page.",
+  ),
+} satisfies ToolContract;
+export const getMotionTool = {
+  name: "get_motion",
+  scope: "read",
+  description: toolDescription(
+    "Read motion detections and active rooms in a household over the last N minutes. Motion alone cannot establish present occupancy.",
+  ),
+  input: z.strictObject({
+    location_id: locationIdInput.optional(),
+    minutes: z.int().min(1).max(43200).optional(),
+  }),
+  reply: replyEnvelope(
+    z.object({
+      minutes: z.int(),
+      motion: z.array(
+        z.object({
+          event_id: z.string(),
+          device: deviceReference.optional(),
+          at: utcTime("Time of detection."),
+        }),
+      ),
+      active_rooms: z.array(roomName),
+      occupancy_summary: z.enum([
+        "Motion was detected during the window. Current occupancy is unknown.",
+        "No recorded motion during the window. Occupancy is unknown.",
+      ]),
+      truncated: z.boolean(),
+    }),
+    "The motion window.",
+  ),
+} satisfies ToolContract;
+
 /** Every tool, in the catalog's order (contracts/mcp-tools.md "Catalog"). */
 export const TOOL_CATALOG: readonly ToolContract[] = [
   getOverviewTool,
@@ -275,4 +357,7 @@ export const TOOL_CATALOG: readonly ToolContract[] = [
   getDeviceTool,
   getHealthTool,
   getEventsTool,
+  pushFilterTool,
+  getHistoryTool,
+  getMotionTool,
 ];

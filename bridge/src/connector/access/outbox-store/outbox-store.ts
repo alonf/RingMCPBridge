@@ -10,6 +10,10 @@
 //
 // Bodies hold Ring names: untrusted text that is stored as written, and never logged or quoted in
 // an error (FR-033, FR-034).
+import {
+  eventRulesSetting,
+  type EventRule,
+} from "../../../utilities/config/index.ts";
 import { randomUUID } from "node:crypto";
 import type { Clock } from "../../../utilities/clock/index.ts";
 import {
@@ -153,6 +157,22 @@ export class OutboxStore {
   readonly #clock: Clock;
   readonly #random: () => number;
 
+  async savedEventRules(signal: AbortSignal) {
+    const row = await this.#layer.get(
+      statement("SELECT rules FROM home_event_rules WHERE id=1", {}),
+      signal,
+    );
+    return eventRulesSetting.parse(row ? String(row.rules) : undefined) ?? [];
+  }
+  async saveEventRules(rules: readonly EventRule[], signal: AbortSignal) {
+    await this.#layer.run(
+      statement(
+        "INSERT INTO home_event_rules(id,rules) VALUES(1,@rules) ON CONFLICT(id) DO UPDATE SET rules=excluded.rules",
+        { rules: JSON.stringify(rules) },
+      ),
+      signal,
+    );
+  }
   private constructor(layer: QueryLayer, clock: Clock, random: () => number) {
     this.#layer = layer;
     this.#clock = clock;

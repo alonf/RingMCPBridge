@@ -1,3 +1,4 @@
+import type { DirectHomeRead } from "../connector/clients/core-link/index.ts";
 // The home part's components, shared by the connector and mode A (T027): Ingest over the Ring port
 // and the outbox, Core Link dialing the core, and the scheduler's resends and heartbeats. It
 // reaches no Ring library: the caller hands in the Ring port, the Ring Adapter in production and
@@ -28,6 +29,7 @@ import type { SigningKeyPair } from "../utilities/security/index.ts";
 
 /** The home side's Ring port and key: from the Secrets File in production, or a simulated home. */
 export interface LocalHome {
+  readonly directRead?: DirectHomeRead;
   readonly ring: RingPort;
   /**
    * Ring's push notifications (T038): the Ring Adapter in production. Absent for a simulated home,
@@ -44,6 +46,7 @@ export interface LocalHome {
 
 /** What the home part's components are built over. */
 export interface HomeAssemblyOptions {
+  readonly directRead?: DirectHomeRead | undefined;
   readonly mediaSource?: HomeMediaSource | undefined;
   readonly partner?: PartnerHandler | undefined;
   readonly pairedCameras?: readonly CameraPair[] | undefined;
@@ -91,6 +94,7 @@ export function assembleHome(options: HomeAssemblyOptions): HomeAssembly {
     ...(options.history === undefined ? {} : { history: options.history }),
   });
   const coreLink = new CoreLink({
+    directRead: options.directRead,
     mediaSource: options.mediaSource,
     partner: options.partner,
     dial: options.dial,

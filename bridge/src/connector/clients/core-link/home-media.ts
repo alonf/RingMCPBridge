@@ -1,13 +1,21 @@
+import type { DirectResult } from "../../../core/clients/connector-link/messages/index.ts";
 import type {
   LinkConnection,
   LinkFrame,
 } from "../../../utilities/link-transport/index.ts";
 import { MEDIA_CHUNK_BYTES } from "../../../core/clients/connector-link/messages/index.ts";
 import {
+  directRequest,
+  type DirectRead,
   mediaCancel,
   mediaRequest,
   type MediaRequest,
 } from "./messages/index.ts";
+
+export type DirectHomeRead = (
+  read: DirectRead,
+  signal: AbortSignal,
+) => Promise<DirectResult>;
 
 export type HomeMediaSource = (
   request: MediaRequest,
@@ -26,8 +34,14 @@ export type HomeMediaSource = (
 export class HomeMedia {
   private active: { id: string; controller: AbortController } | undefined;
   private readonly link: LinkConnection;
-  private readonly source: HomeMediaSource;
-  constructor(link: LinkConnection, source: HomeMediaSource) {
+  private readonly source: HomeMediaSource | undefined;
+  private readonly direct: DirectHomeRead | undefined;
+  constructor(
+    link: LinkConnection,
+    source: HomeMediaSource | undefined,
+    direct?: DirectHomeRead,
+  ) {
+    this.direct = direct;
     this.link = link;
     this.source = source;
   }
@@ -42,22 +56,51 @@ export class HomeMedia {
         this.close();
       return true;
     }
+    if (frame.type === "direct_read") {
+      const command = directRequest.safeParse(frame.body);
+      if (!command.success || !this.direct) return true;
+      const { requestId, read } = command.data;
+      const direct = this.direct;
+      this.start(requestId, async (signal) => {
+        const result = await direct(read, signal);
+        const bytes = Buffer.from(JSON.stringify(result));
+        if (bytes.length > 32 * 1024 * 1024)
+          throw new Error("Direct response too large.");
+        return this.sendBytes(
+          requestId,
+          {
+            bytes,
+            capturedAt: Date.now(),
+            stillAuthorized: () => !signal.aborted,
+          },
+          signal,
+        );
+      });
+      return true;
+    }
     if (frame.type !== "media_request") return false;
     const parsed = mediaRequest.safeParse(frame.body);
     if (!parsed.success) return true;
     const request = parsed.data;
+    this.start(request.requestId, (signal) => this.transfer(request, signal));
+    return true;
+  }
+  private start(
+    requestId: string,
+    work: (signal: AbortSignal) => Promise<void>,
+  ) {
     if (this.active) {
-      void this.reply(request.requestId, "pending");
+      void this.reply(requestId, "pending");
       return true;
     }
     const controller = new AbortController();
-    this.active = { id: request.requestId, controller };
+    this.active = { id: requestId, controller };
     const signal = AbortSignal.any([
       controller.signal,
       AbortSignal.timeout(55_000),
     ]);
-    void this.transfer(request, signal)
-      .catch(() => this.reply(request.requestId, "failed"))
+    void work(signal)
+      .catch(() => this.reply(requestId, "failed"))
       .finally(() => {
         this.active = undefined;
       });
@@ -71,12 +114,25 @@ export class HomeMedia {
   }
   private async transfer(request: MediaRequest, signal: AbortSignal) {
     const { requestId } = request;
-    const item = await this.source(request, signal);
+    const item = (await this.source?.(request, signal)) ?? {
+      status: "missing" as const,
+    };
     signal.throwIfAborted();
     if (item.status !== "available") {
       await this.reply(requestId, item.status);
       return;
     }
+    return this.sendBytes(requestId, item, signal);
+  }
+  private async sendBytes(
+    requestId: string,
+    item: {
+      bytes: Uint8Array;
+      capturedAt: number;
+      stillAuthorized: () => boolean;
+    },
+    signal: AbortSignal,
+  ) {
     const { bytes, capturedAt } = item;
     if (!item.stillAuthorized()) {
       await this.reply(requestId, "missing");

@@ -165,6 +165,12 @@ async function startEndpoint(readsPerHour = READS_PER_HOUR): Promise<Harness> {
       instead?.() ?? decorate(core.inquiry.listDevices(request, signal)),
     getDevice: (request, signal) =>
       instead?.() ?? decorate(core.inquiry.getDevice(request, signal)),
+    setPushFilter: (r, id, s) =>
+      instead?.() ?? decorate(core.inquiry.setPushFilter(r, id, s)),
+    getHistory: (request, signal) =>
+      instead?.() ?? decorate(core.inquiry.getHistory(request, signal)),
+    getMotion: (request, signal) =>
+      instead?.() ?? decorate(core.inquiry.getMotion(request, signal)),
     getHealth: (signal) =>
       instead?.() ?? decorate(core.inquiry.getHealth(signal)),
     getEvents: (request, clientId, signal) =>
@@ -237,6 +243,9 @@ async function startEndpoint(readsPerHour = READS_PER_HOUR): Promise<Harness> {
 }
 
 function argumentsFor(tool: string): Record<string, unknown> {
+  if (tool === "get_history")
+    return { from: new Date(HOME_AS_OF - 3600000).toISOString() };
+  if (tool === "set_push_filter") return { enabled: true, priority: "LOW" };
   return tool === "get_device" ? { device_id: HEBREW_DEVICE_ID } : {};
 }
 
@@ -314,7 +323,9 @@ describe.each(ERAS)("the MCP endpoint in the %s era", (era) => {
     for (const tool of tools) {
       expect(withoutDialect(tool.inputSchema)).toEqual(inputs[tool.name]);
       expect(withoutDialect(tool.outputSchema)).toEqual(replies[tool.name]);
-      expect(tool.annotations?.readOnlyHint).toBe(true);
+      expect(tool.annotations?.readOnlyHint).toBe(
+        tool.name !== "set_push_filter",
+      );
     }
   });
 
@@ -329,8 +340,10 @@ describe.each(ERAS)("the MCP endpoint in the %s era", (era) => {
         readonly freshness: string;
       };
       expect(reply).toMatchObject({
-        as_of: new Date(HOME_AS_OF).toISOString(),
-        freshness: "cached",
+        as_of: new Date(
+          name === "set_push_filter" ? HOME_AS_OF + 30000 : HOME_AS_OF,
+        ).toISOString(),
+        freshness: name === "set_push_filter" ? "live" : "cached",
       });
       // claude.ai shows its model the text alone: the whole reply must be in it (DRIFT-001-82).
       expect(jsonOf(result)).toEqual(result.structuredContent);
@@ -817,10 +830,15 @@ describe("the MCP endpoint's completeness check (T024)", () => {
   it("sees every iteration 001 and 002 tool answer in both eras, and every error code errors.md lists for them", () => {
     const contract = iteration001Codes();
 
-    expect(contract.tools).toEqual(TOOL_CATALOG.map((tool) => tool.name));
+    expect(TOOL_CATALOG.map((tool) => tool.name)).toEqual([
+      ...contract.tools,
+      "set_push_filter",
+      "get_history",
+      "get_motion",
+    ]);
     expect([...seenTools].sort()).toEqual(
       ERAS.flatMap((era) =>
-        contract.tools.map((tool) => `${era}:${tool}`),
+        TOOL_CATALOG.map((tool) => `${era}:${tool.name}`),
       ).sort(),
     );
     for (const code of PENDING_CODES.keys()) {

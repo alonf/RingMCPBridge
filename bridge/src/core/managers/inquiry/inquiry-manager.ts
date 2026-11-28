@@ -26,6 +26,7 @@ import { QueryLayerError } from "../../../utilities/query-layer/index.ts";
 import type { QueryLayer } from "../../../utilities/query-layer/index.ts";
 import { EventLogError } from "../../access/event-log/index.ts";
 import type { EventLog } from "../../access/event-log/index.ts";
+import { savePushRule, type PushRule } from "../../access/settings/index.ts";
 import { SettingsStoreError } from "../../access/settings/index.ts";
 import type { SettingsStore } from "../../access/settings/index.ts";
 import { StateStoreError } from "../../access/state/index.ts";
@@ -54,6 +55,11 @@ import type {
 } from "../../engines/summary/index.ts";
 import { cursorLocation, readEvents } from "./events-read.ts";
 import type { EventsData, EventsRequest } from "./events-read.ts";
+import {
+  historyPage,
+  type HistorySource,
+  type HistoryRequest,
+} from "./history.ts";
 import { InquiryError } from "./inquiry-error.ts";
 
 /** The zone a reply's local time falls back to when a location's own is not one Intl knows. */
@@ -127,6 +133,8 @@ export interface OwnerHealth {
 
 /** What Inquiry is wired with. */
 export interface InquiryManagerOptions {
+  readonly historySource?: HistorySource;
+  readonly batteryThresholds?: Readonly<Record<string, number>>;
   readonly state: StateStore;
   readonly settings: SettingsStore;
   readonly clock: Clock;
@@ -146,9 +154,13 @@ export class InquiryManager {
   readonly #policy: HealthPolicy;
   readonly #store: QueryLayer;
   readonly #eventLog: EventLog;
+  readonly #batteryThresholds: Readonly<Record<string, number>>;
+  readonly #historySource: HistorySource | undefined;
   readonly #cursors: CursorStore;
 
   constructor(options: InquiryManagerOptions) {
+    this.#batteryThresholds = options.batteryThresholds ?? {};
+    this.#historySource = options.historySource;
     this.#store = options.store;
     this.#eventLog = options.eventLog;
     this.#cursors = options.cursors;
@@ -188,7 +200,11 @@ export class InquiryManager {
       now,
       overview(
         { location, devices, health, now },
-        { batteryThresholdPct: thresholdPct, budgetTokens: DATA_BUDGET_TOKENS },
+        {
+          batteryThresholdPct: thresholdPct,
+          batteryThresholds: this.#batteryThresholds,
+          budgetTokens: DATA_BUDGET_TOKENS,
+        },
       ),
     );
   }
@@ -252,6 +268,125 @@ export class InquiryManager {
     );
     const now = this.#clock.now();
     return reply(timeZone, this.#healthAsOf(stored, now), now, data);
+  }
+
+  async setPushFilter(
+    req: Omit<PushRule, "location_id"> & OverviewRequest,
+    client: string,
+    signal: AbortSignal,
+  ) {
+    if (!req.enabled && req.priority && req.priority !== "LOW")
+      throw new InquiryError(
+        "invalid_argument",
+        "Household-eligible HIGH and MEDIUM notifications are required. Choose LOW to mute optional notifications.",
+      );
+    const home = await this.#location(req.location_id, signal, true);
+    if (
+      req.device_id &&
+      (await this.#state.device(req.device_id, signal))?.location_id !==
+        home.location_id
+    )
+      throw new InquiryError("not_found", "Device is outside this household.");
+    const now = this.#clock.now();
+    const rules = await this.#guard(
+      signal,
+      "Push preferences could not be saved.",
+      () =>
+        savePushRule(
+          this.#store,
+          client,
+          { ...req, location_id: home.location_id },
+          now,
+          signal,
+        ),
+    );
+    const zone = zoneOf(
+      home,
+      await this.#settings.locationTimeZones(signal),
+    ).zone;
+    return {
+      as_of: formatUtc(now),
+      as_of_local: formatInTimeZone(now, zone),
+      freshness: "live" as const,
+      data: { rules },
+    };
+  }
+  async getHistory(request: HistoryRequest, signal: AbortSignal) {
+    const device = request.device_id
+      ? await this.#state.device(request.device_id, signal)
+      : undefined;
+    if (
+      request.device_id &&
+      (!device ||
+        (request.location_id && device.location_id !== request.location_id))
+    )
+      throw new InquiryError(
+        "not_found",
+        "No device in this household has that id.",
+      );
+    const loc = await this.#location(
+      request.location_id ?? device?.location_id,
+      signal,
+      true,
+    );
+    const now = this.#clock.now();
+    const [data, health, zones] = await this.#guard(
+      signal,
+      "History could not be read.",
+      () =>
+        Promise.all([
+          historyPage(
+            this.#store,
+            this.#historySource,
+            loc.location_id,
+            loc.ownership === "shared",
+            request,
+            now,
+            signal,
+          ),
+          this.#state.health(signal),
+          this.#settings.locationTimeZones(signal),
+        ]),
+    );
+    return reply(
+      zoneOf(loc, zones).zone,
+      this.#healthAsOf(health, now),
+      now,
+      data,
+    );
+  }
+  async getMotion(
+    request: OverviewRequest & { readonly minutes?: number },
+    signal: AbortSignal,
+  ) {
+    const minutes = request.minutes ?? 15;
+    const location = await this.#location(request.location_id, signal, true);
+    const now = this.#clock.now();
+    const [health, zones, window] = await this.#guard(
+      signal,
+      "Motion could not be read.",
+      () =>
+        Promise.all([
+          this.#state.health(signal),
+          this.#settings.locationTimeZones(signal),
+          this.#eventLog.motionWindow(
+            this.#store,
+            location.location_id,
+            now - minutes * 60_000,
+            now,
+            signal,
+          ),
+        ]),
+    );
+    const occupancySummary = window.motion.length
+      ? "Motion was detected during the window. Current occupancy is unknown."
+      : "No recorded motion during the window. Occupancy is unknown.";
+    return reply(
+      zoneOf(location, zones).zone,
+      this.#healthAsOf(health, now),
+      now,
+      { minutes, ...window, occupancy_summary: occupancySummary },
+    );
   }
 
   /** The location's devices, filtered by type and room (FR-002). */

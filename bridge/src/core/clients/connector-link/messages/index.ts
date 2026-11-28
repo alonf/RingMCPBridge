@@ -9,6 +9,8 @@ export {
   type PartnerResult,
 } from "./partner-reply.ts";
 export {
+  directResult,
+  type DirectResult,
   mediaCapable,
   mediaHeader,
   mediaReply,

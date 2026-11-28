@@ -97,6 +97,7 @@ export interface OverviewInput {
 export interface SummaryPolicy {
   /** A battery at or below this percentage is low (FR-001; Settings' or Config's value). */
   readonly batteryThresholdPct: number;
+  readonly batteryThresholds?: Readonly<Record<string, number>>;
   /** The tokens the `data` may take. */
   readonly budgetTokens: number;
 }
@@ -284,7 +285,13 @@ export function overview(
       .filter((device) => !device.online)
       .map((device) => ({ ...reference(device), ...statusReadAt(device) })),
     low_batteries: devices
-      .filter((device) => isLow(device, policy.batteryThresholdPct))
+      .filter((device) =>
+        isLow(
+          device,
+          policy.batteryThresholds?.[device.device_id] ??
+            policy.batteryThresholdPct,
+        ),
+      )
       .map((device) => ({
         device: reference(device),
         ...(device.battery_pct === undefined

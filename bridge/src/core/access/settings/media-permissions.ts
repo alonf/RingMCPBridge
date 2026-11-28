@@ -8,6 +8,7 @@ import type {
 } from "../../../utilities/query-layer/index.ts";
 
 export interface CameraPermission {
+  readonly batteryCap?: number;
   readonly enabled: boolean;
   readonly sound: boolean;
   readonly generation: string;
@@ -16,6 +17,7 @@ export interface CameraPermission {
   readonly approvals: ReadonlyMap<string, string>;
 }
 export interface CameraChange {
+  readonly batteryCap?: number;
   readonly expected?: {
     readonly generation: string;
     readonly approvalRevision: string;
@@ -136,7 +138,15 @@ export class MediaPermissions {
       signal,
     );
     const policy = rows[0];
+    const cap = await this.db.get(
+      {
+        sql: "SELECT value FROM setting WHERE name=@name",
+        params: { name: "capture.cap." + cameraKey },
+      },
+      signal,
+    );
     return {
+      batteryCap: cap ? Number(cap.value) : 6,
       enabled: policy?.enabled === 1,
       sound: policy ? policy.sound === 1 : true,
       personAction: personAction(policy?.person_action),
@@ -214,6 +224,38 @@ export class MediaPermissions {
           },
           signal,
         );
+      if (change.batteryCap !== undefined) {
+        if (
+          !Number.isInteger(change.batteryCap) ||
+          change.batteryCap < 0 ||
+          change.batteryCap > 1000
+        )
+          throw new RangeError("Invalid battery cap.");
+        const name = "capture.cap." + cameraKey;
+        const old = await tx.get(
+          {
+            sql: "SELECT value FROM setting WHERE name=@name",
+            params: { name },
+          },
+          signal,
+        );
+        if (Number(old?.value ?? 6) !== change.batteryCap) {
+          await tx.run(
+            upsertStatement(tx.dialect, {
+              table: "setting",
+              key: ["name"],
+              values: {
+                name,
+                value: String(change.batteryCap),
+                updated_at: this.now(),
+              },
+              onConflict: "update",
+            }),
+            signal,
+          );
+          await advanceApprovalRevision(tx, cameraKey, signal);
+        }
+      }
       const at = this.now();
       if (inserted || updated || personUpdated) {
         await recordOwnerMediaChange(

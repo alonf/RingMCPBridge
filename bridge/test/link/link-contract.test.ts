@@ -66,6 +66,7 @@ import {
   HEBREW_DEVICE_ID,
   HEBREW_DEVICE_NAME,
   ScenarioEngine,
+  standardHome,
   STANDARD_LOCATION_ID,
 } from "../scenarios/index.ts";
 import {
@@ -253,7 +254,19 @@ async function both(
   const logger = loggerOn(clock, []);
   const key = await generateSigningKeyPair();
 
-  const engine = new ScenarioEngine(clock);
+  const engine = new ScenarioEngine(
+    clock,
+    history
+      ? {
+          ...standardHome(),
+          devices: standardHome().devices.map((d) =>
+            d.power_mode === "battery"
+              ? { ...d, battery_pct: 90, battery_low: false }
+              : d,
+          ),
+        }
+      : undefined,
+  );
   const outbox = await OutboxStore.open({ path: ":memory:", clock }, signal);
   const disk = { full: false };
   const slot = new LinkSlot();

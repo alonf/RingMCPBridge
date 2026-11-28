@@ -1,4 +1,9 @@
 import { expect, it } from "vitest";
+import {
+  changeHouseholdRule,
+  householdRules,
+  rulesRevision,
+} from "../../src/core/access/settings/index.ts";
 import { Audit } from "../../src/core/access/audit/index.ts";
 import { MediaPermissions } from "../../src/core/access/settings/media-permissions.ts";
 import { FakeClock } from "../../src/utilities/clock/index.ts";
@@ -10,6 +15,46 @@ import {
 
 import { describeStoreMatrix } from "../support/index.ts";
 describeStoreMatrix("per-camera media approval", (backend) => {
+  it("saves household rules atomically and rejects a stale browser revision", async () => {
+    const db = await backend.emptyDatabase();
+    const signal = new AbortController().signal;
+    try {
+      await runMigrations(
+        db,
+        CORE_MIGRATIONS,
+        { clock: new FakeClock(1000) },
+        signal,
+      );
+      const target = {
+        location_id: "home",
+        camera_id: "front",
+        kind: "motion",
+        action: "store_only",
+      } as const;
+      const first = rulesRevision([]);
+      expect(
+        await changeHouseholdRule(db, target, false, first, 1000, signal),
+      ).toBe("saved");
+      expect(
+        await changeHouseholdRule(db, target, true, first, 1000, signal),
+      ).toBe("stale");
+      const stored = await householdRules(db, signal);
+      expect(stored).toEqual([target]);
+      expect(
+        await changeHouseholdRule(
+          db,
+          target,
+          true,
+          rulesRevision(stored),
+          1001,
+          signal,
+        ),
+      ).toBe("saved");
+      expect(await householdRules(db, signal)).toEqual([]);
+    } finally {
+      await db.close();
+    }
+  });
   it("rejects an old add after approval and withdrawal return the receiver list to its original state", async () => {
     const signal = new AbortController().signal;
     const db = await backend.emptyDatabase();

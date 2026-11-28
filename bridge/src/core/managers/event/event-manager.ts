@@ -74,11 +74,19 @@ import type {
   IncomingInventory,
   InventoryOutcome,
 } from "./event-intake.ts";
+import { BatteryMonitor } from "./battery-monitor.ts";
+import { householdRules } from "../../access/settings/index.ts";
+import {
+  eventAction,
+  mergeEventRules,
+} from "../../../utilities/config/index.ts";
 import { EventWriter } from "./event-writer.ts";
 import type { EventTransactions } from "./event-writer.ts";
 
 /** What the Event manager is wired with. */
 export interface EventManagerOptions {
+  readonly batteryThresholdPct?: number;
+  readonly batteryThresholds?: Readonly<Record<string, number>> | undefined;
   readonly eventRules?: readonly EventRule[] | undefined;
   readonly state: StateStore;
   readonly events: PubSub<EventTopics>;
@@ -194,6 +202,7 @@ export class EventManager implements EventIntake {
       if (inventory.session_id === session.session_id) {
         await this.#ownInventoryStored(inventory.snapshot_version, signal);
       }
+      await this.#battery(signal, false);
       return applied;
     });
   }
@@ -212,6 +221,7 @@ export class EventManager implements EventIntake {
         "The device change could not be committed.",
         () => this.#options.state.applyDevice(change.device, signal),
       );
+      await this.#battery(signal, false, change.device.device_id);
       return DEVICE_OUTCOMES[applied];
     });
   }
@@ -261,6 +271,8 @@ export class EventManager implements EventIntake {
       if (written.kind !== "stored") {
         return written;
       }
+      if (event.device_state && applyState)
+        await this.#battery(signal, false, event.device_state.device_id);
       // Committed: a handler's failure is Pub/Sub's to report, and never undoes the write.
       this.#options.events.publish("event.stored", {
         event: written.event,
@@ -568,6 +580,88 @@ export class EventManager implements EventIntake {
     if (message) events.push(message);
   }
 
+  async #battery(signal: AbortSignal, digest: boolean, deviceId?: string) {
+    const opts = this.#options;
+    const messages = await opts.store.transaction(async (sql) => {
+      const rows = await sql.all(
+        {
+          sql:
+            "SELECT d.device_id,d.location_id,d.name,d.power_mode,d.kind,d.battery_pct,d.battery_low,l.ownership FROM device d JOIN location l ON l.location_id=d.location_id WHERE d.power_mode='battery'" +
+            (deviceId ? " AND device_id=@device" : ""),
+          params: deviceId ? { device: deviceId } : {},
+        },
+        signal,
+      );
+      if (!rows.length) return [];
+      const monitor = new BatteryMonitor(
+        opts.batteryThresholdPct ?? 20,
+        opts.batteryThresholds,
+      );
+      const rules = mergeEventRules(
+        opts.eventRules,
+        await householdRules(sql, signal),
+      );
+      const source = new Map(
+        rows.map((r) => [String(r.device_id), String(r.kind)]),
+      );
+      const result: EventStored[] = [];
+      for (const record of await monitor.observe(
+        sql,
+        rows,
+        opts.clock.now(),
+        digest,
+        signal,
+        (device) => {
+          const action = eventAction(
+            rules,
+            device.ownership === "shared" ? "shared" : "owned",
+            {
+              kind: "battery.low",
+              location_id: String(device.location_id),
+              device_id: String(device.device_id),
+              device_type: String(device.kind),
+            },
+          );
+          return action !== "drop" && action !== "store_only";
+        },
+      )) {
+        const home = await opts.state.locationIn(
+          sql,
+          record.location_id,
+          signal,
+        );
+        if (!home) continue;
+        const action = eventAction(rules, home.ownership, {
+          ...record,
+          ...(record.device_id && {
+            device_type: source.get(record.device_id) ?? "other",
+          }),
+        });
+        if (
+          action === "drop" ||
+          (home.ownership === "shared" && record.kind === "battery.digest")
+        )
+          continue;
+        const stored = await this.#systemEvent(
+          sql,
+          record,
+          signal,
+          home.ownership,
+        );
+        if (stored)
+          result.push({
+            ...stored,
+            action:
+              action === "inherit" && record.kind === "battery.digest"
+                ? "push"
+                : action,
+          });
+      }
+      return result;
+    }, signal);
+    for (const msg of messages) opts.events.publish("event.stored", msg);
+  }
+
   async maintenance(signal: AbortSignal): Promise<void> {
     await this.#serially(signal, async () => {
       const now = this.#options.clock.now();
@@ -587,6 +681,7 @@ export class EventManager implements EventIntake {
         for (const message of updates)
           this.#options.events.publish("event.stored", message);
       }
+      await this.#battery(signal, true);
       const cutoff = now - (this.#options.eventRetentionDays ?? 30) * DAY_MS;
       await this.#options.store.transaction(async (sql) => {
         await this.#options.eventLog.purgeBefore(sql, cutoff, signal);

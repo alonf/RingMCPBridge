@@ -184,7 +184,14 @@ async function rig(): Promise<Rig> {
   );
   const push = new DoorbellPush();
   const home = assembleHome({
-    ring: new ScenarioEngine(clock),
+    ring: new ScenarioEngine(clock, {
+      ...standardHome(),
+      devices: standardHome().devices.map((d) =>
+        d.power_mode === "battery"
+          ? { ...d, battery_pct: 90, battery_low: false }
+          : d,
+      ),
+    }),
     push,
     outbox,
     dial,

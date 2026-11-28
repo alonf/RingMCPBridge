@@ -52,6 +52,9 @@ export class AdminManager {
     this.#settings = options.settings;
   }
 
+  eventRules(signal: AbortSignal) {
+    return this.#settings.eventRules(signal);
+  }
   /** Media part of the owner's delete-now operation. */
   async deleteCachedMedia(signal: AbortSignal): Promise<void> {
     if (!this.#media)

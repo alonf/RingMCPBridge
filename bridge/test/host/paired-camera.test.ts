@@ -23,6 +23,7 @@ import { OTHER_AGENT } from "./core-fixture.ts";
 import { linkAgent } from "./link-agent.ts";
 import { connectOverHttp } from "../support/index.ts";
 import {
+  clipTool,
   getEventsTool,
   shareEventMediaTool,
 } from "../../src/contract/index.ts";
@@ -137,6 +138,17 @@ it("commits one signed detection in the paired household and forgets its private
     },
     undefined,
     {
+      directRead: (req) =>
+        Promise.resolve(
+          req.operation === "history"
+            ? { status: "history", entries: [] }
+            : {
+                status: "media",
+                source: "forced",
+                capturedAt: time,
+                frames: [{ jpeg: photo.toString("base64"), offset_ms: 0 }],
+              },
+        ),
       prepare: async (dir) => {
         const links = new PilotLinks(join(dir, dbFile), appId, secret);
         try {
@@ -345,8 +357,9 @@ it("commits one signed detection in the paired household and forgets its private
   expect(upgrade.headers.get("www-authenticate")).toContain(
     'scope="read media"',
   );
+  const mediaToken = await linkAgent(mediaEndpoint);
   const client = await connectOverHttp(mediaEndpoint, {
-    accessToken: await linkAgent(mediaEndpoint),
+    accessToken: mediaToken,
   });
   cleanups.push(() => client.close());
   expect(
@@ -372,10 +385,66 @@ it("commits one signed detection in the paired household and forgets its private
     { enabled: true, approved: true, sound: true },
     signal,
   );
+  await eventually(async () =>
+    (await client.client.listTools()).tools.some((t) => t.name === "get_frame"),
+  );
+  const snapshot = () =>
+    client.client.callTool({
+      name: "get_frame",
+      arguments: { device_id: pair.deviceId },
+    });
+  expect((await snapshot()).isError).toBe(true);
+  await new MediaPermissions(store).save(
+    pair.locationId,
+    pair.deviceId,
+    OTHER_AGENT.client_id,
+    { enabled: true, approved: true, sound: true },
+    signal,
+  );
+  const frameReply = await snapshot();
+  expect(
+    frameReply.isError,
+    JSON.stringify(frameReply.structuredContent),
+  ).not.toBe(true);
+  const frame = frameReply.content.find((block) => block.type === "image");
+  expect(
+    frame &&
+      createHash("sha256")
+        .update(Buffer.from(frame.data, "base64"))
+        .digest("hex"),
+  ).toBe(createHash("sha256").update(photo).digest("hex"));
+  const directClip = await client.client.callTool({
+    name: "get_clip",
+    arguments: { event_id: id },
+  });
+  expect(
+    directClip.isError,
+    JSON.stringify(directClip.structuredContent),
+  ).not.toBe(true);
+  expect(directClip.content.filter((b) => b.type === "image")).toHaveLength(3);
+  expect(
+    directClip.content.find((b) => b.type === "resource_link"),
+  ).toBeDefined();
+  expect(
+    (
+      await client.client.callTool({
+        name: "get_frame",
+        arguments: { device_id: shared.deviceId },
+      })
+    ).isError,
+  ).toBe(true);
   const receiverToken = await linkAgent(
     endpoint,
     receiver.redirect_uris[0],
     "media",
+  );
+  const directItem = clipTool.reply.parse(directClip.structuredContent).data;
+  expect(await fetchAs(core.url, directItem.uri, mediaToken)).toMatchObject({
+    status: 200,
+    digest: createHash("sha256").update(clip).digest("hex"),
+  });
+  expect((await fetchAs(core.url, directItem.uri, receiverToken)).status).toBe(
+    403,
   );
   for (const kind of ["photo", "clip"] as const) {
     const result = await client.client.callTool({
@@ -398,7 +467,13 @@ it("commits one signed detection in the paired household and forgets its private
         .update(kind === "photo" ? photo : clip)
         .digest("hex"),
     });
-    expect(requested).toEqual(kind === "photo" ? ["photo"] : ["photo", "clip"]);
+    // The direct read already fetched the event clip. A silent and a sound-enabled
+    // rendition have distinct storage identities.
+    expect(requested).toEqual(
+      kind === "photo" || directItem.has_sound
+        ? ["clip", "photo"]
+        : ["clip", "photo", "clip"],
+    );
   }
   expect(
     await post({ ...payload, data: { type: "app_integration_removed" } }),

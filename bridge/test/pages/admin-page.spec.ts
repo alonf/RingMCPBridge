@@ -87,6 +87,36 @@ test.describe("the admin page", () => {
     );
     await expect(receiver(oldTab)).not.toBeChecked();
   });
+  test("sets a household sensor rule, restores its default and saves a camera capture cap", async ({
+    page,
+  }) => {
+    await open(page, "cameras=1");
+    const details = page.locator("details").filter({
+      has: page.getByText("Household event rules", { exact: true }),
+    });
+    const show = async () => {
+      await details.locator("summary").click();
+    };
+    await show();
+    await details.getByLabel("Source").selectOption("sensor:contact");
+    await details.getByLabel("Event kind").fill("contact.open");
+    await details.getByLabel("Delivery").selectOption("store_only");
+    await details.getByRole("button", { name: "Save event rule" }).click();
+    await show();
+    await expect(details.getByRole("listitem")).toContainText("contact.open");
+    await details.getByLabel("Source").selectOption("sensor:contact");
+    await details.getByLabel("Event kind").fill("contact.open");
+    await details.getByLabel("Delivery").selectOption("inherit");
+    await details.getByRole("button", { name: "Save event rule" }).click();
+    await show();
+    await expect(details.getByRole("listitem")).toHaveCount(0);
+    const camera = page.locator("form.camera-panel").first();
+    await camera.getByLabel("Battery camera captures per hour").fill("2");
+    await camera.getByRole("button", { name: /save/i }).click();
+    await expect(
+      camera.getByLabel("Battery camera captures per hour"),
+    ).toHaveValue("2");
+  });
   test("the owner approves photos and clips for one camera", async ({
     page,
   }) => {

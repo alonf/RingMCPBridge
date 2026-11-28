@@ -149,7 +149,13 @@ function isDevice(entry: RingDevice | undefined): entry is RingDevice {
 
 /** The Ring port over the owner's Ring account. */
 export class RingApiAdapter implements RingPort, RingPushPort, RingHistoryPort {
-  readonly #eventRules: readonly EventRule[] | undefined;
+  get eventRules() {
+    return this.#eventRules;
+  }
+  updateEventRules(rules: readonly EventRule[]) {
+    this.#eventRules = rules;
+  }
+  #eventRules: readonly EventRule[] | undefined;
   readonly #client: RingClient;
   readonly #gate: RingCallGate;
   readonly #clock: Clock;
@@ -304,6 +310,7 @@ export class RingApiAdapter implements RingPort, RingPushPort, RingHistoryPort {
   async #currentCameras(
     location: RingClientLocation,
     signal: AbortSignal,
+    verifyHousehold = false,
   ): Promise<readonly RingClientCamera[]> {
     if (location.cameras.length === 0) {
       return [];
@@ -315,7 +322,10 @@ export class RingApiAdapter implements RingPort, RingPushPort, RingHistoryPort {
     const listed: RingClientCamera[] = [];
     for (const camera of location.cameras) {
       const data = current.get(camera.id);
-      if (data !== undefined) {
+      if (
+        data !== undefined &&
+        (!verifyHousehold || data.location_id === location.id)
+      ) {
         camera.updateData(data);
         listed.push(camera);
       }
@@ -770,6 +780,45 @@ export class RingApiAdapter implements RingPort, RingPushPort, RingHistoryPort {
    * after `maxPages` pages makes the read `truncated`. An event with no usable id or time is left
    * out.
    */
+  async directCamera(home: string, id: string, signal: AbortSignal) {
+    const location = (await this.#knownLocations(signal)).find(
+      (loc) => loc.id === home,
+    );
+    if (!location) return undefined;
+    return (await this.#currentCameras(location, signal, true)).find(
+      (camera) => String(camera.id) === id,
+    );
+  }
+  directCall<T>(signal: AbortSignal, work: () => Promise<T>) {
+    return this.#call(signal, work);
+  }
+  async cameraHistoryPage(
+    home: string,
+    page: string | undefined,
+    signal: AbortSignal,
+  ) {
+    const loc = (await this.#knownLocations(signal)).find((l) => l.id === home);
+    if (
+      loc?.locationDetails.owner_id !== (await this.#profile(signal)) ||
+      !loc.getCameraEvents
+    )
+      throw new Error("Household history unavailable.");
+    const get = loc.getCameraEvents.bind(loc);
+    return this.#call(signal, () =>
+      get({ limit: 75, ...(page && { pagination_key: page }) }),
+    );
+  }
+  async alarmHistory(home: string, offset: number, signal: AbortSignal) {
+    const location = (await this.#knownLocations(signal)).find(
+      (loc) => loc.id === home,
+    );
+    if (location?.locationDetails.owner_id !== (await this.#profile(signal)))
+      throw new Error("Household history unavailable.");
+    if (!location.hasHubs) return [];
+    if (!location.getHistory) throw new Error("Alarm history unavailable.");
+    const history = location.getHistory.bind(location);
+    return this.#call(signal, () => history({ limit: 100, offset }));
+  }
   async cameraHistory(
     sinceMs: number | ((cameraId: string) => number),
     signal: AbortSignal,

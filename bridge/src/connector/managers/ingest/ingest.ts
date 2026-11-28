@@ -1,3 +1,4 @@
+import { mergeEventRules } from "../../../utilities/config/index.ts";
 // Ingest (CP-08a, T014; sending, T016): what fills the core's State (PT-30), through the Outbox
 // Store, and the sending of it over the link.
 //
@@ -160,7 +161,16 @@ const UNCANCELLED = new AbortController().signal;
 /** The home's state path into the outbox and onto the link. One instance per connector process. */
 export class Ingest {
   readonly #paired: readonly CameraPair[];
-  readonly #eventRules: readonly EventRule[] | undefined;
+  readonly #deploymentRules: readonly EventRule[] | undefined;
+  async updateEventRules(rules: readonly EventRule[]) {
+    this.applyEventRules(rules);
+    await this.#outbox.saveEventRules(rules, UNCANCELLED);
+  }
+  applyEventRules(rules: readonly EventRule[]) {
+    this.#eventRules = mergeEventRules(this.#deploymentRules, rules);
+    this.#ring.updateEventRules?.(this.#eventRules);
+  }
+  #eventRules: readonly EventRule[] | undefined;
   readonly #ring: RingPort;
   readonly #outbox: OutboxStore;
   readonly #link: LinkSlot;
@@ -195,6 +205,7 @@ export class Ingest {
 
   constructor(options: IngestOptions) {
     this.#paired = options.pairedCameras ?? [];
+    this.#deploymentRules = options.eventRules;
     this.#eventRules = options.eventRules;
     this.#ring = options.ring;
     this.#outbox = options.outbox;

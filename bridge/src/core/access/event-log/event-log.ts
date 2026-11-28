@@ -206,6 +206,52 @@ export class EventLog {
   }
 
   /** Match the bridge event named by an MCP caller to its source camera and household. */
+  /** Most recent motion first; join within the household even if an inventory id changes. */
+  async motionWindow(
+    session: SqlSession,
+    locationId: string,
+    start: number,
+    end: number,
+    signal: AbortSignal,
+  ) {
+    const top = session.dialect === "tsql" ? "TOP (201)" : "";
+    const limit = session.dialect === "sqlite" ? "LIMIT 201" : "";
+    const rows = await session.all(
+      {
+        sql: `SELECT ${top} e.event_id, e.occurred_at, e.device_id, d.name, d.room
+      FROM event e LEFT JOIN device d ON d.device_id=e.device_id AND d.location_id=e.location_id
+      WHERE e.location_id=@location AND e.kind='motion' AND e.occurred_at>=@start AND e.occurred_at<=@end
+      ORDER BY e.occurred_at DESC,e.seq DESC ${limit}`,
+        params: { location: locationId, start, end },
+      },
+      signal,
+    );
+    const motion = rows.slice(0, 200).map((row) => ({
+      event_id: String(row.event_id),
+      at: new Date(Number(row.occurred_at)).toISOString(),
+      ...(typeof row.device_id === "string" && {
+        device: {
+          id: row.device_id,
+          name: typeof row.name === "string" ? row.name : row.device_id,
+          ...(typeof row.room === "string" && { room: row.room }),
+        },
+      }),
+    }));
+    const rooms = await session.all(
+      {
+        sql: `SELECT DISTINCT d.room FROM event e JOIN device d ON d.location_id=e.location_id AND d.device_id=e.device_id
+      WHERE e.location_id=@location AND e.kind='motion' AND e.occurred_at>=@start AND e.occurred_at<=@end AND d.room IS NOT NULL ORDER BY d.room`,
+        params: { location: locationId, start, end },
+      },
+      signal,
+    );
+    return {
+      motion,
+      active_rooms: rooms.map((r) => String(r.room)),
+      truncated: rows.length > motion.length,
+    };
+  }
+
   async fromCamera(
     session: SqlSession,
     home: string,

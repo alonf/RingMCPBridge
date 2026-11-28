@@ -1,3 +1,4 @@
+import { eventRulesSetting } from "../../../utilities/config/index.ts";
 // Web (T029; FR-005, FR-032, FR-040; SC2; UX U1-U5): the minimal admin page in mode H, for the owner
 // only, behind a fresh Entra sign-in. It calls Admin and Inquiry, never the tables (DS6).
 // - **Sign-in**: every session starts with a fresh sign-in (`prompt=login`), bound to the browser
@@ -263,6 +264,7 @@ export class Web {
       );
     }
     app.post(DELETE_MEDIA, (context) => this.#deleteMedia(context));
+    app.post("/admin/event-rule", (context) => this.#eventRule(context));
     app.post(MEDIA_SETTINGS, (context) => this.#cameraChange(context));
     app.post(ADMIN_PATHS.approve, (context) => this.#approve(context));
     app.post(ADMIN_PATHS.timeZone, (context) => this.#setTimeZone(context));
@@ -328,6 +330,53 @@ export class Web {
     this.#sessions.tell(checked.session.id, { kind });
     return context.redirect(ADMIN_PATH + "#media-storage", HTTP_SEE_OTHER);
   }
+  async #eventRule(context: WebContext): Promise<Response> {
+    const checked = await this.#sessionForm(
+      context,
+      SESSION_FORM.extend({
+        location_id: z.string().min(1).max(128),
+        source: z.string().min(1).max(160),
+        kind: z.string().max(64),
+        action: z.enum(["inherit", "push", "store_only", "drop"]),
+        revision: z.string().length(64),
+      }),
+    );
+    if (checked instanceof Response) return checked;
+    const media = this.#dependencies.media;
+    if (!this.#dependencies.serving() || !media?.changeRule)
+      return context.text("Settings unavailable.", 503);
+    const { location_id, source, kind, action, revision } = checked.form;
+    const selector =
+      source === "alarm"
+        ? { alarm: true }
+        : source.startsWith("camera:")
+          ? { camera_id: source.slice(7) }
+          : source.startsWith("sensor:")
+            ? { sensor_type: source.slice(7) }
+            : {};
+    const parsed = eventRulesSetting.safeParse(
+      JSON.stringify([
+        {
+          location_id,
+          ...selector,
+          ...(kind && { kind }),
+          action: action === "inherit" ? "drop" : action,
+        },
+      ]),
+    );
+    const rule = parsed.success && parsed.data?.[0];
+    if (!rule) return context.text("Invalid event rule.", 400);
+    const result = await media.changeRule(
+      rule,
+      action === "inherit",
+      revision,
+      AbortSignal.timeout(MANAGER_TIMEOUT_MS),
+    );
+    this.#sessions.tell(checked.session.id, {
+      kind: result === "stale" ? "media_save_stale" : "media_saved",
+    });
+    return context.redirect(ADMIN_PATH + "#cameras", HTTP_SEE_OTHER);
+  }
   async #cameraChange(context: WebContext): Promise<Response> {
     const checked = await this.#sessionForm(
       context,
@@ -336,6 +385,7 @@ export class Web {
         device_id: z.string().min(1).max(256),
         receiver_id: z.string().max(400).default(""),
         enabled: z.literal("on").optional(),
+        battery_cap: z.coerce.number().int().min(0).max(1000).optional(),
         sound: z.literal("on").optional(),
         approved: z.literal("on").optional(),
         camera_form: z.enum(["settings", "matrix"]).optional(),
@@ -372,6 +422,9 @@ export class Web {
             approvalRevision: checked.form.expected_approval_revision,
             personAction: checked.form.expected_person_action,
           },
+          ...(checked.form.battery_cap !== undefined && {
+            batteryCap: checked.form.battery_cap,
+          }),
           sound: !!sound,
           approved:
             checked.form.camera_form || checked.form.person_action

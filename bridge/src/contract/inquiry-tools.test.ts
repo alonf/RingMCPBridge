@@ -123,6 +123,9 @@ describe("the tool catalog", () => {
       ["get_device", "read"],
       ["get_health", "read"],
       ["get_events", "read"],
+      ["set_push_filter", "read"],
+      ["get_history", "read"],
+      ["get_motion", "read"],
     ]);
   });
 });

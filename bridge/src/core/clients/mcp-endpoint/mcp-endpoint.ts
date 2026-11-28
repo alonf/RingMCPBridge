@@ -13,6 +13,8 @@
 // - **Mode A** serves the same tools over stdio, with no tokens: only the process that started the
 //   bridge talks to it (web-endpoints.md "All-in-one mode"). The log must then go to stderr, since
 //   stdout carries the protocol.
+import { AsyncLocalStorage } from "node:async_hooks";
+import { InMemoryServerEventBus } from "@modelcontextprotocol/server";
 import { createMcpHonoApp } from "@modelcontextprotocol/hono";
 import {
   bearerAuthChallengeResponse,
@@ -139,7 +141,7 @@ export class McpEndpoint {
   readonly #verifier: OAuthTokenVerifier;
   readonly #handler: McpHttpHandler;
   readonly #listen: ListenStreams;
-  readonly #detachEvents?: () => void;
+  readonly #streamClient = new AsyncLocalStorage<string>();
   readonly #app: Hono;
   readonly #limit: ReadLimit;
   readonly #mediaRequests: ReadLimit;
@@ -170,21 +172,35 @@ export class McpEndpoint {
     this.#limit = new ReadLimit(settings.readsPerHour, dependencies.clock);
     this.#verifier = { verifyAccessToken: (token) => this.#verify(token) };
     this.#listen = new ListenStreams(dependencies.clock);
+    const changes = new InMemoryServerEventBus();
     this.#handler = createMcpHandler((context) => this.#server(context), {
       legacy: "stateless",
+      bus: {
+        publish: (event) => {
+          changes.publish(event);
+        },
+        subscribe: (listener) => {
+          const unsubscribe = changes.subscribe(listener);
+          const id = this.#streamClient.getStore();
+          const detach = id
+            ? dependencies.events?.listen?.((event) => {
+                listener({
+                  kind: "resource_updated",
+                  uri: EVENTS_URI,
+                  params: { ["_meta"]: { "ring/event": event } },
+                });
+              }, id)
+            : undefined;
+          return () => {
+            detach?.();
+            unsubscribe();
+          };
+        },
+      },
       onerror: (error) => {
         this.#logger.error("mcp_endpoint_failed", undefined, error);
       },
     });
-    if (dependencies.events?.listen) {
-      this.#detachEvents = dependencies.events.listen((event) => {
-        this.#handler.bus.publish({
-          kind: "resource_updated",
-          uri: EVENTS_URI,
-          params: { ["_meta"]: { "ring/event": event } },
-        });
-      });
-    }
     const app = createMcpHonoApp({
       host: "0.0.0.0",
       allowedHosts: [...settings.allowedHosts],
@@ -293,11 +309,14 @@ export class McpEndpoint {
         return new Response(null, { status: 406 });
       }
       response = legacyListen(
-        events.listen.bind(events),
+        (listener) =>
+          events.listen?.(listener, authInfo.clientId) ?? (() => undefined),
         this.#dependencies.clock,
       );
     } else {
-      response = await this.#handler.fetch(request, { authInfo });
+      response = await this.#streamClient.run(authInfo.clientId, () =>
+        this.#handler.fetch(request, { authInfo }),
+      );
     }
     if (
       !events?.listen ||
@@ -366,7 +385,7 @@ export class McpEndpoint {
   }
 
   async stop(): Promise<void> {
-    this.#detachEvents?.();
+    this.#streamClient.disable();
     this.#listen.stop();
     await this.#handler.close();
   }

@@ -21,10 +21,14 @@
 //   reported as refused, so it is acked and logged instead of being sent again forever.
 import {
   eventAction,
+  mergeEventRules,
   type EventRule,
   type EventAction,
 } from "../../../utilities/config/index.ts";
-import { cameraPersonActionIn } from "../../access/settings/index.ts";
+import {
+  cameraPersonActionIn,
+  householdRules,
+} from "../../access/settings/index.ts";
 import type { Audit } from "../../access/audit/index.ts";
 import type {
   EventLog,
@@ -133,11 +137,15 @@ export class EventWriter {
         ? undefined
         : (await this.#options.state.deviceIn(session, event.device_id, signal))
             ?.type);
-    let action = eventAction(
+    const rules = mergeEventRules(
       this.#options.eventRules,
-      location?.ownership ?? "owned",
-      { ...event, ...(deviceType ? { device_type: deviceType } : {}) },
+      await householdRules(session, signal),
     );
+    const source = {
+      ...event,
+      ...(deviceType ? { device_type: deviceType } : {}),
+    };
+    let action = eventAction(rules, location?.ownership ?? "owned", source);
     if (
       location &&
       event.device_id &&
@@ -151,7 +159,14 @@ export class EventWriter {
         event.device_id,
         signal,
       );
-      if (preference !== "inherit") action = preference;
+      // An explicit household rule bounds what the camera-specific person setting may deliver.
+      const configured = eventAction(rules, "owned", source);
+      if (
+        preference !== "inherit" &&
+        configured !== "drop" &&
+        !(configured === "store_only" && preference === "push")
+      )
+        action = preference;
     }
     if (action === "drop") return { kind: "withheld" };
     if (

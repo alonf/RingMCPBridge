@@ -51,6 +51,7 @@ export interface CommonSettings {
   readonly framesPerHour?: number;
   /** A battery at or below this percentage is low (FR-001, FR-007). */
   readonly batteryThresholdPct: number;
+  readonly batteryThresholds?: Readonly<Record<string, number>> | undefined;
   /** Home data older than this is marked stale (OR3). */
   readonly staleAfterMs: number;
   /** How long events are kept (FR-008). */
@@ -82,6 +83,7 @@ export const SETTING_VARIABLES = {
   clipsPerHour: "BRIDGE_CLIPS_PER_HOUR",
   framesPerHour: "BRIDGE_FRAMES_PER_HOUR",
   batteryThresholdPct: "BRIDGE_BATTERY_THRESHOLD_PCT",
+  batteryThresholds: "BRIDGE_BATTERY_THRESHOLDS",
   staleAfterS: "BRIDGE_STALE_AFTER_S",
   eventRetentionDays: "BRIDGE_EVENT_RETENTION_DAYS",
   mediaRetentionDays: "BRIDGE_MEDIA_RETENTION_DAYS",
@@ -105,6 +107,18 @@ function wholeNumber(
 const COMMON_SCHEMA = z
   .object({
     eventRules: eventRulesSetting,
+    batteryThresholds: z
+      .string()
+      .transform((value, ctx): unknown => {
+        try {
+          return JSON.parse(value) as unknown;
+        } catch {
+          ctx.addIssue({ code: "custom", message: "invalid JSON" });
+          return z.NEVER;
+        }
+      })
+      .pipe(z.record(z.string().min(1), z.int().min(0).max(100)))
+      .optional(),
     clipsPerHour: wholeNumber(20, 1, MAX_READS_PER_HOUR),
     framesPerHour: wholeNumber(60, 1, MAX_READS_PER_HOUR),
     mediaRetentionDays: wholeNumber(7, 1, MAX_RETENTION_DAYS),

@@ -57,3 +57,13 @@ The delete form requires the owner to type `DELETE`. Both page rendering and sub
 For the receiver regression, the core pauses a 700,000-byte transfer during its second storage read. The test withdraws camera approval during a GET and expires the stored grant during a Range request. The receiver verifies the full digest both times. Subsequent GET and Range requests using the same grant return HTTP 403. Item retention and delete-now continue to apply during transfer.
 
 Rejected byte ranges have a distinct audit outcome. Storage failures, short reads and timeouts during delivery record an incomplete fetch and log the item identifier. Losing access to the stored item during transfer records a denied fetch. These outcomes preserve the history of the initial authorized access.
+
+## Direct camera reads, event filters, history and battery reports
+
+The enrolled-connector test signs in through the local bridge issuer and requests a camera frame and an event clip. It compares the JPEG and downloaded MP4 with their fixture digests, checks the three inline key frames, denies a different camera, and denies another service that presents the requesting client's item URL. Separate FFmpeg tests exercise burst sampling in one session, cancellation, and the persistent battery-camera budget across restart.
+
+Both supported MCP protocol eras deliver a LOW opt-in to one of two signed-in readers. The other reader still receives the required HIGH event. A household store-only event stays in paged history. Browser tests save and remove a household rule and change the camera budget. The core retains the existing FR-010 requirement for household-eligible HIGH and MEDIUM delivery.
+
+Fixed-clock tests cover motion-window boundaries, matching rooms, paged household history, existing control records and battery recovery. Hub history paging rechecks its last accepted row when Ring prepends a newer event. The weekly battery digest starts seven days after the initial maintenance sample and uses LOW priority with default delivery, so a client can mute the report separately.
+
+The owner reported using recorded camera media successfully in ChatGPT over several days. Field verification of the newly implemented direct capture and finite live clip uses the matching core and home connector release.

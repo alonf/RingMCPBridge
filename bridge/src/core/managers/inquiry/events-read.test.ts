@@ -1,5 +1,6 @@
 // T052 (FR-011, FR-013): get_events over the real log, cursors and read marks, on SQLite.
 import { afterEach, describe, expect, it } from "vitest";
+import { clientWantsEvent } from "../../access/settings/index.ts";
 import { EventLog } from "../../access/event-log/index.ts";
 import { SettingsStore } from "../../access/settings/index.ts";
 import { StateStore } from "../../access/state/index.ts";
@@ -130,6 +131,7 @@ type Changes = Partial<{
   late: boolean;
   summary: string;
   ringKind: string;
+  occurred_at: number;
 }>;
 
 async function store(
@@ -146,7 +148,7 @@ async function store(
           location_id: changes.location_id ?? "loc-1",
           kind: changes.kind ?? "motion",
           priority: changes.priority ?? "LOW",
-          occurred_at: START,
+          occurred_at: changes.occurred_at ?? START,
           received_at: START,
           ...(changes.device_id === undefined
             ? {}
@@ -185,6 +187,156 @@ async function rejection(work: Promise<unknown>): Promise<InquiryError> {
   return error;
 }
 
+it("reports motion inside the requested window and household, with unknown occupancy when empty", async () => {
+  const other = { ...HOME, location_id: "other", ownership: "shared" as const };
+  const t = await harness([HOME, other]);
+  await store(t, "before", { occurred_at: START - 60_001 });
+  await store(t, "inside", {
+    device_id: DOOR.device_id,
+    occurred_at: START - 60_000,
+  });
+  await store(t, "future", { occurred_at: START + 1 });
+  await store(t, "elsewhere", { location_id: "other" });
+  const result = await t.inquiry.getMotion(
+    { location_id: "loc-1", minutes: 1 },
+    never,
+  );
+  expect(result.data.motion.map((row) => row.event_id)).toEqual(["inside"]);
+  expect(result.data.active_rooms).toEqual([DOOR.room]);
+  expect(
+    (await t.inquiry.getMotion({ location_id: "other", minutes: 1 }, never))
+      .data.active_rooms,
+  ).toEqual([]);
+});
+it("scopes delivery preferences to the caller and household while preserving retained reads", async () => {
+  const t = await harness([
+    HOME,
+    { ...HOME, location_id: "other", ownership: "shared" },
+  ]);
+  const event = {
+    location_id: "loc-1",
+    device_id: DOOR.device_id,
+    kind: "contact.open",
+    priority: "LOW" as const,
+  };
+  await t.inquiry.setPushFilter({ ...event, enabled: true }, AGENT_A, never);
+  expect(await clientWantsEvent(t.layer, AGENT_A, event, false, never)).toBe(
+    true,
+  );
+  expect(await clientWantsEvent(t.layer, AGENT_B, event, false, never)).toBe(
+    false,
+  );
+  expect(
+    await clientWantsEvent(
+      t.layer,
+      AGENT_A,
+      { ...event, location_id: "other" },
+      false,
+      never,
+    ),
+  ).toBe(false);
+  await t.inquiry.setPushFilter(
+    { location_id: "loc-1", enabled: false },
+    AGENT_A,
+    never,
+  );
+  await expect(
+    t.inquiry.setPushFilter(
+      { ...event, priority: "HIGH", enabled: false },
+      AGENT_A,
+      never,
+    ),
+  ).rejects.toMatchObject({ kind: "invalid_argument" });
+  expect(
+    await clientWantsEvent(
+      t.layer,
+      AGENT_A,
+      { ...event, priority: "HIGH" },
+      true,
+      never,
+    ),
+  ).toBe(true);
+  await t.inquiry.setPushFilter({ ...event, enabled: false }, AGENT_A, never);
+  expect(await clientWantsEvent(t.layer, AGENT_A, event, false, never)).toBe(
+    false,
+  );
+  await expect(
+    t.inquiry.setPushFilter(
+      { ...event, location_id: "other", enabled: true },
+      AGENT_B,
+      never,
+    ),
+  ).rejects.toMatchObject({ kind: "not_found" });
+  await store(t, "kept", { device_id: DOOR.device_id, kind: "contact.open" });
+  expect(
+    (await t.inquiry.getEvents({ location_id: "loc-1" }, AGENT_A, never)).data
+      .events,
+  ).toHaveLength(1);
+});
+it("pages retained household history across equal timestamps and binds the cursor to its window", async () => {
+  const t = await harness([
+    HOME,
+    { ...HOME, location_id: "other", ownership: "shared" },
+  ]);
+  for (let i = 0; i < 80; i++)
+    await store(t, "shared-" + String(i), { location_id: "other" });
+  await store(t, "private");
+  const req = {
+    from: new Date(START - 1000).toISOString(),
+    location_id: "other",
+  };
+  const first = await t.inquiry.getHistory(req, never);
+  expect(first.data.entries).toHaveLength(75);
+  const cursor = first.data.next_cursor;
+  if (!cursor) throw new Error("Missing continuation.");
+  const second = await t.inquiry.getHistory({ ...req, cursor }, never);
+  expect(second.data.entries).toHaveLength(5);
+  expect(
+    new Set(
+      [...first.data.entries, ...second.data.entries].map((e) => e.summary),
+    ).size,
+  ).toBe(80);
+  await expect(
+    t.inquiry.getHistory({ ...req, cursor, location_id: "loc-1" }, never),
+  ).rejects.toMatchObject({ kind: "invalid_argument" });
+  await expect(
+    t.inquiry.getHistory(
+      { ...req, cursor, from: new Date(START - 2000).toISOString() },
+      never,
+    ),
+  ).rejects.toMatchObject({ kind: "invalid_argument" });
+});
+it("includes previously recorded controls only for the requested household", async () => {
+  const loc = { ...HOME, location_id: "other", ownership: "shared" as const };
+  const t = await harness([HOME, loc]);
+  const req = {
+    location_id: loc.location_id,
+    from: new Date(START - 60000).toISOString(),
+  };
+  for (const [i, home] of [loc.location_id, HOME.location_id].entries()) {
+    await t.layer.run(
+      {
+        sql: "INSERT INTO audit_entry(chain,seq,kind,location_id,client_id,action,ts) VALUES('audit-90d',@seq,'control',@home,'test-agent','arm_home',@ts)",
+        params: { seq: i + 1, home, ts: START },
+      },
+      never,
+    );
+  }
+  const first = await t.inquiry.getHistory(req, never);
+  const cursor = first.data.next_cursor;
+  if (!cursor) throw new Error("Missing control continuation.");
+  const controls = await t.inquiry.getHistory({ ...req, cursor }, never);
+  expect(controls.data.entries).toEqual([
+    {
+      at: new Date(START).toISOString(),
+      source: "bridge",
+      kind: "control",
+      summary: "arm_home",
+      client_id: "test-agent",
+    },
+  ]);
+  expect(controls.data.next_cursor).toBeUndefined();
+});
 describe("the Inquiry manager: get_events", () => {
   it("reads from the start on a first read, in order, with the device's name and local times", async () => {
     const test = await harness();
