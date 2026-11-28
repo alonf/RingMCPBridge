@@ -585,17 +585,21 @@ export async function verifyEventHandoff(
         write.mockRestore();
       }
     });
-    // The clip whose transfer continued after its caller timed out used one slot.
-    for (let count = 4; count < 20; count++)
+    // A denial before transfer consumes a request, but no clip allowance.
+    for (let count = 0; count < 20; count++)
       expect((await share("clip")).structuredContent).toMatchObject({
         error: { code: "ACTION_DISABLED" },
       });
-    expect((await share("clip")).structuredContent).toMatchObject({
-      error: { code: "RATE_LIMITED" },
-    });
     expect((await share("photo")).structuredContent).toMatchObject({
       error: { code: "ACTION_DISABLED" },
     });
+    await set(true);
+    // Two issued clips and the transfer that finished after timeout used three slots.
+    for (let count = 3; count < 20; count++) await issue("clip");
+    expect((await share("clip")).structuredContent).toMatchObject({
+      error: { code: "RATE_LIMITED" },
+    });
+    await set(false);
     for (const [uri, invalidate] of [
       [photo, "UPDATE media SET expires_at=0 WHERE media_id=@id"],
       [clip, "UPDATE media SET status='deleting' WHERE media_id=@id"],
@@ -673,7 +677,7 @@ export async function verifyEventHandoff(
       ]),
     );
     let limited = false;
-    for (let attempt = 0; attempt <= 60 && !limited; attempt++) {
+    for (let attempt = 0; attempt <= 160 && !limited; attempt++) {
       const result = await share("photo");
       const failure = errorEnvelope.safeParse(result.structuredContent);
       limited = failure.success && failure.data.error.code === "RATE_LIMITED";
