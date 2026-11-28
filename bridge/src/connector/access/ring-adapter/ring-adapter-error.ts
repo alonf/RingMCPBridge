@@ -11,14 +11,16 @@ export type RingAdapterErrorKind = "ring_unavailable" | "session_lost";
 /** A Ring read that did not succeed. */
 export class RingAdapterError extends Error {
   readonly kind: RingAdapterErrorKind;
+  readonly httpStatus: number | undefined;
 
   constructor(
     kind: RingAdapterErrorKind,
     message: string,
-    options?: ErrorOptions,
+    options?: ErrorOptions & { httpStatus?: number | undefined },
   ) {
     super(message, options);
     this.name = "RingAdapterError";
     this.kind = kind;
+    this.httpStatus = options?.httpStatus;
   }
 }

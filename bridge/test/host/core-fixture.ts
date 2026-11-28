@@ -89,6 +89,7 @@ export async function startTestCore(
     readonly secrets?: CoreSecrets;
     readonly owner?: boolean;
     readonly readsPerHour?: number;
+    readonly framesPerHour?: number;
     readonly agents?: readonly object[];
     readonly file?: string;
     /** The core's database; a SQLite one in `file`, or in memory, when absent. */
@@ -112,6 +113,9 @@ export async function startTestCore(
     BRIDGE_ENTRA_TENANT_ID: standIn.tenantId,
     BRIDGE_ENTRA_CLIENT_ID: standIn.clientId,
     BRIDGE_AGENTS: JSON.stringify(options.agents ?? [AGENT]),
+    ...(options.framesPerHour && {
+      BRIDGE_FRAMES_PER_HOUR: String(options.framesPerHour),
+    }),
     ...(options.readsPerHour && {
       BRIDGE_READS_PER_HOUR: String(options.readsPerHour),
     }),

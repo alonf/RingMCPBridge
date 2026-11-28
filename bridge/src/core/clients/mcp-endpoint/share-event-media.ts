@@ -8,12 +8,12 @@ import {
 } from "../../../contract/index.ts";
 import { formatInTimeZone, formatUtc } from "../../../utilities/clock/index.ts";
 import type { Clock } from "../../../utilities/clock/index.ts";
-import { MediaDenied } from "../../managers/media/index.ts";
+import { ConnectorBusy, MediaDenied } from "../../managers/media/index.ts";
 import type { MediaHandoff } from "../../managers/media/index.ts";
 import { listedOnly } from "./listed-input.ts";
 import type { Logger } from "../../../utilities/logging/index.ts";
 import type { ReadLimit } from "./read-limit.ts";
-import { errorResult } from "./read-tools.ts";
+import { connectorBusy, errorResult } from "./read-tools.ts";
 
 export function registerMediaTool(
   server: McpServer,
@@ -81,23 +81,30 @@ export function registerMediaTool(
             ctx.mcpReq.signal,
             AbortSignal.timeout(58_000),
           ]);
+          const transfer = { dispatched: false };
           try {
             const result = await media.direct(
               { ...args, cacheOnly: !slot.allowed },
               capture.name,
               clientId,
               signal,
+              () => {
+                transfer.dispatched = true;
+              },
             );
-            if (
-              slot.allowed &&
-              ((result.status === "ready" && result.source === "cached") ||
-                (result.status === "unavailable" &&
-                  ["BATTERY_GUARD", "NOT_FOUND", "HOME_OFFLINE"].includes(
-                    result.code,
-                  )))
-            )
-              slot.release();
-            if (result.status === "unavailable")
+            if (result.status === "unavailable") {
+              const unused =
+                "captureStarted" in result
+                  ? result.captureStarted === false
+                  : [
+                      "CONNECTOR_BUSY",
+                      "BATTERY_GUARD",
+                      "NOT_FOUND",
+                      "HOME_OFFLINE",
+                    ].includes(result.code);
+              if (unused && slot.allowed) slot.release();
+              if (result.code === "CONNECTOR_BUSY")
+                return errorResult(connectorBusy, clock);
               return errorResult(
                 {
                   code: result.code,
@@ -113,6 +120,8 @@ export function registerMediaTool(
                 },
                 clock,
               );
+            }
+            if (result.source === "cached" && slot.allowed) slot.release();
             const reply = capture.reply.parse({
               as_of: formatUtc(result.capturedAt),
               as_of_local: formatInTimeZone(result.capturedAt, result.zone),
@@ -147,7 +156,7 @@ export function registerMediaTool(
               ],
             };
           } catch (error) {
-            if (error instanceof MediaDenied && slot.allowed) slot.release();
+            if (!transfer.dispatched && slot.allowed) slot.release();
             const code =
               error instanceof MediaDenied
                 ? "ACTION_DISABLED"
@@ -209,7 +218,8 @@ export function registerMediaTool(
         const result = await media.share(input.data, clientId, signal, () => {
           transfer.started = true;
         });
-        if (!result)
+        if (!result) {
+          allowance.release();
           return errorResult(
             {
               code: "NOT_FOUND",
@@ -218,6 +228,7 @@ export function registerMediaTool(
             },
             clock,
           );
+        }
         if (result.data.status === "pending") allowance.release();
         const now = clock.now();
         const reply = tool.reply.parse({
@@ -253,7 +264,12 @@ export function registerMediaTool(
           ],
         };
       } catch (error) {
-        if (error instanceof MediaDenied)
+        if (error instanceof ConnectorBusy) {
+          allowance.release();
+          return errorResult(connectorBusy, clock);
+        }
+        if (error instanceof MediaDenied) {
+          if (!transfer.started) allowance.release();
           return errorResult(
             {
               code: "ACTION_DISABLED",
@@ -262,6 +278,7 @@ export function registerMediaTool(
             },
             clock,
           );
+        }
         // Once staging begins the core may finish the transfer after the caller leaves.
         if (!transfer.started || !signal.aborted) allowance.release();
         logger.error(

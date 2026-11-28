@@ -84,7 +84,22 @@ export async function historyPage(
       },
       signal,
     );
-    if (result?.status !== "history")
+    if (
+      !result ||
+      (result.status === "unavailable" && result.code === "HOME_OFFLINE")
+    )
+      throw new InquiryError("home_offline", "The home connector is offline.");
+    if (result.status === "unavailable" && result.code === "CONNECTOR_BUSY")
+      throw new InquiryError(
+        "connector_busy",
+        "The connector is transferring media.",
+      );
+    if (result.status === "unavailable" && result.code === "RING_REJECTED")
+      throw new InquiryError(
+        "ring_rejected",
+        "Ring denied this history request.",
+      );
+    if (result.status !== "history")
       throw new InquiryError(
         "ring_unavailable",
         "Ring history could not be read.",

@@ -90,7 +90,7 @@ export class HomeMedia {
     work: (signal: AbortSignal) => Promise<void>,
   ) {
     if (this.active) {
-      void this.reply(requestId, "pending");
+      void this.reply(requestId, "busy");
       return true;
     }
     const controller = new AbortController();
@@ -108,7 +108,7 @@ export class HomeMedia {
   }
   private reply(
     requestId: string,
-    status: "pending" | "missing" | "failed" | "complete",
+    status: "busy" | "pending" | "missing" | "failed" | "complete",
   ) {
     return this.link.send({ type: "media_reply", body: { requestId, status } });
   }

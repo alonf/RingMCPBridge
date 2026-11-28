@@ -52,7 +52,9 @@ export function ringFailure(error: unknown): RingAdapterError {
   ) {
     return new RingAdapterError("session_lost", SESSION_LOST_MESSAGE);
   }
-  return new RingAdapterError("ring_unavailable", unavailableMessage(status));
+  return new RingAdapterError("ring_unavailable", unavailableMessage(status), {
+    httpStatus: status,
+  });
 }
 
 /** The error for a call refused because the session was already lost. */

@@ -67,7 +67,7 @@ A tool failure is a tool result with `isError: true` and this `structuredContent
 
 ## Error codes
 
-Fourteen codes: the thirteen of IA D7 (with `RING_REJECTED`, added in D8) plus `BRIDGE_UNAVAILABLE` (added by observability-resilience). A code drafted for the owner's separate gate app (out of scope) was withdrawn and is not part of the contract (IA §Amendments, CD A3).
+The catalog includes `CONNECTOR_BUSY` for transfer contention, the thirteen of IA D7 (with `RING_REJECTED`, added in D8) plus `BRIDGE_UNAVAILABLE` (added by observability-resilience). A code drafted for the owner's separate gate app (out of scope) was withdrawn and is not part of the contract (IA §Amendments, CD A3).
 
 | Code | When | Retryable | `outcome` (control) | First used | Source |
 |---|---|---|---|---|---|
@@ -81,6 +81,7 @@ Fourteen codes: the thirteen of IA D7 (with `RING_REJECTED`, added in D8) plus `
 | `RING_UNAVAILABLE` | Ring is down, slow or blocking the bridge (for example a 406); the circuit is open | yes, with backoff | `not_done` | 003 | IA §Error codes, OR §Failure modes row 3 |
 | `RING_REJECTED` | Ring answered but refused the command | no; fix the cause and prepare again | `not_done` | 003 | IA D8, IA §Rules surfaced 4 |
 | `BATTERY_GUARD` | a fresh frame or live session on a battery camera over its hourly cap | no; use the cached frame | - | 003 | IA §Error codes, FR-019, SC-008 |
+| `CONNECTOR_BUSY` | An active media transfer holds the home connector slot | yes, after `retry_after_s` | - | 003 | Recorded media, direct capture and Ring history |
 | `SNAPSHOT_BLOCKED` | Ring refuses snapshots (motion detection off, or recording) | later | - | 003 | IA §Error codes |
 | `CONFIRMATION_INVALID` | the confirmation expired, was already used, belongs to another client or user, or its plan changed | no; prepare again | `not_done` | 003 | IA §Error codes, IA §Rules surfaced 2, FR-025 |
 | `ACTION_DISABLED` | the action is switched off in configuration, or disarm on a client without MRTR and URL elicitation | no | `not_done` | 003 | IA §Error codes, IA D8 b, FR-027, FR-045 |
@@ -105,7 +106,7 @@ Fourteen codes: the thirteen of IA D7 (with `RING_REJECTED`, added in D8) plus `
 
 ## Which tool can return which code
 
-`x` = can return. Every tool can also return `INTERNAL` and `BRIDGE_UNAVAILABLE`. Iteration in brackets.
+`x` = can return. Every tool can also return `INTERNAL` and `BRIDGE_UNAVAILABLE`. Iteration in brackets. Recorded media, direct camera tools and Ring-backed history can also return `CONNECTOR_BUSY`.
 
 | Tool | INVALID_ARGUMENT | NOT_FOUND | RATE_LIMITED | TIMEOUT | HOME_OFFLINE | RING_UNAVAILABLE | RING_REJECTED | BATTERY_GUARD | SNAPSHOT_BLOCKED | CONFIRMATION_INVALID | ACTION_DISABLED | HUMAN_DECLINED |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|

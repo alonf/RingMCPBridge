@@ -8,6 +8,7 @@ import {
 } from "../connector/access/ring-adapter/call-limits.ts";
 import { join } from "node:path";
 import { DirectCapture } from "../connector/access/ring-adapter/direct-capture.ts";
+import { RingAdapterError } from "../connector/access/ring-adapter/ring-adapter-error.ts";
 import { directHistory } from "../connector/access/ring-adapter/direct-history.ts";
 import { RingApiAdapter } from "../connector/access/ring-adapter/ring-api-adapter.ts";
 import { createRingClient } from "../connector/access/ring-adapter/ring-client.live.ts";
@@ -60,7 +61,19 @@ export async function openRingHome(
   return {
     directRead: (request, signal) => {
       if (request.operation === "history")
-        return directHistory(ring, request, ring.eventRules, signal);
+        return directHistory(ring, request, ring.eventRules, signal).catch(
+          (error: unknown) => {
+            signal.throwIfAborted();
+            if (!(error instanceof RingAdapterError)) throw error;
+            return {
+              status: "unavailable" as const,
+              code:
+                error.httpStatus === 403
+                  ? ("RING_REJECTED" as const)
+                  : ("RING_UNAVAILABLE" as const),
+            };
+          },
+        );
       if (request.operation === "event_clip")
         return Promise.resolve({ status: "unavailable", code: "NOT_FOUND" });
       return capture.capture(request, signal);

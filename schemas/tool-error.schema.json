@@ -13,6 +13,7 @@
             "NOT_FOUND",
             "BRIDGE_UNAVAILABLE",
             "RATE_LIMITED",
+            "CONNECTOR_BUSY",
             "TIMEOUT",
             "INTERNAL",
             "HOME_OFFLINE",

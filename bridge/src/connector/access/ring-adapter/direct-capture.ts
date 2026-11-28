@@ -1,3 +1,4 @@
+import { RingAdapterError } from "./ring-adapter-error.ts";
 import { DatabaseSync } from "node:sqlite";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -197,24 +198,36 @@ export class DirectCapture {
       const count = this.#usage
         .prepare("SELECT COUNT(*) AS n FROM battery_capture WHERE camera=?")
         .get(camera);
-      const allowed = Number(count?.n) < cap;
-      if (allowed)
-        this.#usage
-          .prepare("INSERT INTO battery_capture(camera,at) VALUES(?,?)")
-          .run(camera, now);
+      const reservation =
+        Number(count?.n) < cap
+          ? this.#usage
+              .prepare("INSERT INTO battery_capture(camera,at) VALUES(?,?)")
+              .run(camera, now).lastInsertRowid
+          : undefined;
       this.#usage.exec("COMMIT");
-      return allowed;
+      return reservation;
     } catch (error) {
       this.#usage.exec("ROLLBACK");
       throw error;
     }
   }
   async capture(req: Request, signal: AbortSignal): Promise<DirectResult> {
-    const camera = await this.#ring.directCamera(
-      req.householdId,
-      req.cameraId,
-      signal,
-    );
+    let camera: RingClientCamera | undefined;
+    try {
+      camera = await this.#ring.directCamera(
+        req.householdId,
+        req.cameraId,
+        signal,
+      );
+    } catch (error) {
+      signal.throwIfAborted();
+      if (!(error instanceof RingAdapterError)) throw error;
+      return {
+        status: "unavailable",
+        code: error.httpStatus === 403 ? "RING_REJECTED" : "RING_UNAVAILABLE",
+        captureStarted: false,
+      };
+    }
     if (!camera) return { status: "unavailable", code: "NOT_FOUND" };
     const key = JSON.stringify([req.householdId, req.cameraId]);
     const now = this.#now();
@@ -242,99 +255,147 @@ export class DirectCapture {
       req.operation === "frame" &&
       (camera.snapshotsAreBlocked || !camera.getNextSnapshot)
     )
-      return { status: "unavailable", code: "SNAPSHOT_BLOCKED" };
-    if (camera.hasBattery && !this.#reserve(key, now, req.batteryCap))
+      return {
+        status: "unavailable",
+        code: "SNAPSHOT_BLOCKED",
+        captureStarted: false,
+      };
+    if (req.operation !== "frame" && !camera.startLiveCall)
+      return {
+        status: "unavailable",
+        code: "RING_UNAVAILABLE",
+        captureStarted: false,
+      };
+    const reservation = camera.hasBattery
+      ? this.#reserve(key, now, req.batteryCap)
+      : undefined;
+    if (camera.hasBattery && reservation === undefined)
       return {
         status: "unavailable",
         code: "BATTERY_GUARD",
         ...(cached && { cachedAt: cached.time }),
       };
+    const capture = { started: false };
     const start = <T>(fn: () => Promise<T>) =>
-      this.#ring.directCall(signal, fn);
-    return inScratch(async (folder) => {
-      if (req.operation === "frame") {
-        const fetch = camera.getNextSnapshot?.bind(camera);
-        if (!fetch) return { status: "unavailable", code: "SNAPSHOT_BLOCKED" };
-        const bytes = await start(() =>
-          fetch({ force: true, afterMs: now - 1, maxWaitMs: 8000 }),
+      this.#ring.directCall(signal, () => {
+        signal.throwIfAborted();
+        capture.started = true;
+        return fn();
+      });
+    try {
+      return await inScratch<DirectResult>(async (folder) => {
+        if (req.operation === "frame") {
+          const fetch = camera.getNextSnapshot?.bind(camera);
+          if (!fetch)
+            return { status: "unavailable", code: "SNAPSHOT_BLOCKED" };
+          const bytes = await start(() =>
+            fetch({ force: true, afterMs: now - 1, maxWaitMs: 8000 }),
+          );
+          const at = bytes.timeMillis;
+          if (
+            !Number.isSafeInteger(at) ||
+            at < now ||
+            at > this.#now() + 1000 ||
+            !bytes.length ||
+            bytes.length > 8 * MAX_JPEG
+          )
+            return { status: "unavailable", code: "SNAPSHOT_BLOCKED" };
+          const path = join(folder, "source.jpg"),
+            out = join(folder, "frame.jpg");
+          await writeFile(path, bytes, { mode: 0o600, signal });
+          await execute(
+            this.#ffmpeg,
+            [
+              "-nostdin",
+              "-v",
+              "error",
+              "-protocol_whitelist",
+              "file",
+              "-f",
+              "mjpeg",
+              "-i",
+              path,
+              "-vf",
+              SCALE,
+              "-frames:v",
+              "1",
+              out,
+            ],
+            { signal, timeout: 8000, windowsHide: true },
+          );
+          const jpeg = (await bounded(out, MAX_JPEG, signal)).toString(
+            "base64",
+          );
+          this.#remember(key, at, jpeg);
+          return {
+            status: "media",
+            capturedAt: at,
+            source: "forced",
+            frames: [{ jpeg, offset_ms: 0 }],
+          };
+        }
+        const out = join(folder, "clip.mp4");
+        const seconds = req.operation === "clip" ? req.seconds : req.count;
+        await record(
+          camera,
+          start,
+          out,
+          seconds,
+          req.operation === "clip" && req.sound,
+          signal,
         );
-        const at = bytes.timeMillis;
-        if (
-          !Number.isSafeInteger(at) ||
-          at < now ||
-          at > this.#now() + 1000 ||
-          !bytes.length ||
-          bytes.length > 8 * MAX_JPEG
-        )
-          return { status: "unavailable", code: "SNAPSHOT_BLOCKED" };
-        const path = join(folder, "source.jpg"),
-          out = join(folder, "frame.jpg");
-        await writeFile(path, bytes, { mode: 0o600, signal });
-        await execute(
+        const detail = await clipFrames(
           this.#ffmpeg,
-          [
-            "-nostdin",
-            "-v",
-            "error",
-            "-protocol_whitelist",
-            "file",
-            "-f",
-            "mjpeg",
-            "-i",
-            path,
-            "-vf",
-            SCALE,
-            "-frames:v",
-            "1",
-            out,
-          ],
-          { signal, timeout: 8000, windowsHide: true },
+          folder,
+          out,
+          req.operation === "clip" ? 3 : req.count,
+          signal,
         );
-        const jpeg = (await bounded(out, MAX_JPEG, signal)).toString("base64");
-        this.#remember(key, at, jpeg);
-        return {
+        if (
+          detail.duration < seconds - 0.75 ||
+          detail.duration > seconds + 1 ||
+          (detail.hasSound && (req.operation !== "clip" || !req.sound))
+        )
+          throw new Error("Incomplete or unexpected capture.");
+        const at = this.#now() - Math.round(detail.duration * 1000);
+        const last = detail.frames.at(-1);
+        if (last) this.#remember(key, at + last.offset_ms, last.jpeg);
+        const result: MediaResult = {
           status: "media",
           capturedAt: at,
-          source: "forced",
-          frames: [{ jpeg, offset_ms: 0 }],
+          source: "live",
+          ...detail,
+        };
+        if (req.operation === "clip")
+          result.clip = (await bounded(out, MAX_CLIP, signal)).toString(
+            "base64",
+          );
+        return result;
+      });
+    } catch (error) {
+      signal.throwIfAborted();
+      if (error instanceof RingAdapterError && error.httpStatus === 403) {
+        capture.started = false;
+        return {
+          status: "unavailable",
+          code:
+            req.operation === "frame" ? "SNAPSHOT_BLOCKED" : "RING_REJECTED",
+          captureStarted: false,
         };
       }
-      const out = join(folder, "clip.mp4");
-      const seconds = req.operation === "clip" ? req.seconds : req.count;
-      await record(
-        camera,
-        start,
-        out,
-        seconds,
-        req.operation === "clip" && req.sound,
-        signal,
-      );
-      const detail = await clipFrames(
-        this.#ffmpeg,
-        folder,
-        out,
-        req.operation === "clip" ? 3 : req.count,
-        signal,
-      );
-      if (
-        detail.duration < seconds - 0.75 ||
-        detail.duration > seconds + 1 ||
-        (detail.hasSound && (req.operation !== "clip" || !req.sound))
-      )
-        throw new Error("Incomplete or unexpected capture.");
-      const at = this.#now() - Math.round(detail.duration * 1000);
-      const last = detail.frames.at(-1);
-      if (last) this.#remember(key, at + last.offset_ms, last.jpeg);
-      const result: MediaResult = {
-        status: "media",
-        capturedAt: at,
-        source: "live",
-        ...detail,
+      return {
+        status: "unavailable",
+        code: "RING_UNAVAILABLE",
+        captureStarted: capture.started,
       };
-      if (req.operation === "clip")
-        result.clip = (await bounded(out, MAX_CLIP, signal)).toString("base64");
-      return result;
-    });
+    } finally {
+      if (!capture.started && reservation !== undefined)
+        this.#usage
+          .prepare(
+            "DELETE FROM battery_capture WHERE rowid=? AND camera=? AND at=?",
+          )
+          .run(reservation, key, now);
+    }
   }
   #remember(key: string, time: number, jpeg: string) {
     this.#cache.delete(key);

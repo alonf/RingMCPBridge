@@ -71,6 +71,7 @@ it("commits one signed detection in the paired household and forgets its private
   const core = await startTestCore(cleanups, {
     store,
     mediaObjects,
+    framesPerHour: 3,
     agents: [{ ...OTHER_AGENT, scopes: ["read", "media"] }, receiver],
   });
   const sample = process.env.RING_PILOT_EVENT_DIRECTORY;
@@ -97,6 +98,8 @@ it("commits one signed detection in the paired household and forgets its private
     ]);
   const clip = await readFile(join(sample ?? folder, "event.mp4"));
   const requested: string[] = [];
+  const photoStarted = Promise.withResolvers<undefined>();
+  const finishPhoto = Promise.withResolvers<undefined>();
   const signal = new AbortController().signal;
   const port = await freePort(),
     time = Date.now() - 15_000;
@@ -203,13 +206,15 @@ it("commits one signed detection in the paired household and forgets its private
           expect(options.components).toEqual([{ component_id: "lens" }]);
           if (!image) expect(options.audio_options?.audio_enabled).toBe(true);
           requested.push(image ? "photo" : "clip");
-          return Promise.resolve(
-            new Response(Uint8Array.from(image ? photo : clip), {
-              headers: {
-                "content-type": image ? "image/jpeg" : "video/mp4",
-                "x-media-timestamp": String(time + 1),
-              },
-            }),
+          if (image) photoStarted.resolve(undefined);
+          return (image ? finishPhoto.promise : Promise.resolve()).then(
+            () =>
+              new Response(Uint8Array.from(image ? photo : clip), {
+                headers: {
+                  "content-type": image ? "image/jpeg" : "video/mp4",
+                  "x-media-timestamp": String(time + 1),
+                },
+              }),
           );
         }
         const device = [pair, shared].find(
@@ -391,9 +396,13 @@ it("commits one signed detection in the paired household and forgets its private
   const snapshot = () =>
     client.client.callTool({
       name: "get_frame",
-      arguments: { device_id: pair.deviceId },
+      arguments: { device_id: pair.deviceId, fresh: true },
     });
-  expect((await snapshot()).isError).toBe(true);
+  const deniedFrame = await snapshot();
+  expect(deniedFrame.isError).toBe(true);
+  expect(deniedFrame.content.some((block) => block.type === "image")).toBe(
+    false,
+  );
   await new MediaPermissions(store).save(
     pair.locationId,
     pair.deviceId,
@@ -447,7 +456,7 @@ it("commits one signed detection in the paired household and forgets its private
     403,
   );
   for (const kind of ["photo", "clip"] as const) {
-    const result = await client.client.callTool({
+    const transfer = client.client.callTool({
       name: "share_event_media",
       arguments: {
         location_id: pair.locationId,
@@ -457,6 +466,56 @@ it("commits one signed detection in the paired household and forgets its private
         receiver_id: receiver.client_id,
       },
     });
+    const historyRequest = {
+      name: "get_history",
+      arguments: {
+        location_id: pair.locationId,
+        from: new Date(time - 1000).toISOString(),
+      },
+    };
+    if (kind === "photo") {
+      await photoStarted.promise;
+      try {
+        await Promise.all(
+          [
+            historyRequest,
+            {
+              name: "get_frame",
+              arguments: { device_id: pair.deviceId, fresh: true },
+            },
+          ].map(async (request) => {
+            const overlap = await client.client.callTool(request);
+            expect(overlap.structuredContent).toMatchObject({
+              error: {
+                code: "CONNECTOR_BUSY",
+                retryable: true,
+                retry_after_s: 2,
+              },
+            });
+            expect(
+              overlap.content.some((block) => block.type === "image"),
+            ).toBe(false);
+          }),
+        );
+      } finally {
+        finishPhoto.resolve(undefined);
+        await transfer;
+      }
+    }
+    const result = await transfer;
+    if (kind === "photo") {
+      expect((await client.client.callTool(historyRequest)).isError).not.toBe(
+        true,
+      );
+      expect(
+        (await snapshot()).content.some((block) => block.type === "image"),
+      ).toBe(true);
+      // One initial frame, one recorded photo and the successful post-contention frame.
+      const limited = await snapshot();
+      expect(limited.structuredContent).toMatchObject({
+        error: { code: "RATE_LIMITED" },
+      });
+    }
     const item = shareEventMediaTool.reply.parse(result.structuredContent).data;
     if (item.status !== "ready")
       throw new Error("Expected a complete event item.");

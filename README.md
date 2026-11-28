@@ -6,7 +6,7 @@ The Ring MCP Bridge connects ChatGPT, Claude and other MCP clients to a Ring hom
 
 ## Status
 
-The hybrid pilot runs on Azure and a home VM. Agents can read alarm status, device state and event history. ChatGPT also supports event subscriptions. Recorded photos and clips use the official Ring integration and require camera-specific receiver approval. Media tool discovery and end-to-end playback in hosted clients are still under verification. [Media opt-in and verification](infra/README.md#find-and-test-the-media-tool)
+The hybrid pilot runs on Azure and a home VM. Agents can read alarm status, device state and event history. ChatGPT also supports event subscriptions. One approval per household, camera and receiving service covers recorded event media and on-demand camera reads. Recorded photos and clips use the official Ring integration. Media tool discovery and end-to-end playback in hosted clients are still under verification. [Media opt-in and verification](infra/README.md#find-and-test-the-media-tool)
 
 ## How it works
 

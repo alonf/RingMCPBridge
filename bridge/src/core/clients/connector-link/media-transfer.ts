@@ -40,7 +40,8 @@ export class MediaTransfer {
     key: Parameters<EventMediaSource>[0] | { read: DirectRead },
     signal: AbortSignal,
   ): Promise<Result> {
-    if (("read" in key ? !this.directCapable : !this.capable) || this.incoming)
+    if (this.incoming) return { status: "busy" };
+    if ("read" in key ? !this.directCapable : !this.capable)
       return { status: "pending" };
     const deadline = AbortSignal.any([signal, AbortSignal.timeout(58_000)]);
     deadline.throwIfAborted();
@@ -123,6 +124,7 @@ export class MediaTransfer {
     const msg = parsed.data;
     if (msg.requestId !== t.id) return true;
     switch (msg.status) {
+      case "busy":
       case "pending":
       case "missing":
         t.resolve({ status: msg.status });

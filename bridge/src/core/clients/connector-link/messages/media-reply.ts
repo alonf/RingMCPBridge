@@ -34,6 +34,8 @@ export const directResult = z.discriminatedUnion("status", [
   z.object({
     status: z.literal("unavailable"),
     code: z.enum([
+      "CONNECTOR_BUSY",
+      "RING_REJECTED",
       "RATE_LIMITED",
       "BATTERY_GUARD",
       "SNAPSHOT_BLOCKED",
@@ -41,6 +43,7 @@ export const directResult = z.discriminatedUnion("status", [
       "RING_UNAVAILABLE",
       "HOME_OFFLINE",
     ]),
+    captureStarted: z.boolean().optional(),
     cachedAt: z.int().optional(),
   }),
 ]);
@@ -59,6 +62,6 @@ export const mediaReply = z.discriminatedUnion("status", [
   }),
   z.strictObject({
     requestId: z.uuid(),
-    status: z.enum(["pending", "missing", "failed", "complete"]),
+    status: z.enum(["busy", "pending", "missing", "failed", "complete"]),
   }),
 ]);

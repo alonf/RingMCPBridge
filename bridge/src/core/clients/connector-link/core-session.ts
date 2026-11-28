@@ -209,11 +209,32 @@ export class CoreSession {
   ): Promise<DirectResult> {
     if (!this.directCapable || !(await this.#activeKey()))
       return { status: "unavailable", code: "HOME_OFFLINE" };
-    const result = await this.#media.request(
-      { read },
-      AbortSignal.any([signal, this.#signal]),
-    );
-    if (result.status !== "available" || !(await this.#activeKey()))
+    const result = await this.#media
+      .request({ read }, AbortSignal.any([signal, this.#signal]))
+      .catch((error: unknown) => {
+        signal.throwIfAborted();
+        if (!this.isOpen || this.#context.link.closed) return undefined;
+        throw error;
+      });
+    if (!result)
+      return {
+        status: "unavailable",
+        code: "HOME_OFFLINE",
+        captureStarted: true,
+      };
+    if (result.status === "busy")
+      return {
+        status: "unavailable",
+        code: "CONNECTOR_BUSY",
+        captureStarted: false,
+      };
+    if (!(await this.#activeKey()))
+      return {
+        status: "unavailable",
+        code: "HOME_OFFLINE",
+        captureStarted: true,
+      };
+    if (result.status !== "available")
       return { status: "unavailable", code: "RING_UNAVAILABLE" };
     const content = await result.load(signal);
     const chunks: Uint8Array[] = [];

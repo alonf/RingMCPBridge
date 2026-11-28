@@ -376,6 +376,13 @@ function withinDeadline<T>(
   ]);
 }
 
+export const connectorBusy = {
+  code: "CONNECTOR_BUSY",
+  message:
+    "Another transfer is using the home connector. Retry after the indicated delay.",
+  retryable: true,
+  retry_after_s: 2,
+} as const;
 function failureOf(tool: string, error: unknown, logger: Logger): Failure {
   if (error instanceof InquiryError) {
     switch (error.kind) {
@@ -390,6 +397,20 @@ function failureOf(tool: string, error: unknown, logger: Logger): Failure {
         };
       case "not_found":
         return { code: "NOT_FOUND", message: error.message, retryable: false };
+      case "connector_busy":
+        return connectorBusy;
+      case "home_offline":
+        return {
+          code: "HOME_OFFLINE",
+          message: error.message,
+          retryable: true,
+        };
+      case "ring_rejected":
+        return {
+          code: "RING_REJECTED",
+          message: error.message,
+          retryable: false,
+        };
       case "ring_unavailable":
         return {
           code: "RING_UNAVAILABLE",

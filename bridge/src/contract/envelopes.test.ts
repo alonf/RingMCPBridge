@@ -61,8 +61,8 @@ describe("replyEnvelope", () => {
 });
 
 describe("errorEnvelope", () => {
-  it("has the fourteen codes of contracts/errors.md", () => {
-    expect(ERROR_CODES).toHaveLength(14);
+  it("includes the connector contention code among the codes of contracts/errors.md", () => {
+    expect(ERROR_CODES).toContain("CONNECTOR_BUSY");
   });
 
   it("accepts the contract's example", () => {

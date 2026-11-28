@@ -43,7 +43,7 @@ export type EventMediaSource = (
   key: Omit<EventMediaKey, "capturedAt">,
   signal: AbortSignal,
 ) => Promise<
-  | { status: "pending" | "missing" }
+  | { status: "pending" | "missing" | "busy" }
   | {
       status: "available";
       capturedAt: number;
@@ -67,6 +67,7 @@ const denialReasons = {
   approval_changed: "Permission changed during the handoff.",
 } as const;
 type DenialReason = keyof typeof denialReasons;
+export class ConnectorBusy extends Error {}
 export class MediaDenied extends Error {
   readonly reason: DenialReason | undefined;
   constructor(message?: string, reason?: DenialReason) {
@@ -269,16 +270,20 @@ export class MediaHandoff {
     tool: CaptureTool,
     client: string,
     requestSignal: AbortSignal,
+    onDispatch?: () => void,
   ) {
     const signal = AbortSignal.any([requestSignal, this.deps.lifetime.signal]);
     signal.throwIfAborted();
-    return this.deps.lifetime.track(this.capture(input, tool, client, signal));
+    return this.deps.lifetime.track(
+      this.capture(input, tool, client, signal, onDispatch),
+    );
   }
   private async capture(
     input: CaptureInput,
     tool: CaptureTool,
     client: string,
     signal: AbortSignal,
+    onDispatch?: () => void,
   ) {
     const deps = this.deps;
     const event = input.event_id
@@ -346,10 +351,18 @@ export class MediaHandoff {
         seconds: input.seconds ?? 1,
         sound: access.policy.sound,
       };
+    signal.throwIfAborted();
+    onDispatch?.();
     const result = await deps.direct?.(read, signal);
     if (!result || result.status === "history")
       return { status: "unavailable", code: "HOME_OFFLINE" } as const;
     if (result.status === "unavailable") return result;
+    if (read.operation === "frame" && read.fresh && result.source === "cached")
+      return {
+        status: "unavailable",
+        code: "SNAPSHOT_BLOCKED",
+        captureStarted: false,
+      } as const;
     const verify = async () => {
       const current = await captureAccess();
       if (
@@ -628,6 +641,7 @@ export class MediaHandoff {
           signal,
         );
       }
+      if (result.status === "busy") throw new ConnectorBusy();
       return result.status === "pending" ? ("pending" as const) : undefined;
     } catch (error) {
       if (error instanceof MediaRepresentationUnavailable) return undefined;

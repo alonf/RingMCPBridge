@@ -13,6 +13,9 @@
  * - `failed`: something the bridge did not expect, such as a row State did not write (`INTERNAL`).
  */
 export type InquiryErrorKind =
+  | "connector_busy"
+  | "home_offline"
+  | "ring_rejected"
   | "ring_unavailable"
   | "invalid_argument"
   | "not_found"

@@ -56,7 +56,7 @@ export async function cameraSettings(
   >
     <h2 id="cameras-title">Camera permissions</h2>
     <p class="as-of">
-      Manage event notifications, recorded media and receiving services for each
+      Manage event notifications, camera media and receiving services for each
       camera. Save each camera independently.
     </p>
     ${locations.length === 0 ? html`<p>No households are available.</p>` : ""}
@@ -193,7 +193,7 @@ export async function cameraSettings(
                 }
               </fieldset>
               <fieldset>
-                <legend>Recorded media</legend>
+                <legend>Recorded and on-demand camera media</legend>
                 <label
                   ><input
                     type="checkbox"
@@ -223,6 +223,11 @@ export async function cameraSettings(
               </fieldset>
               <fieldset>
                 <legend>Receiving services</legend>
+                <p>
+                  Each checked service can receive recorded photos and clips
+                  from this camera and request fresh frames, bursts and short
+                  clips. Uncheck the service to withdraw both permissions.
+                </p>
                 ${ids.size === 0 ? html`<p>No receiving services are registered.</p>` : ""}
                 ${Array.from(ids, (id) => {
                   const agent = agentsById.get(id);

@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
+import { ringFailure } from "./ring-failure.ts";
 import { expect, it } from "vitest";
 import type { RingClientCamera } from "./ring-client.ts";
 import { DirectCapture, clipFrames, inScratch } from "./direct-capture.ts";
@@ -13,6 +14,8 @@ it("uses a timestamped snapshot, honors age, and holds the hourly slot across co
   const source = await readFile(
     new URL("../../../core/managers/media/delivery-test.jpg", import.meta.url),
   );
+  let denyFresh = false;
+  let blockedBeforeCapture = false;
   let calls = 0,
     time = now;
   const camera: RingClientCamera = {
@@ -28,6 +31,8 @@ it("uses a timestamped snapshot, honors age, and holds the hourly slot across co
     onNewNotification: { subscribe: () => ({ unsubscribe: () => undefined }) },
     getNextSnapshot: () => {
       calls++;
+      if (denyFresh)
+        return Promise.reject(ringFailure({ response: { status: 403 } }));
       return Promise.resolve(
         Object.assign(Buffer.from(source), { timeMillis: time }),
       );
@@ -36,7 +41,10 @@ it("uses a timestamped snapshot, honors age, and holds the hourly slot across co
   const capture = new DirectCapture(
     {
       directCamera: () => Promise.resolve(camera),
-      directCall: (_signal, fn) => fn(),
+      directCall: (_signal, fn) =>
+        blockedBeforeCapture
+          ? Promise.reject(ringFailure({ response: { status: 503 } }))
+          : fn(),
     },
     "ffmpeg",
     () => time,
@@ -64,6 +72,22 @@ it("uses a timestamped snapshot, honors age, and holds the hourly slot across co
   ).toMatchObject({ code: "BATTERY_GUARD", cachedAt: now });
   expect(calls).toBe(1);
   time += 3600000;
+  blockedBeforeCapture = true;
+  expect(await capture.capture(request, signal)).toEqual({
+    status: "unavailable",
+    code: "RING_UNAVAILABLE",
+    captureStarted: false,
+  });
+  blockedBeforeCapture = false;
+  denyFresh = true;
+  const refused = await capture.capture(request, signal);
+  expect(refused).toEqual({
+    status: "unavailable",
+    code: "SNAPSHOT_BLOCKED",
+    captureStarted: false,
+  });
+  denyFresh = false;
+  // The refusal returned no cached bytes and released the sole camera slot.
   expect(await capture.capture(request, signal)).toMatchObject({
     source: "forced",
   });

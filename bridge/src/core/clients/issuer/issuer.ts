@@ -453,8 +453,9 @@ export class Issuer {
               <h1>Allow camera media access for ${agent.platform}?</h1>
               <p>
                 Client <code>${clientId}</code> is requesting access to recorded
-                event photos and clips. Each receiving service still needs
-                approval for the household and camera.
+                event photos and clips and on-demand frames, bursts and short
+                clips. Each receiving service needs approval for the household
+                and camera.
               </p>
               <form method="post">
                 <button>Allow camera media and sign in</button>

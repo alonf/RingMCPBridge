@@ -1,5 +1,5 @@
 // The reply and error envelopes (contracts/errors.md). A reply carries its data with when it was
-// true and how fresh it is (FR-006); a failure carries one of the fourteen codes, which grow only
+// true and how fresh it is (FR-006); a failure carries one of the codes, which grow only
 // additively (FR-046).
 import { z } from "zod";
 import { localTime, utcTime } from "./shapes.ts";
@@ -13,6 +13,7 @@ export const ERROR_CODES = [
   "NOT_FOUND",
   "BRIDGE_UNAVAILABLE",
   "RATE_LIMITED",
+  "CONNECTOR_BUSY",
   "TIMEOUT",
   "INTERNAL",
   "HOME_OFFLINE",
