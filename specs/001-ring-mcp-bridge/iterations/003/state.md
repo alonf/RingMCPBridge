@@ -18,6 +18,7 @@
 <!-- specrew:task-progress-summary:end -->
 
 - Option B and the screen layout passed the pre-plan gate. The 42-point iteration plan is awaiting a separate scope decision.
+
 ## Notes
 
 - The feature map puts frames, bursts, clips, per-camera media and battery limits, confirmed arm/light control, motion and history queries, low-battery notifications and per-agent event filters in this planning stage. Keep the household settings page and the existing shared-home defaults.
