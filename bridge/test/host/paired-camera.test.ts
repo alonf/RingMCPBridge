@@ -1,3 +1,8 @@
+import {
+  browserOwnerSession,
+  checkClipBytes,
+  playInChromium,
+} from "./browser-playback-check.ts";
 import { createHash, createHmac } from "node:crypto";
 import { writeFile, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -89,14 +94,38 @@ it("commits one signed detection in the paired household and forgets its private
       "-f",
       "lavfi",
       "-i",
-      "color=s=16x16:r=10",
+      "testsrc2=s=96x64:r=10",
+      "-f",
+      "lavfi",
+      "-i",
+      "sine=frequency=440",
+      "-c:a",
+      "aac",
       "-t",
       "1",
       "-c:v",
-      "mpeg4",
+      "libx264",
       join(folder, "event.mp4"),
     ]);
   const clip = await readFile(join(sample ?? folder, "event.mp4"));
+  const silent = execFileSync("ffmpeg", [
+    "-v",
+    "error",
+    "-f",
+    "lavfi",
+    "-i",
+    "testsrc2=s=96x64:r=10",
+    "-t",
+    "1",
+    "-c:v",
+    "libx264",
+    "-an",
+    "-movflags",
+    "frag_keyframe+empty_moov",
+    "-f",
+    "mp4",
+    "pipe:1",
+  ]);
   const requested: string[] = [];
   const photoStarted = Promise.withResolvers<undefined>();
   const finishPhoto = Promise.withResolvers<undefined>();
@@ -141,8 +170,18 @@ it("commits one signed detection in the paired household and forgets its private
     },
     undefined,
     {
-      directRead: (req) =>
-        Promise.resolve(
+      directRead: (req) => {
+        if (req.operation === "clip")
+          return Promise.resolve({
+            status: "media" as const,
+            source: "live" as const,
+            capturedAt: time + 1000,
+            duration: 1,
+            hasSound: false,
+            clip: silent.toString("base64"),
+            frames: [{ jpeg: photo.toString("base64"), offset_ms: 0 }],
+          });
+        return Promise.resolve(
           req.operation === "history"
             ? { status: "history", entries: [] }
             : {
@@ -151,7 +190,8 @@ it("commits one signed detection in the paired household and forgets its private
                 capturedAt: time,
                 frames: [{ jpeg: photo.toString("base64"), offset_ms: 0 }],
               },
-        ),
+        );
+      },
       prepare: async (dir) => {
         const links = new PilotLinks(join(dir, dbFile), appId, secret);
         try {
@@ -448,6 +488,12 @@ it("commits one signed detection in the paired household and forgets its private
     "media",
   );
   const directItem = clipTool.reply.parse(directClip.structuredContent).data;
+  const playback = directItem.browser_playback_url;
+  if (!playback) throw new Error("Missing browser playback link");
+  const session = await browserOwnerSession(core, playback);
+  await checkClipBytes(playback, session, clip);
+  if (!sample && process.env.RING_TEST_BROWSER_PLAYBACK === "1")
+    await playInChromium(playback, session, true);
   expect(await fetchAs(core.url, directItem.uri, mediaToken)).toMatchObject({
     status: 200,
     digest: createHash("sha256").update(clip).digest("hex"),
@@ -534,6 +580,121 @@ it("commits one signed detection in the paired household and forgets its private
         : ["clip", "photo", "clip"],
     );
   }
+  const permissions = new MediaPermissions(store);
+  await permissions.save(
+    pair.locationId,
+    pair.deviceId,
+    OTHER_AGENT.client_id,
+    { enabled: true, approved: true, sound: false },
+    signal,
+  );
+  expect(
+    (
+      await fetch(playback, {
+        headers: { cookie: session, range: "bytes=1-8" },
+      })
+    ).status,
+  ).toBe(403);
+  const liveReply = await client.client.callTool({
+    name: "get_clip",
+    arguments: { device_id: pair.deviceId, seconds: 1 },
+  });
+  const live = clipTool.reply.parse(liveReply.structuredContent).data;
+  expect(live.has_sound).toBe(false);
+  if (!live.browser_playback_url) throw new Error("Missing on-demand playback");
+  await checkClipBytes(live.browser_playback_url, session, silent);
+  if (!sample && process.env.RING_TEST_BROWSER_PLAYBACK === "1")
+    await playInChromium(live.browser_playback_url, session, false);
+  const tracks = execFileSync(
+    "ffprobe",
+    [
+      "-v",
+      "error",
+      "-show_entries",
+      "stream=codec_type",
+      "-of",
+      "csv=p=0",
+      "-i",
+      "pipe:0",
+    ],
+    { input: silent, encoding: "utf8" },
+  );
+  expect(tracks.trim()).toBe("video");
+  await permissions.save(
+    pair.locationId,
+    pair.deviceId,
+    OTHER_AGENT.client_id,
+    { enabled: true, approved: true, sound: true },
+    signal,
+  );
+  const self = await client.client.callTool({
+    name: "share_event_media",
+    arguments: {
+      location_id: pair.locationId,
+      device_id: pair.deviceId,
+      event_id: id,
+      kind: "clip",
+      receiver_id: OTHER_AGENT.client_id,
+    },
+  });
+  const sharedClip = shareEventMediaTool.reply.parse(self.structuredContent);
+  if (sharedClip.data.status !== "ready" || !sharedClip.browser_playback_url)
+    throw new Error("Missing recorded clip playback");
+  await checkClipBytes(sharedClip.browser_playback_url, session, clip);
+  const granted = await client.client.callTool({
+    name: "get_clip",
+    arguments: { event_id: id },
+  });
+  const activePlayback = clipTool.reply.parse(granted.structuredContent).data
+    .browser_playback_url;
+  if (!activePlayback) throw new Error("Missing link for revocation check");
+  const expiredGrant = new URL(sharedClip.data.uri).searchParams.get("grant");
+  if (!expiredGrant) throw new Error("Missing test ticket");
+  await store.run(
+    {
+      sql: "UPDATE media_ticket SET expires_at=0 WHERE token_hash=@hash",
+      params: { hash: createHash("sha256").update(expiredGrant).digest("hex") },
+    },
+    signal,
+  );
+  expect(
+    (
+      await fetch(sharedClip.browser_playback_url, {
+        headers: { cookie: session, range: "bytes=1-8" },
+      })
+    ).status,
+  ).toBe(403);
+  await permissions.save(
+    pair.locationId,
+    pair.deviceId,
+    OTHER_AGENT.client_id,
+    { enabled: true, approved: false, sound: true },
+    signal,
+  );
+  expect(
+    (
+      await fetch(activePlayback, {
+        headers: { cookie: session, range: "bytes=1-8" },
+      })
+    ).status,
+  ).toBe(403);
+  const denied = await client.client.callTool({
+    name: "get_clip",
+    arguments: { device_id: pair.deviceId, seconds: 1 },
+  });
+  expect(denied.structuredContent).toMatchObject({
+    error: { code: "ACTION_DISABLED" },
+  });
+  // Removing the receiver's OAuth grants invalidates its browser request before the item check.
+  await store.run(
+    { sql: "DELETE FROM oidc_item WHERE model='Grant'", params: {} },
+    signal,
+  );
+  const disconnected = await fetch(activePlayback, {
+    headers: { cookie: session, range: "bytes=0-7" },
+  });
+  expect(disconnected.status).toBe(401);
+  expect((await disconnected.arrayBuffer()).byteLength).toBe(0);
   expect(
     await post({ ...payload, data: { type: "app_integration_removed" } }),
   ).toBe(200);

@@ -117,6 +117,16 @@ If Ring declines a fresh request, the reply contains no image. A busy transfer r
 
 Under **Camera permissions → Household event rules**, choose a camera, sensor type or alarm, optionally enter an event kind, and save **Push**, **Store only** or **Drop**. The connector remembers the last synchronized rules through a restart. Each battery camera defaults to six fresh captures or live sessions per rolling hour. Change its cap on the camera panel. Cached reads use no camera slot. The core also limits each client's requests through `BRIDGE_FRAMES_PER_HOUR` and `BRIDGE_CLIPS_PER_HOUR` (defaults 60 and 20).
 
+For a ready clip, an authenticated receiving service can open `uri` with its bridge credential. When the requester is the receiver, `get_clip` and `share_event_media` also return `browser_playback_url`. Label this link **Browser playback** in the conversation. It opens the exact original MP4 in a browser after owner sign-in. Each new request or seek requires a valid owner session, receiver credential, camera approval, sound policy and item grant. The link expires within five minutes. If it expires during sign-in or the core restarts, request a new link for the same event. A new on-demand capture is a different item. No connector or Ring credential belongs in a browser address.
+
+To repeat the synthetic playback check locally, install the Playwright Chromium headless shell and run the following from PowerShell. The test uses an isolated core, synthetic identities and generated MP4s. Chromium checks that playback advances and that audio decodes only for the sound-enabled fixture.
+
+```powershell
+npx playwright install --only-shell chromium
+$env:RING_TEST_BROWSER_PLAYBACK = '1'
+try { npx vitest run bridge/test/host/paired-camera.test.ts } finally { Remove-Item Env:RING_TEST_BROWSER_PLAYBACK }
+```
+
 Battery alerts use `BRIDGE_BATTERY_THRESHOLD_PCT` (default 20) and optional device overrides in `BRIDGE_BATTERY_THRESHOLDS`, for example `{"sample-device":30}`. A low reading or Ring low flag produces one alert until recovery. A weekly digest summarizes eligible devices in each owned household. The first maintenance run starts the seven-day interval. A client can mute the weekly report with a filter for `battery.digest` while keeping individual low-battery alerts.
 
 Record those four results independently. If an operation returns HTTP 403, record whether it came from MCP authorization, a share call, a receiver download or Ring's upstream media request. Each checks different credentials or permissions. Keep tokens, item URLs and household data out of shared logs.

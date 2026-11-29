@@ -19,6 +19,7 @@ export interface AdminSignIn {
   readonly binding: string;
   /** Where the owner goes once signed in. */
   readonly then: Section;
+  readonly playbackId?: string;
 }
 
 interface Entry {

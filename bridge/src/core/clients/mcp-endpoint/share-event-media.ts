@@ -22,6 +22,7 @@ export function registerMediaTool(
   limits: Record<"photo" | "clip" | "requests", ReadLimit>,
   logger: Logger,
   clock: Clock,
+  browserPlayback?: (uri: string) => string | undefined,
 ) {
   if (media.supportsDirect)
     for (const capture of [frameTool, burstTool, clipTool]) {
@@ -122,12 +123,15 @@ export function registerMediaTool(
               );
             }
             if (result.source === "cached" && slot.allowed) slot.release();
+            const playback =
+              result.data.uri && browserPlayback?.(result.data.uri);
             const reply = capture.reply.parse({
               as_of: formatUtc(result.capturedAt),
               as_of_local: formatInTimeZone(result.capturedAt, result.zone),
               freshness: result.source === "cached" ? "cached" : "live",
               data: {
                 ...result.data,
+                ...(playback && { browser_playback_url: playback }),
                 age_s: Math.max(
                   0,
                   Math.floor((clock.now() - result.capturedAt) / 1000),
@@ -138,6 +142,16 @@ export function registerMediaTool(
               structuredContent: reply,
               content: [
                 { type: "text" as const, text: JSON.stringify(reply) },
+                ...(playback
+                  ? [
+                      {
+                        type: "text" as const,
+                        text:
+                          "Browser playback (owner sign-in required): " +
+                          playback,
+                      },
+                    ]
+                  : []),
                 ...result.frames.map((frame) => ({
                   type: "image" as const,
                   mimeType: "image/jpeg",
@@ -148,7 +162,7 @@ export function registerMediaTool(
                       {
                         type: "resource_link" as const,
                         uri: result.data.uri,
-                        name: "Camera clip",
+                        name: "MP4 download (receiver authentication required)",
                         mimeType: "video/mp4",
                       },
                     ]
@@ -231,8 +245,14 @@ export function registerMediaTool(
         }
         if (result.data.status === "pending") allowance.release();
         const now = clock.now();
+        const playback =
+          result.data.status === "ready" &&
+          input.data.kind === "clip" &&
+          input.data.receiver_id === clientId &&
+          browserPlayback?.(result.data.uri);
         const reply = tool.reply.parse({
           data: result.data,
+          ...(playback && { browser_playback_url: playback }),
           ...(result.data.status === "pending" && { retry_after_s: 10 }),
           as_of: formatUtc(now),
           as_of_local: formatInTimeZone(now, result.zone),
@@ -242,6 +262,15 @@ export function registerMediaTool(
           structuredContent: reply,
           content: [
             { type: "text" as const, text: JSON.stringify(reply) },
+            ...(playback
+              ? [
+                  {
+                    type: "text" as const,
+                    text:
+                      "Browser playback (owner sign-in required): " + playback,
+                  },
+                ]
+              : []),
             ...("image" in result && result.image
               ? [
                   {
@@ -255,7 +284,10 @@ export function registerMediaTool(
               ? [
                   {
                     type: "resource_link" as const,
-                    name: "Event " + input.data.kind,
+                    name:
+                      input.data.kind === "clip"
+                        ? "MP4 download (receiver authentication required)"
+                        : "Event photo",
                     uri: result.data.uri,
                     mimeType: result.data.mime_type,
                   },

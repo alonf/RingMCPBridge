@@ -39,6 +39,7 @@ import { keptFromSharedLocation } from "../core/engines/classify/index.ts";
 import {
   ADMIN_PATH,
   DownloadLifetime,
+  BrowserPlayback,
   mediaDownload,
   SIGN_IN_RETURN_PATH,
   Web,
@@ -277,13 +278,23 @@ export async function startCoreService(
           Promise.resolve({ status: "pending" })),
     });
   const downloadLimit = new ReadLimit(settings.readsPerHour, clock);
-  const download =
+  const browserPlayback = new BrowserPlayback(publicUrl, clock);
+  downloads.signal.addEventListener(
+    "abort",
+    () => {
+      browserPlayback.close();
+    },
+    {
+      once: true,
+    },
+  );
+  const readItem =
     media &&
-    getRequestListener((request) =>
+    ((request: Request) =>
       downloads.track(
         mediaDownload(request, media, issuer, downloadLimit, logger, downloads),
-      ),
-    );
+      ));
+  const download = readItem && getRequestListener(readItem);
   const mcp = new McpEndpoint(
     {
       resource: `${publicUrl}${MCP_PATH}`,
@@ -297,6 +308,7 @@ export async function startCoreService(
     {
       inquiry: core.inquiry,
       tokens: issuer,
+      browserPlayback: (uri, token) => browserPlayback.issue(uri, token),
       clock,
       logger,
       events: delivery,
@@ -315,6 +327,14 @@ export async function startCoreService(
     {
       admin: core.admin,
       ...(media && { media }),
+      ...(readItem && {
+        playClip: async (id: string, request: Request) => {
+          const itemRequest = browserPlayback.request(id, request);
+          return itemRequest
+            ? readItem(itemRequest)
+            : new Response(null, { status: 403 });
+        },
+      }),
       inquiry: core.inquiry,
       ownerSignIn: resources.ownerSignIn,
       serving: () => core.links.serving,

@@ -128,6 +128,7 @@ const HTTP_NOT_FOUND = 404;
 const HTTP_PAYLOAD_TOO_LARGE = 413;
 const HTTP_SERVER_ERROR = 500;
 
+const PLAYBACK_ID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 const POLICY = [
   "default-src 'none'",
   "style-src 'self'",
@@ -191,6 +192,7 @@ export interface WebDependencies {
   readonly inquiry: Pick<InquiryManager, "getOwnerHealth">;
   readonly ownerSignIn: OwnerSignIn;
   readonly media?: CameraAdmin;
+  readonly playClip?: (id: string, request: Request) => Promise<Response>;
   /** Whether this core instance holds the lease: without it, nothing is approved. */
   readonly serving: () => boolean;
   readonly clock: Clock;
@@ -238,6 +240,20 @@ export class Web {
       for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
         context.res.headers.set(name, value);
       }
+      if (context.req.path.startsWith("/admin/play/")) {
+        context.res.headers.set(
+          "content-security-policy",
+          POLICY + "; media-src 'self'",
+        );
+        context.res.headers.set("referrer-policy", "no-referrer");
+      }
+    });
+    app.get("/admin/play/:id", (context) => {
+      const id = context.req.param("id");
+      if (!this.#dependencies.playClip || !PLAYBACK_ID.test(id))
+        return context.notFound();
+      if (!this.#session(context)) return this.#startSignIn(context, id);
+      return this.#dependencies.playClip(id, context.req.raw);
     });
     app.get(ADMIN_PATH, (context) => this.#page(context));
     app.get(ADMIN_PATHS.signIn, (context) => this.#startSignIn(context));
@@ -525,7 +541,10 @@ export class Web {
     return context.html(healthSection(panel, ADMIN_PATHS));
   }
 
-  async #startSignIn(context: WebContext): Promise<Response> {
+  async #startSignIn(
+    context: WebContext,
+    playbackId?: string,
+  ): Promise<Response> {
     const section = context.req.query("then");
     const then: Section =
       section === "enroll" || section === "media-storage" ? section : "health";
@@ -548,6 +567,7 @@ export class Web {
     this.#signIns.add({
       pending: redirect.pending,
       binding: sha256(binding),
+      ...(playbackId && { playbackId }),
       then,
     });
     context.header(
@@ -610,7 +630,12 @@ export class Web {
       }),
       { append: true },
     );
-    return context.redirect(`${ADMIN_PATH}#${signIn.then}`, HTTP_SEE_OTHER);
+    return context.redirect(
+      signIn.playbackId
+        ? "/admin/play/" + signIn.playbackId
+        : `${ADMIN_PATH}#${signIn.then}`,
+      HTTP_SEE_OTHER,
+    );
   }
 
   async #approve(context: WebContext): Promise<Response> {

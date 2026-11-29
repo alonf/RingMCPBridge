@@ -1571,6 +1571,11 @@
             }
           ]
         },
+        "browser_playback_url": {
+          "description": "Browser playback: open the exact MP4 after owner sign-in.",
+          "type": "string",
+          "format": "uri"
+        },
         "retry_after_s": {
           "description": "For a pending item, wait this many seconds before requesting the same event again.",
           "type": "integer",
@@ -1836,6 +1841,11 @@
               "type": "string"
             },
             "uri": {
+              "type": "string",
+              "format": "uri"
+            },
+            "browser_playback_url": {
+              "description": "Browser playback: open the exact MP4 after owner sign-in.",
               "type": "string",
               "format": "uri"
             },

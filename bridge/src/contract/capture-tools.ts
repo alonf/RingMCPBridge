@@ -56,6 +56,10 @@ export const clipTool = {
     z.object({
       ...identity,
       uri: z.url(),
+      browser_playback_url: z
+        .url()
+        .optional()
+        .describe("Browser playback: open the exact MP4 after owner sign-in."),
       duration_s: z.number(),
       mime_type: z.literal("video/mp4"),
       has_sound: z.boolean(),

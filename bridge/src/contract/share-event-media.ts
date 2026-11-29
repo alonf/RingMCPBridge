@@ -46,6 +46,10 @@ export const shareEventMediaTool = {
     "The event media handoff reply.",
   )
     .safeExtend({
+      browser_playback_url: z
+        .url()
+        .optional()
+        .describe("Browser playback: open the exact MP4 after owner sign-in."),
       retry_after_s: z
         .number()
         .int()

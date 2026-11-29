@@ -104,6 +104,7 @@ export interface McpEndpointSettings {
 export interface McpEndpointDependencies {
   readonly inquiry: InquiryReads;
   readonly media?: MediaHandoff | undefined;
+  readonly browserPlayback?: (uri: string, token: string) => string | undefined;
   /** The Issuer, in mode H. */
   readonly tokens: AccessTokens;
   readonly clock: Clock;
@@ -455,12 +456,13 @@ export class McpEndpoint {
         (signal) => ({ clientId, signal }),
       );
     const { media, events } = this.#dependencies;
-    if (media && clientId && context.authInfo?.scopes.includes("media"))
+    const auth = context.authInfo;
+    if (media && clientId && auth?.scopes.includes("media"))
       registerMediaTool(
         server,
         media,
-        typeof context.authInfo.extra?.listedClientId === "string"
-          ? context.authInfo.extra.listedClientId
+        typeof auth.extra?.listedClientId === "string"
+          ? auth.extra.listedClientId
           : clientId,
         {
           clip: this.#clips,
@@ -469,6 +471,7 @@ export class McpEndpoint {
         },
         this.#logger,
         this.#dependencies.clock,
+        (uri) => this.#dependencies.browserPlayback?.(uri, auth.token),
       );
     if (canRead && events !== undefined) {
       registerEventMethods(server, events, clientId);
