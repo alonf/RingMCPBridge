@@ -16,7 +16,7 @@ import {
   afterSessionOpened,
 } from "../../src/core/engines/health/index.ts";
 import { InquiryManager } from "../../src/core/managers/inquiry/index.ts";
-import { inquiryEventParts } from "../support/index.ts";
+import { inquiryEventParts } from "../support/event-path.ts";
 import type { Clock } from "../../src/utilities/clock/index.ts";
 import {
   CORE_MIGRATIONS,
@@ -44,9 +44,12 @@ export interface CoreReads {
 }
 
 /** Stores the standard home and a heartbeat at `HOME_AS_OF`, and builds Inquiry over them. */
-export async function startCoreReads(clock: Clock): Promise<CoreReads> {
+export async function startCoreReads(
+  clock: Clock,
+  file = ":memory:",
+): Promise<CoreReads> {
   const never = new AbortController().signal;
-  const layer = openSqliteQueryLayer(":memory:", { clock });
+  const layer = openSqliteQueryLayer(file, { clock });
   await runMigrations(layer, CORE_MIGRATIONS, { clock }, never);
   const state = new StateStore({ store: layer });
   const settings = new SettingsStore({

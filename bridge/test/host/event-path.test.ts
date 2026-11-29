@@ -7,6 +7,14 @@
 //      one event in the log and an empty backlog at home;
 //   3. a link down for a minute loses nothing: every event arrives, in order per location.
 import { afterEach, describe, expect, it } from "vitest";
+import { setTimeout as delay } from "node:timers/promises";
+import { Delivery } from "../../src/core/clients/delivery/index.ts";
+import { clientWantsEvent } from "../../src/core/access/settings/index.ts";
+import {
+  DeliveryKeySource,
+  SubscriptionsStore,
+} from "../../src/core/access/subscriptions/index.ts";
+import { memorySecrets } from "./core-fixture.ts";
 import { OutboxStore } from "../../src/connector/access/outbox-store/index.ts";
 import type {
   RingPush,
@@ -32,6 +40,8 @@ import {
 import type { QueryLayer } from "../../src/utilities/query-layer/index.ts";
 import {
   generateSigningKeyPair,
+  generateSealingKey,
+  Secret,
   signingKeyId,
 } from "../../src/utilities/security/index.ts";
 import type { SigningKeyPair } from "../../src/utilities/security/index.ts";
@@ -112,6 +122,7 @@ interface StoredRow {
 }
 
 interface Rig {
+  readonly logger: Logger;
   readonly clock: FakeClock;
   readonly layer: QueryLayer;
   readonly lines: string[];
@@ -215,6 +226,7 @@ async function rig(): Promise<Rig> {
     throw new Error("The standard home has no doorbell.");
   }
   return {
+    logger,
     clock,
     layer,
     lines,
@@ -241,6 +253,102 @@ async function backlog(test: Rig): Promise<number> {
 }
 
 describe("the event path, home to core", () => {
+  it("meets the 500 ms receive-to-webhook p95 with two stream readers and a slow preference lookup", async () => {
+    const test = await rig();
+    const started = new Map<string, number>();
+    const latencies = new Map<string, number>();
+    const slowReaderEvents: string[] = [];
+    const fastReaderEvents: string[] = [];
+    const delivery = new Delivery({
+      subscriptions: new SubscriptionsStore({
+        store: test.layer,
+        clock: test.clock,
+        key: new DeliveryKeySource({
+          secrets: memorySecrets(
+            Buffer.from(generateSealingKey()).toString("base64"),
+          ),
+        }),
+      }),
+      allowedHosts: ["callback.example.test"],
+      transport: (request) => {
+        const body = JSON.parse(request.body) as {
+          challenge?: string;
+          eventId?: string;
+        };
+        if (body.challenge)
+          return Promise.resolve({
+            status: 200,
+            body: JSON.stringify({ challenge: body.challenge }),
+          });
+        const id = body.eventId ?? "";
+        const begin = started.get(id);
+        if (begin === undefined || latencies.has(id))
+          throw new Error("Unexpected webhook event");
+        latencies.set(id, performance.now() - begin);
+        return Promise.resolve({ status: 204, body: "" });
+      },
+      clientWants: async (client, event, fallback, signal) => {
+        if (client === "slow-reader") await delay(750);
+        return clientWantsEvent(test.layer, client, event, fallback, signal);
+      },
+      pushedFrom: async (id, _kind, signal) =>
+        (await test.core.state.location(id, signal))?.ownership === "owned",
+      clientAllowed: () => Promise.resolve(true),
+      deviceLabel: (id, signal) => test.core.state.device(id, signal),
+      clock: test.clock,
+      logger: test.logger,
+    });
+    cleanups.push(() => delivery.stop());
+    test.core.events.subscribe("event.stored", (message) => {
+      delivery.eventStored(message);
+    });
+    delivery.listen(
+      (event) => slowReaderEvents.push(event.event_id),
+      "slow-reader",
+    );
+    delivery.listen(
+      (event) => fastReaderEvents.push(event.event_id),
+      "fast-reader",
+    );
+    await delivery.subscribe(
+      {
+        clientId: "webhook-reader",
+        name: "ring.event",
+        mode: "webhook",
+        url: "https://callback.example.test/events",
+        secret: new Secret(
+          "whsec_" + Buffer.from(generateSealingKey()).toString("base64"),
+        ),
+      },
+      never(),
+    );
+    for (let sample = 0; sample < 24; sample++) {
+      const id = String(810000 + sample);
+      started.set(id + "-d", performance.now());
+      test.push.press(test.doorbellId, id, test.clock.now());
+      await driveUntil(
+        test.clock,
+        async () => (await test.events()).length === sample + 1,
+      );
+    }
+    await expect.poll(() => latencies.size).toBe(started.size);
+    const p95 = [...latencies.values()].sort((a, b) => a - b)[
+      Math.ceil(0.95 * latencies.size) - 1
+    ];
+    console.info(
+      "Local receive-to-webhook p95 (ms):",
+      p95,
+      "samples:",
+      latencies.size,
+    );
+    expect(p95).toBeLessThanOrEqual(500);
+    await expect
+      .poll(() => slowReaderEvents.length, { timeout: 3000 })
+      .toBe(started.size);
+    expect(new Set(slowReaderEvents)).toEqual(new Set(started.keys()));
+    expect(new Set(fastReaderEvents)).toEqual(new Set(started.keys()));
+  });
+
   it("stores a doorbell press exactly once, HIGH by the policy, and clears it from the home's outbox", async () => {
     const test = await rig();
 

@@ -19,8 +19,8 @@ import {
   EntraOwnerSignIn,
   Secret,
 } from "../../src/utilities/security/index.ts";
-import { startEntraStandIn } from "../support/index.ts";
-import type { EntraStandIn } from "../support/index.ts";
+import { startEntraStandIn } from "../support/entra-stand-in.ts";
+import type { EntraStandIn } from "../support/entra-stand-in.ts";
 
 export const POLL_MS = 50;
 const WAIT_LIMIT_MS = 15_000;
@@ -92,11 +92,12 @@ export async function startTestCore(
     readonly framesPerHour?: number;
     readonly agents?: readonly object[];
     readonly file?: string;
+    readonly port?: number;
     /** The core's database; a SQLite one in `file`, or in memory, when absent. */
     readonly store?: QueryLayer;
   } = {},
 ): Promise<StartedCore> {
-  const port = await freePort();
+  const port = options.port ?? (await freePort());
   const url = `http://127.0.0.1:${String(port)}`;
   const standIn = await startEntraStandIn({
     redirectUri: `${url}/sign-in/return`,

@@ -443,27 +443,47 @@ export class Delivery {
     }
     const payload = await this.#payload(event, signal);
     if (!payload) return;
-    for (const [listener, id] of this.#listeners) {
-      try {
-        if (
-          id && this.#options.clientWants
-            ? await this.#options.clientWants(id, event, fallback, signal)
-            : fallback
-        )
-          listener(payload.data);
-      } catch (error) {
-        this.#logger.error(
-          "delivery_stream_failed",
-          { event_id: event.event_id },
-          error,
-        );
-      }
+    // Start both paths independently and keep the event in flight until both finish.
+    const streams = Promise.all(
+      Array.from(this.#listeners, async ([listener, id]) => {
+        try {
+          const wanted =
+            id && this.#options.clientWants
+              ? await this.#options.clientWants(id, event, fallback, signal)
+              : fallback;
+          if (
+            wanted &&
+            !signal.aborted &&
+            this.#listeners.has(listener) &&
+            this.#listeners.get(listener) === id
+          ) {
+            listener(payload.data);
+          }
+        } catch (error) {
+          this.#logger.error(
+            "delivery_stream_failed",
+            { event_id: event.event_id },
+            error,
+          );
+        }
+      }),
+    );
+    try {
+      await this.#deliverWebhooks(event, payload.body, fallback);
+    } finally {
+      await streams;
     }
+  }
+
+  async #deliverWebhooks(
+    event: StoredEvent,
+    body: string,
+    fallback: boolean,
+  ): Promise<void> {
     const subscriptions = await this.#options.subscriptions.active(
       EVENT_TYPE,
-      signal,
+      this.#stopping.signal,
     );
-    const { body } = payload;
     await Promise.allSettled(
       subscriptions.map((subscription) =>
         this.#deliverTo(subscription, event, body, fallback),
