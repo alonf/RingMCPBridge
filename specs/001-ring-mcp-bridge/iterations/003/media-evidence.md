@@ -38,3 +38,15 @@ The cleanup-isolation retest passed 101 cases across the four suites using SQLit
 The media, Ring pilot, core deployment and deploy workflow suites ran with local SQL Server and Azurite enabled. Across the four suites, 85 tests passed. The two CI-only environment checks were skipped locally. The cases include caller disconnect, core shutdown, failed or stalled cleanup, per-kind size limits and partial clips ending exactly at or beyond the event window. Type checking, the public schema checks and compilation of `infra/main.bicep` also passed.
 
 After the next review, the same four suites passed 95 tests with SQLite, local files, SQL Server and Azurite. A synthetic body stalled on its second chunk and ignored cancellation during cleanup. The write timed out or stopped at shutdown on both backends. A separate test simulated a lost upload acknowledgement by making bytes visible after cleanup and reopening the media store. Both the periodic sweep and owner deletion removed those bytes. The sweep checks one page of Blob names per tick against current database claims. Owner deletion checks every page. The timing of a lost acknowledgement on live Azure remains unverified.
+
+## Recorded clip playback from ChatGPT · 29 November 2026
+
+Azure and the home connector ran `e6cf20d`. After the ChatGPT media connector refreshed, Albert retrieved the owner-approved recorded event and posted its owner-sign-in browser playback link in the private conversation. The owner confirmed playback worked when asked to check the picture and expected sound. This verifies the recorded-clip browser path from ChatGPT. Native playback inside the conversation, playback from Claude, and a fresh on-demand clip are separate checks.
+
+The owner subsequently confirmed that a fresh on-demand clip worked through Albert. Playback with sound from Claude remains pending for a later owner test.
+
+## Live snapshots from Claude
+
+The owner reported that Claude retrieved and displayed fresh snapshots from four approved cameras. One camera succeeded on the second attempt. This verifies live still-image access through Claude for those four cameras. The recorded-clip playback and audio check in Claude remains open.
+
+The owner also shared Claude's response to an on-demand clip request. Claude reported a five-second capture with sound enabled, described three key frames, and returned browser playback and MP4 download links. The owner opened the browser playback link and confirmed the full five-second clip played with the expected audio.
