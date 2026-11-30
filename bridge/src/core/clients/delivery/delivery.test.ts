@@ -102,7 +102,9 @@ afterEach(async () => {
   }
 });
 
-async function harness(): Promise<Harness> {
+async function harness(
+  lookup?: (id: string) => Promise<boolean>,
+): Promise<Harness> {
   const clock = new FakeClock(START);
   const layer = openSqliteQueryLayer(":memory:", { clock });
   await runMigrations(layer, CORE_MIGRATIONS, { clock }, never);
@@ -133,7 +135,8 @@ async function harness(): Promise<Harness> {
         owned.has(locationId) ||
           (locationId === "loc-shared" && kind === "alarm.triggered"),
       ),
-    clientAllowed: (clientId) => Promise.resolve(!disallowed.has(clientId)),
+    clientAllowed:
+      lookup ?? ((clientId) => Promise.resolve(!disallowed.has(clientId))),
     clock,
     logger: new Logger({
       sink: (line) => lines.push(line),
@@ -471,6 +474,27 @@ describe("Delivery: pushing events", () => {
     }
     await test.clock.advance(60_000);
     expect(test.eventsTo("/hook")).toHaveLength(3);
+  });
+
+  it("rechecks a failed client lookup without delaying another subscription", async () => {
+    let fail = true;
+    const test = await harness((id) => {
+      if (id === "client-/one" && fail)
+        return Promise.reject(new Error("lookup unavailable"));
+      return Promise.resolve(true);
+    });
+    await test.subscribe("/one");
+    await test.subscribe("/two");
+    test.delivery.eventStored({ event: stored(), epoch: 1 });
+    await expect.poll(() => test.eventsTo("/two").length).toBe(1);
+    expect(test.eventsTo("/one")).toHaveLength(0);
+    expect(test.lines.some((line) => line.includes("lookup_failed"))).toBe(
+      true,
+    );
+    fail = false;
+    await test.clock.advance(RETRY_DELAYS_MS[0] ?? 0);
+    await expect.poll(() => test.eventsTo("/one").length).toBe(1);
+    expect(test.eventsTo("/two")).toHaveLength(1);
   });
 
   it("gives up after its last retry", async () => {
