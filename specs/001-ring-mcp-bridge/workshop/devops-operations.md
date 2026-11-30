@@ -3,6 +3,7 @@
 **Depth**: Medium.
 **Status**: CLOSED 2026-10-26. The human said "move on" after the lens summary. Confirmation: human-confirmed, scope lens-question, per decision point DO1-DO7 and the follow-ups ?1-?3 (answered 2026-10-26).
 **Inputs**:
+
 - `architecture-core.md`: topology H; B3, B4, B6 (no inbound ports at home), B7, B15 (license checks); P1 (Container Apps vs App Service B1), P2 (Israel Central), P3 (Linux VM on Hyper-V; the same image runs on the Mac);
 - `security-compliance.md`: SC1 (managed-identity federated credential to Entra), SC2 (the gate app's private key; where it runs is carried here), SC4 (Key Vault, Ring secrets only at home), SC5 (WORM; lock after the pilot), SC6 (the VM's own network segment), SC7 (MIT, GitHub private vulnerability reporting, no telemetry);
 - `data-storage.md`: DS3 (Azure SQL Basic, Blob), DS5 (restore drill; CI on SQLite and SQL Server; the Ring token never backed up), network access to the database;
@@ -163,6 +164,7 @@ Verbatim:
 > 4. Do7 - yes to all
 
 **Decided (human-confirmed, lens-question):**
+
 - **DO1 hosting the core (P1):** App Service B1 Linux. The knock-on changes listed above apply (health check and auto-heal; the managed-identity federated credential checked on App Service).
 - **DO2:** Bicep, deployed by GitHub Actions (what-if on each PR, deploy on main after the human's approval). The agent drops azd: one deploy path, fewer tools. Open-source users get the same Bicep and a README command.
 - **DO3:** dev is the human's Windows desktop (and maybe the laptop): Node, Docker Desktop (for the SQL Server container and the connector), Mode A on SQLite. CI is throwaway; production is the human's Azure and VM; no staging.
@@ -171,6 +173,7 @@ Verbatim:
 - **DO7:** as proposed, plus: private at first, public when the human judges it stable and ready; GitHub Copilot reviews every PR automatically (automated review on, provider copilot); with comment resolution required, Copilot's comments must be resolved before a merge.
 
 **Foundry agent hosting (the human's question):** considered and not suitable for the core. Foundry hosted agents (GA 2026) run the human's agent code, not a general server:
+
 - they expose agent protocols (Responses, Invocations, Invocations over WebSocket, Activity, A2A) behind the Foundry project endpoint with Entra sign-in, not an MCP endpoint with our own OAuth issuer (SC1) that ChatGPT and Claude can connect to;
 - compute is per session, in its own sandbox, released after an idle timeout of 2 to 240 minutes; there is no single always-on instance, so the connector's WebSocket, the minute ticks (home-offline detection) and the single-instance lease (B7) cannot live there;
 - they support Python and C#, not TypeScript (B2);
@@ -179,6 +182,7 @@ Verbatim:
 Where Foundry fits: as a client. A Foundry agent connects to the bridge's MCP endpoint (already in scope: SC1, SC2, the S7 matrix).
 
 **The gate (the human's answer 2; the agent's reading, open as question ?1):** the human's existing FliessGateControl Azure Function (.NET 8 isolated) already computes the gate state: `GetGateStatus` (Custom Vision predictions on its own camera's image: Closed, Open, Middle, People, car entering or exiting), `IsGateClosed`, `GetStateFromTable` (the state its 5-minute timer stores), plus `SafeOpenGate` and `SafeCloseGate` through IoT Hub. Its camera is not a Ring camera. The agent reads the answer as: agents should be able to ask the bridge for the gate status, which the bridge reads from that function; the bridge does not open or close the gate. If confirmed:
+
 - it amends G1 (architecture-core: frames only) with a read-only gate-status source, and adds a read tool to the catalog (integration-api; additive under D2);
 - the SC2 "gate app" client entry (a private key, client credentials) is dropped, because the gate app is not a client of the bridge;
 - the function key (the functions use AuthorizationLevel.Function) is a secret in the core's Key Vault (DO4);
@@ -226,6 +230,7 @@ Where Foundry fits: as a client. A Foundry agent connects to the bridge's MCP en
 ```
 
 **Evidence tags (this turn):**
+
 - **Known:** Foundry hosted agents: protocols, per-session sandboxes with a 2-240 minute idle timeout, Python and C#, the region list without Israel Central, images from Azure Container Registry (Microsoft Learn, hosted agents, updated 2026-10-20); hosted agents GA (Azure update, June 2026).
 - **Known:** Azure Container Registry Basic $0.1666 a day in Israel Central (Azure Retail Prices API, read 2026-10-26).
 - **Known:** FliessGateControl's functions and gate states, read from the human's local repository (read-only, 2026-10-26).
@@ -325,6 +330,7 @@ Verbatim:
 **Repository governance file:** `.specrew/repository-governance.yml`, validated against `repository-governance.schema.json` (Test-Json: True).
 
 **Carry-forwards:**
+
 - **component-design:** the gate-status source (which function: live prediction or the stored state; caching; `as_of`), a Gate Access resource-access component; the lease owner; who computes health.
 - **integration-api (amended):** a read-only gate-status tool, additive under D2; named in component-design.
 - **code-implementation:** the secret-scan tool and pre-commit hook ("no new dependency" first); the CI job names behind the required checks.

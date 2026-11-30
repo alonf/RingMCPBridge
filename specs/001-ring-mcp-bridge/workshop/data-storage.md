@@ -3,6 +3,7 @@
 **Depth**: Medium.
 **Status**: CLOSED 2026-10-26. The human said "move on" after the lens summary. Confirmation: human-confirmed, scope lens-question, per decision point DS1-DS6 (DS3 on 2026-10-25; DS1, DS2, DS4-DS6 on 2026-10-26 by "Do as you recomanded"). The human also asked two questions of their own (cost; SQLite vs a server database), recorded below.
 **Inputs**:
+
 - `architecture-core.md`: topology H, B7 (one core replica, a single writer), B10 (durable before delivery), B12 (reads degrade to stale), P4, P9, the resource-access blocks;
 - `integration-api.md`: D2 (additive changes), D4 (event_id, command_id, one-time tokens), the per-location `seq` cursor, get_history;
 - `security-compliance.md`: SC4 (only the core's identity has database rights; connector secrets), SC5 (the audit database copy and WORM), SC7 (delete-now, per-camera switches, owners' agreements);
@@ -173,6 +174,7 @@
 **Agent's lean (revised 2026-10-25): Azure SQL Database Basic, about $6.5 a month.** It keeps everything the safety points need: transactions for B10 and the hash chain, point-in-time restore for the issuer grants and config, and sign-in with the core's managed identity. Our data fits its 2 GB with room to spare. The trade, for about $15 a month: its SQL (T-SQL) is further from SQLite than PostgreSQL's, so the shared schema needs a query layer that speaks both, and a few statements (insert-or-update, paging) need two versions. That cost sits inside the resource-access components, and CI already upgrades a database on both engines. The lens-open lean was PostgreSQL, because its SQL is closest to SQLite; it stays the choice if the human prefers fewer dialect differences over the price.
 
 **Evidence tags:**
+
 - **Known:** list prices from the Azure Retail Prices API, read 2026-10-25, Israel Central:
   - PostgreSQL Flexible B1MS $0.022 an hour (about $16.06 a month) plus storage $0.164 per GB-month (the 32 GiB minimum is about $5.25);
   - Azure SQL Basic $0.21252 a day (about $6.46 a month);
@@ -269,11 +271,13 @@ The agent's answer: not better in general, better for the two jobs it has here, 
 ```
 
 **The real choice this raises (DS3, Mode A engine; open):**
+
 - **SQLite (agent's lean):** the smallest install, runs on any home box and developer laptop including ARM, no extra secret. Cost: a few statements in two versions (SQLite and T-SQL).
 - **SQL Server Express in a container:** one SQL dialect everywhere, so the two-version code goes away. Cost: x86-64 only (no Apple-silicon Mac or Raspberry Pi, natively or emulated), at least 2 GB of memory, a database password at home, a second container to patch and back up. Free; 50 GB per database.
 - Either way, the connector's outbox stays SQLite (a small local queue with its own schema).
 
 **Evidence tags (this question):**
+
 - **Known:** SQL Server on Linux needs at least 2 GB of memory and an x64 processor; its container images are supported only on x86-64 hosts, and emulation (Rosetta 2, Prism, QEMU) is not supported (Microsoft Learn, SQL Server on Linux installation guidance, updated 2026-10-14).
 - **Known:** SQL Server 2025 Express is free, limited to 50 GB per database, the lesser of 1 socket or 4 cores, and 1,410 MB of buffer pool; its Entra authentication requires Azure Arc or an Azure VM; the Developer editions are not licensed for production (Microsoft Learn, SQL Server 2025 editions, updated 2026-10-19).
 - **Known:** Azure SQL Edge, the former small ARM option, was retired on 30 September 2025 (Microsoft Learn).
@@ -361,6 +365,7 @@ The human, verbatim: "Do as you recomanded"
 ```
 
 **Carry-forwards:**
+
 - **observability-resilience:** watch the database's size and load against Basic's 2 GB and 5 DTU; WORM shipping lag; the daily audit-copy comparison (SC5); what an agent sees when the epoch changes after a restore.
 - **devops-operations:** network access to the database (a private endpoint has its own monthly charge; the server firewall or a service endpoint does not; to price there); the point-in-time restore window on Basic (assumed 7 days); the restore drill; a SQL Server container in CI; Azure SQL in Israel Central.
 - **component-design:** which resource-access component owns commands, used tokens and the pending disarm; the issuer's storage adapter (node-oidc-provider on SQL); the auto-off timer owner (from lens 4).

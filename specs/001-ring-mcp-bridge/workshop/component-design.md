@@ -3,6 +3,7 @@
 **Depth**: Full.
 **Status**: CLOSED 2026-10-29. The human said "move on" after the lens summary. Confirmation: human-confirmed, scope lens-question, per decision point (C1-C8 through the map accepted in CD1, as the summary states). Opened 2026-10-28. Decided by the human on 2026-10-28: A3 (option (a), the bridge stays Ring-only), CD1 (map v2, with Lease and Secrets kept separate), CD2 (the call rules, with X1 and X2), CD3 (ten seams, including the simulated home), CD4 (the DTO rule, Q1 (a) the Public Contract, Q2 (c) per-component brands), CD5 (composition at start, policy as data, no plugins) and A1 (a: write rights on two secrets only). Decided on 2026-10-29: A2 (a: the PIN tries and the lock in the database) and A4 (a: late events stored and readable, one summary push). All decision points are decided (C1-C8 through the map accepted in CD1, not asked one by one; C9 by A4; C10 by A3).
 **Inputs**:
+
 - `architecture-core.md`: IDesign (binding), the building-block map, call rules and volatilities (human-confirmed 2026-10-24); topology H plus mode A.
 - Carry-forwards from `security-compliance.md` (issuer, auto-off timer, last-read mark), `data-storage.md` (owners of commands, tokens and the pending disarm; the issuer's storage), `observability-resilience.md` (health, lease, Ring circuit, catch-up, late events), `devops-operations.md` (Gate Access, gate status, lease, health) and `ui-ux.md` (the two pages).
 
@@ -89,6 +90,7 @@
 ## Every component and its job at lens open (v1; superseded by v2 below)
 
 **Clients (core; entry points, no business logic):**
+
 - **MCP Endpoint** (carried): the MCP server for both protocol eras. It checks our access token and scopes (through Security) and turns each tool call into one manager call.
 - **Issuer** (NEW, from SC1 option B): node-oidc-provider under `/oauth`. It handles CIMD and DCR for listed agents only, your Entra sign-in, and issuing, refreshing and revoking tokens. It asks Admin for policy (is this agent listed, which scopes) and stores through Grants.
 - **Web** (NEW, from lens 8): the admin page, the confirm page and the authenticated clip links. Server-rendered with the CSS tokens; calls Admin, Inquiry, Control and Media.
@@ -98,6 +100,7 @@
 - Outside the core: **Channel shim** (carried). It runs on your PC as a client of the MCP Endpoint and relays push to Claude Code.
 
 **Managers (use-case sequences; never call each other except by a queued call through Pub/Sub):**
+
 - **Inquiry** (CHANGED: adds get_events and get_gate_status): every read tool:
   - overview, devices, motion, history and health;
   - events after a cursor, or after the client's last-read mark;
@@ -121,6 +124,7 @@
   - audit shipping to WORM, the chain check, and the purge that keeps the anchor.
 
 **Engines (rules that change; policy as data; no I/O):**
+
 - **Summary** (carried): token-budgeted replies per tool (overview at about 8k tokens or less).
 - **Safety** (CHANGED: the PIN lockout and the fresh sign-in check made explicit):
   - one-time tokens bound to the client and the plan (2 min);
@@ -132,6 +136,7 @@
 - **Health** (NEW): turns the heartbeat, last event, database, lease and WORM lag into one health view. Its thresholds (2 min stale, 10 min out of band) are data, tuned in the pilot.
 
 **Resource access (one per resource; each owns its own tables):**
+
 - **Ring Access** (carried): the only way to Ring.
   - Commands and captures go over the link (mode H) or as a direct call to Execute (mode A).
   - It correlates replies, with a 60 s deadline.
@@ -150,6 +155,7 @@
 - **Secrets** (NEW): Key Vault in Azure, the encrypted file in mode A. Reads at start; one write, the PIN hash (A1).
 
 **Utilities (any layer):**
+
 - **Security** (carried): checks our tokens and scopes; the Entra sign-in client (`prompt=login` for the confirm page); client identity.
 - **Logging** (carried): JSON lines with IDs only; redacts tokens, PINs, keys and device names.
 - **Pub/Sub** (carried): an in-process queue for the queued calls between managers.
@@ -159,6 +165,7 @@
 - **Query layer** (NEW, from DS3): one query API with SQLite and T-SQL dialects, plus the migrations.
 
 **Home connector (same codebase, connector mode):**
+
 - **Setup CLI** (carried): you log in to Ring and do the 2FA here. It makes the connector key and shows the enrollment code.
 - **Core Link** (CHANGED: was "Outbox + link"): dials out to the core, receives commands, sends events and the 15 s heartbeat.
 - **Push Listener** (NEW; split out of the old Ring adapter): Ring push into Ingest.
@@ -275,6 +282,7 @@ Verbatim:
 **The agent's reading:** the human questions A3, which would put a gate-specific tool into a general open-source bridge. A3 is on hold until the human picks.
 
 **Options (proposal, awaiting the human):**
+
 - **(a) The bridge stays Ring-only. This is the agent's lean.**
   - Agents get the gate pictures with the generic `get_frame` from the two Ring cameras that see it.
   - The ML gate state keeps running in FliessGateControl, as today.
@@ -299,6 +307,7 @@ Verbatim:
   - Proposed instead: record a seam for later. An optional analyser on the post-event frame could add tags to the event; it goes on the out-of-scope list as "later".
 
 **Generic analytics the bridge already has, at no cost:**
+
 - the bridge passes on Ring's own detection labels: person versus other motion, as used in lens 1;
 - vehicle and package labels too, where the human's Ring plan provides them (assumed; to check in the pilot).
 
@@ -330,6 +339,7 @@ Verbatim:
 **Confirmation:** human-confirmed (lens-question, scope A3 and C10).
 
 **What was decided:**
+
 - **Option (a). The bridge stays Ring-only.**
   - Agents see the gate through `get_frame` on the two Ring cameras that view it.
   - The ML gate state stays in FliessGateControl, as today.
@@ -383,6 +393,7 @@ Verbatim:
 **Every component and its job (v2; tags compare with the lens-2 map):**
 
 **Clients (core):**
+
 - **MCP Endpoint** (carried): the MCP server for both protocol eras; checks token and scopes; one tool call becomes one manager call.
 - **Issuer** (NEW): node-oidc-provider. Listed agents link; you sign in with Entra; it issues, refreshes and revokes tokens.
 - **Web** (NEW): the admin page, the confirm page, authenticated clip links.
@@ -392,6 +403,7 @@ Verbatim:
 - **Channel shim** (carried, outside the core, on your PC): relays push to Claude Code.
 
 **Managers:**
+
 - **Inquiry** (CHANGED): every read tool, plus get_events with the last-read fallback.
 - **Control** (CHANGED): arm Home and Away, lights with auto-off, disarm. Prepare, then confirm, at most once, lease checked. Siren and chime removed.
 - **Media** (CHANGED): frame, burst and clip, including the frame taken after an event; the live viewer only as the O1 stretch.
@@ -403,6 +415,7 @@ Verbatim:
   - WORM shipping and the chain check.
 
 **Engines:**
+
 - **Summary** (carried): replies sized to a token budget.
 - **Safety** (CHANGED): one-time tokens, the disarm gate, the PIN (5 tries, then a 15-minute lock), the fresh sign-in check.
 - **Capture** (carried): snapshot, live frame or cached copy; the battery cap.
@@ -410,6 +423,7 @@ Verbatim:
 - **Health** (NEW): one health view from the heartbeat, last event, database, lease and WORM lag; thresholds as data.
 
 **Resource access:**
+
 - **Ring Access** (carried): the only way to Ring: over the link (H) or in-process (A); later the official adapter.
 - **State** (carried): locations, devices, alarm state, health snapshot, each with `as_of`.
 - **Event Log** (carried): events by seq, the epoch, dedupe.
@@ -424,12 +438,14 @@ Verbatim:
 - **Secrets** (NEW): Key Vault (the file in mode A); one write, the PIN hash (A1).
 
 **Utilities:**
+
 - Security, Logging, Pub/Sub, Clock (carried).
 - Config (start-up settings only).
 - **Link transport** (NEW): the WSS session both ends share.
 - **Query layer** (NEW): SQLite and T-SQL.
 
 **Home connector:**
+
 - **Setup CLI** (carried): Ring login and 2FA; the connector key and enrollment code.
 - **Core Link** (CHANGED): dials out, receives commands, sends events and the heartbeat.
 - **Push Listener** (NEW): Ring push into Ingest.
@@ -451,6 +467,7 @@ Verbatim:
 **Confirmation:** human-confirmed (lens-question, scope CD1).
 
 **What was decided:**
+
 - **Map v2 above is the component map,** with no renames, splits, merges or moves.
 - **Lease stays its own resource accessor,** separate from State.
 - **Secrets stays its own resource accessor,** separate from Config. The agent reads the agreement as covering both A1 options: if A1 goes the runbook way, Secrets only reads, but stays its own component.
@@ -563,6 +580,7 @@ Verbatim:
 **The agent's reading:** the question invited one answer for both, so "Agree" is read as accepting both leans. The reply tells the human this, so it can be corrected.
 
 **What was decided:**
+
 - **The call rules stand** as listed under CD2.
 - **X1:** the Issuer (a client) calls Grants directly, because node-oidc-provider calls its own storage adapter.
   - Grants is the only accessor the Issuer touches.
@@ -627,6 +645,7 @@ Verbatim:
 **Confirmation:** human-confirmed (lens-question, scope CD3).
 
 **What was decided:**
+
 - **Interfaces go only where there is more than one implementation.** An interface is a TypeScript type that a component takes in its constructor; the Host binds the implementation at start. There are no base classes.
 - **The six production seams:** Ring Access, Delivery, Media Cache, Audit, Secrets, Query layer.
 - **The four test-only seams:**
@@ -800,12 +819,14 @@ Verbatim:
 **Confirmation:** human-confirmed (lens-question, scope: the CD4 rule and Q1).
 
 **The agent's reading:**
+
 - "OK" confirms the revised rule.
 - "a" answers Q1, the question just discussed.
 - Q2 is not read as answered. The agent asks it on its own, so as not to assume.
 - The reply states this reading, so the human can correct it.
 
 **What was decided:**
+
 - **DTOs per component.** The component that is called declares the call's schema. Its one public entry file exports its operations and DTOs; the rest of its folder is private.
   - Callers import only that entry file and map their data into the callee's DTO.
   - There is no shared types file and no shared internal model.
@@ -861,6 +882,7 @@ Verbatim:
 **Every component and its job (v3; tags compare with the lens-2 map):**
 
 **Clients (core):**
+
 - **MCP Endpoint** (carried): the MCP server for both protocol eras; checks token and scopes; one tool call becomes one manager call; maps manager DTOs into the Public Contract.
 - **Issuer** (NEW): node-oidc-provider. Listed agents link; you sign in with Entra; it issues, refreshes and revokes tokens. Calls Grants directly (X1).
 - **Web** (NEW): the admin page, the confirm page, authenticated clip links.
@@ -870,6 +892,7 @@ Verbatim:
 - **Channel shim** (carried, outside the core, on your PC): relays push to Claude Code.
 
 **Managers:**
+
 - **Inquiry** (CHANGED): every read tool, plus get_events with the last-read fallback.
 - **Control** (CHANGED): arm Home and Away, lights with auto-off, disarm. Prepare, then confirm, at most once, lease checked. Siren and chime removed.
 - **Media** (CHANGED): frame, burst and clip, including the frame taken after an event; the live viewer only as the O1 stretch.
@@ -881,6 +904,7 @@ Verbatim:
   - WORM shipping and the chain check.
 
 **Engines:**
+
 - **Summary** (carried): replies sized to a token budget.
 - **Safety** (CHANGED): one-time tokens, the disarm gate, the PIN (5 tries, then a 15-minute lock), the fresh sign-in check.
 - **Capture** (carried): snapshot, live frame or cached copy; the battery cap.
@@ -888,6 +912,7 @@ Verbatim:
 - **Health** (NEW): one health view from the heartbeat, last event, database, lease and WORM lag; thresholds as data.
 
 **Resource access:**
+
 - **Ring Access** (carried): the only way to Ring: over the link (H) or in-process (A); later the official adapter. Fails in-flight commands on a link drop.
 - **State** (carried): locations, devices, alarm state, health snapshot, each with `as_of`.
 - **Event Log** (carried): events by seq, the epoch, dedupe.
@@ -902,15 +927,18 @@ Verbatim:
 - **Secrets** (NEW): Key Vault (the file in mode A); one write, the PIN hash (A1).
 
 **Utilities:**
+
 - Security, Logging, Pub/Sub, Clock (carried).
 - Config (start-up settings only).
 - **Link transport** (NEW): the WSS session both ends share; frame types, versions and priority only; media in chunks behind commands, events and heartbeats (X2).
 - **Query layer** (NEW): SQLite and T-SQL.
 
 **Schemas:**
+
 - **Public Contract** (NEW, CD4 Q1): the tool schemas and the event shape agents see; published as JSON Schema; the D2 check runs on it; imported only by MCP Endpoint and Delivery; imports nothing.
 
 **Home connector:**
+
 - **Setup CLI** (carried): Ring login and 2FA; the connector key and enrollment code.
 - **Core Link** (CHANGED): dials out, receives commands, sends events and the heartbeat; declares CommandMessage.
 - **Push Listener** (NEW): Ring push into Ingest.
@@ -961,6 +989,7 @@ export interface AppendEvent { event_id: EventId; command_id?: CommandId; as_of:
 **Confirmation:** human-confirmed (lens-question, scope CD4 Q2).
 
 **What was decided:**
+
 - **Per-component brands.** Each component declares its own branded ID and time types in its entry file, for example `type EventId = string & { readonly __brand: "EventId" }`.
 - **Brands are named by string, never by `unique symbol`,** so that the same brand declared in two files is the same type, with no shared file.
 - **A brand is applied only where an ID enters,** in the edge parsers of CD4.
@@ -1019,6 +1048,7 @@ export interface AppendEvent { event_id: EventId; command_id?: CommandId; as_of:
 **Confirmation:** human-confirmed (lens-question, scope CD5).
 
 **What was decided:**
+
 - **Inside the bridge:**
   - composition at start: the Host binds the ten seams from Config;
   - policy as data: Settings for what you change on the admin page (audited), start-up Config for what is tuned in the pilot;
@@ -1031,6 +1061,7 @@ export interface AppendEvent { event_id: EventId; command_id?: CommandId; as_of:
 ## A1 in detail (proposal, awaiting the human)
 
 **A second write found while preparing A1.** SC4 rotates the issuer's signing keys every 90 days, which also writes to Key Vault. DO6 gives the core read-only rights (Key Vault Secrets User), so the same conflict applies to the rotation, not only to the PIN.
+
 - The agent missed this when it first raised A1.
 - No lens says who rotates the keys. The agent proposes the Scheduler (a daily tick) and Admin.
 - A1 now covers both writes.
@@ -1089,6 +1120,7 @@ export interface AppendEvent { event_id: EventId; command_id?: CommandId; as_of:
 **Confirmation:** human-confirmed (lens-question, scope A1).
 
 **What was decided:**
+
 - **(a) Write rights on two secrets only.** The core's identity gets Key Vault Secrets Officer on `pin-hash` and on `issuer-signing-keys`, and keeps Key Vault Secrets User (read) on everything else.
 - **The PIN is changed on the admin page:** a fresh sign-in, the new PIN twice, argon2id, written through Secrets, audited without the value.
 - **The signing key is rotated every 90 days** by the Scheduler (a daily tick) and Admin. The old key is kept for checking (SC4). How the Issuer picks up a new key is settled at plan.
@@ -1177,6 +1209,7 @@ export interface AppendEvent { event_id: EventId; command_id?: CommandId; as_of:
 **Confirmation:** human-confirmed (lens-question, scope: the need for a bootstrap script).
 
 **What was decided:**
+
 - **The need.** A bootstrap script, run once by the human from their PC, does the steps that need the owner's own Azure rights:
   - the sign-in (`az login`);
   - picking the subscription at run time;
@@ -1238,6 +1271,7 @@ export interface AppendEvent { event_id: EventId; command_id?: CommandId; as_of:
 **Confirmation:** human-confirmed (lens-question, scope A2).
 
 **What was decided:**
+
 - **(a) The PIN tries and the disarm lock are kept in the database.**
   - Command owns one row for the bridge: the try count, the time of the last wrong try, and when the lock ends.
   - Control asks Command for the row, Safety decides (5 tries and 15 minutes are policy data), and Command saves the result in the same transaction as the audit entry.
@@ -1313,6 +1347,7 @@ export interface AppendEvent { event_id: EventId; command_id?: CommandId; as_of:
 **Confirmation:** human-confirmed (lens-question, scope A4).
 
 **What was decided:**
+
 - **Late events are stored and readable, but not pushed one by one.**
   - Late means: recovered by the history catch-up, or held at home more than 2 minutes (the outbox case).
   - The age is measured from the connector's own receive time. The 2 minutes is policy data in Classify, tuned in the pilot. Assumed: the home VM's and Azure's clocks are NTP-synced.
@@ -1451,6 +1486,7 @@ export interface AppendEvent { event_id: EventId; command_id?: CommandId; as_of:
 **Every component and its job, as decided (the v3 list plus the A1, A2 and A4 responsibilities, marked):**
 
 **Clients (core):**
+
 - **MCP Endpoint** (carried): the MCP server for both protocol eras; checks token and scopes; one tool call becomes one manager call; maps manager DTOs into the Public Contract.
 - **Issuer** (NEW): node-oidc-provider. Listed agents link; you sign in with Entra; it issues, refreshes and revokes tokens. Calls Grants directly (X1).
 - **Web** (NEW): the admin page, the confirm page, authenticated clip links.
@@ -1460,6 +1496,7 @@ export interface AppendEvent { event_id: EventId; command_id?: CommandId; as_of:
 - **Channel shim** (carried, outside the core, on your PC): relays push to Claude Code.
 
 **Managers:**
+
 - **Inquiry** (CHANGED): every read tool, plus get_events with the last-read fallback.
 - **Control** (CHANGED): arm Home and Away, lights with auto-off, disarm. Prepare, then confirm, at most once, lease checked. Siren and chime removed.
 - **Media** (CHANGED): frame, burst and clip, including the frame taken after an event; the live viewer only as the O1 stretch.
@@ -1471,6 +1508,7 @@ export interface AppendEvent { event_id: EventId; command_id?: CommandId; as_of:
   - WORM shipping and the chain check.
 
 **Engines:**
+
 - **Summary** (carried): replies sized to a token budget.
 - **Safety** (CHANGED): one-time tokens, the disarm gate, the PIN (5 tries, then a 15-minute lock, counted in Command's row, A2), the fresh sign-in check.
 - **Capture** (carried): snapshot, live frame or cached copy; the battery cap.
@@ -1478,6 +1516,7 @@ export interface AppendEvent { event_id: EventId; command_id?: CommandId; as_of:
 - **Health** (NEW): one health view from the heartbeat, last event, database, lease and WORM lag; thresholds as data.
 
 **Resource access:**
+
 - **Ring Access** (carried): the only way to Ring: over the link (H) or in-process (A); later the official adapter. Fails in-flight commands on a link drop.
 - **State** (carried): locations, devices, alarm state, health snapshot, each with `as_of`.
 - **Event Log** (carried): events by seq, the epoch, dedupe.
@@ -1492,15 +1531,18 @@ export interface AppendEvent { event_id: EventId; command_id?: CommandId; as_of:
 - **Secrets** (NEW): Key Vault (the file in mode A); two writes, the PIN hash and the signing keys (A1).
 
 **Utilities:**
+
 - Security, Logging, Pub/Sub, Clock (carried).
 - Config (start-up settings only).
 - **Link transport** (NEW): the WSS session both ends share; frame types, versions and priority only; media in chunks behind commands, events and heartbeats (X2).
 - **Query layer** (NEW): SQLite and T-SQL.
 
 **Schemas:**
+
 - **Public Contract** (NEW, CD4 Q1): the tool schemas and the event shape agents see; published as JSON Schema; the D2 check runs on it; imported only by MCP Endpoint and Delivery; imports nothing.
 
 **Home connector:**
+
 - **Setup CLI** (carried): Ring login and 2FA; the connector key and enrollment code.
 - **Core Link** (CHANGED): dials out, receives commands, sends events and the heartbeat; declares CommandMessage.
 - **Push Listener** (NEW): Ring push into Ingest.
@@ -1514,6 +1556,7 @@ export interface AppendEvent { event_id: EventId; command_id?: CommandId; as_of:
 - **Secrets File** (carried): the Ring token, push credentials, device ID, connector key.
 
 **Carry-forwards:**
+
 - **plan:**
   - verify that Key Vault RBAC accepts a role on a single secret;
   - the placeholder-secret approach for the first deploy;

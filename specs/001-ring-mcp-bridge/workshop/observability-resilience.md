@@ -3,6 +3,7 @@
 **Depth**: Medium.
 **Status**: CLOSED 2026-10-26. The human said "move on" after the lens summary. Confirmation: human-confirmed, scope lens-question, per decision point OR1-OR6 and the four amendments (answered 2026-10-26: "1. Email and SMS 2. Reasinable as yo suggested 3. Yes").
 **Inputs**:
+
 - `requirements-nfr.md`: priorities 2-4 (bridge-internal <= 0.5 s p95; HIGH end to end goal 5 s, ceiling 10 s; no HIGH event lost; reconnect within 60 s; stale within 2 min reported as health; >= 7 days without re-login); the freshness test;
 - `architecture-core.md`: topology H; B7 (one connector, one core replica, single-instance lease); B10; B11 (media never delays an event); B12 (as_of, stale marker, home-offline HIGH within 2 min, which needs H); the scheduler ticks; O10 (no second replica in v1);
 - `integration-api.md`: D4 (events at least once, commands at most once), D7 (the error-code table, the 60 s deadline, TIMEOUT), get_health, health events;
@@ -248,6 +249,7 @@ The human answered all three questions at once, verbatim:
 ```
 
 **Carry-forwards:**
+
 - **devops-operations:** the action group (email and SMS, entered by the human); the log alert and metric alerts as infrastructure code; the Container Apps probes; Log Analytics retention (30 days); Docker log rotation at home; one end-to-end test alert before the pilot ends.
 - **component-design:** who computes health (the [8] health block); the owner of the lease; the Ring circuit and the history catch-up in the connector's Ring adapter; where `late` events enter the Event Manager.
 - **code-implementation:** the structured logger and its redaction (IDs, not content; "no new dependency" first); passing the correlation IDs through the link messages.

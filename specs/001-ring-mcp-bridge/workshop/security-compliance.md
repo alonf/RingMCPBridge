@@ -3,6 +3,7 @@
 **Depth**: Full.
 **Status**: CLOSED 2026-10-25. The human said "move on" after SC7. Confirmation: human-confirmed, scope lens-question, per decision point SC1-SC7. The decided state is in the "Lens 4 summary" section and the decision table.
 **Inputs**:
+
 - `integration-api.md` (closed 2026-10-25);
 - `architecture-core.md` (B5, B6, B8, B13, B14, B15, P5, S1);
 - `requirements-nfr.md` (the refusals, the audit trail, retention);
@@ -206,6 +207,7 @@
   - Nothing found for MRTR support in any client.
 
 **New spike S7, the client capability matrix:** for each target client (Claude Code, claude.ai, Desktop, ChatGPT, Foundry, the gate app), check:
+
 - the protocol era;
 - elicitation form and URL support;
 - MRTR;
@@ -217,6 +219,7 @@ S7 is desk research plus a small test server. It does not touch Ring.
 **S7 is human-agreed** (2026-10-25: "Agree foe the S7 spike"). The confirmation covers S7 only, not SC6 or any other SC row.
 
 Proposed additions to S7 (2026-10-25, awaiting the human):
+
 - ChatGPT dots: can a dot use our server, and how (a reused connection, or a plugin)? Can the core tell a dot's call from a chat call (client_id, `_meta`, user agent)? How would a dot show you a confirmation?
 - The chosen issuer with each client: CIMD first, then DCR as the fallback, and whether refresh tokens are issued and rotated.
 
@@ -229,6 +232,7 @@ Proposed additions to S7 (2026-10-25, awaiting the human):
 **Open question:** is the AWS auth Cognito or Login with Amazon?
 
 **The agent's explanation:**
+
 - Sign-in happens once per client, like Alexa account linking.
 - After that, the platform attaches the access token to every call and refreshes it silently.
 - You sign in again only when the refresh token expires unused, you revoke it, the scopes change, or the platform loses it.
@@ -289,6 +293,7 @@ Proposed additions to S7 (2026-10-25, awaiting the human):
 ```
 
 **Proposals (2026-10-25, awaiting the human):**
+
 - **SC1 lean:** Auth0, which the human already has. It documents CIMD, with DCR as the fallback if the ChatGPT CIMD issue persists. S7 checks it with each client.
   - Entra is the fallback: every client registered by hand.
   - AWS: Cognito needs a proxy; Login with Amazon is to be confirmed with the human.
@@ -314,12 +319,14 @@ Proposed additions to S7 (2026-10-25, awaiting the human):
 ## SC1 answers (2026-10-25, the human's second SC1 turn)
 
 The human's answers, verbatim:
+
 1. "not sure, we need to check. Probably Login with Amazon."
 2. "Yes, but do we need to register new app? I am afraid I am out of free app registration. What is the cost? Azure if practically free for me (I get 1000 usd budget every month)"
 3. "Yes"
 4. "Yes - dot is my current always on assistant and I want dot to know what's going on in my home, including Ring devices"
 
 **Recorded:**
+
 - **Token lifetimes** (1 h access; rotating refresh, 30 days unused, 90 days at most): human-confirmed.
 - **The S7 additions** (dots; the issuer with each client): human-confirmed. S7 also gains a third check: does the issuer library's CIMD draft match what ChatGPT and Claude send?
 - **The dot as a client** (known, from answer 4):
@@ -384,6 +391,7 @@ The human's answers, verbatim:
 ```
 
 **Proposals (2026-10-25, awaiting the human):**
+
 - **A versus B, decided by the free-slot count:** with at least 4 Auth0 app slots free, A costs $0; otherwise B keeps it at $0. The agent does not override the human's conditional "Yes".
 - **Option B reverses part of the agent's earlier SC1 proposal:** the core would now issue tokens itself, not only check them.
 - **Option B open question:** is the human's Entra tenant their own, or an employer's? Sign-in for a home alarm should not depend on an employer tenant's admins or policies.
@@ -391,6 +399,7 @@ The human's answers, verbatim:
 - **Privacy:** a dot that reads the house continuously builds an occupancy history in OpenAI's memory, and that history survives revoking its access (SC7). The human has neither accepted nor objected yet.
 
 **Carry-forward to component-design (not blocking):**
+
 - Dots work on schedules, not push. "What changed since my last check" depends on the dot keeping its own `get_events` cursor between runs, which S7 may not confirm.
 - Decide whether the server keeps a last-read mark per client as a fallback.
 - This reopens neither lens 1 nor lens 3.
@@ -398,12 +407,14 @@ The human's answers, verbatim:
 ## SC1 answers (2026-10-25, the human's third SC1 turn)
 
 The human's answers, verbatim:
+
 1. "Too many, we can;t use it. We need EntraID"
 2. "I am the admin of the EntraID of my organization, and I can set who can use it, so no problem. I can also deploy a new EntraID, it it neccesary."
 3. "yes"
 4. "Yes"
 
 **Recorded (human-confirmed):**
+
 - **Auth0 (option A) is out:** the tenant has too many apps.
 - **Entra ID is where the human signs in.**
 - **The tenant is the human's organization tenant:**
@@ -453,6 +464,7 @@ The human's answers, verbatim:
 ```
 
 **Evidence (2026-10-25, Microsoft Learn):**
+
 - **Refresh tokens:** Entra retired configurable refresh and session token lifetimes on 2021-01-30. Refresh tokens now expire after 90 days without use and are valid until revoked. The replacement is Conditional Access sign-in frequency.
 - **Access tokens:** their lifetime is still configurable, between 10 minutes and 1 day.
 - **No-secret sign-in:**
@@ -460,6 +472,7 @@ The human's answers, verbatim:
   - This is documented for App Service, for workforce tenants, with a limit of 20 per app. Container Apps is not documented.
 
 **Proposals (2026-10-25, awaiting the human):**
+
 - **The agent's lean is B, for two reasons:**
   - **ChatGPT and the dot, the human's main assistant.** Under C, ChatGPT needs a predefined client ID and secret typed into its app or plugin setup. The Apps SDK lists "predefined client" without details, so it is unverified whether those screens have the fields. Under B, ChatGPT uses CIMD or DCR, its documented paths. This is unverified on both sides.
   - **The lifetimes the human confirmed.** C cannot enforce them.
@@ -484,12 +497,14 @@ The human's answers, verbatim:
 **Confirmation:** human-confirmed (lens-question, scope SC1).
 
 **What was decided:**
+
 - You sign in with Entra ID, in the human's organization tenant.
 - The core runs its own issuer on node-oidc-provider and gives agents their tokens through CIMD or DCR, for listed agents only.
 - The confirmed token lifetimes apply.
 - The SC1 row in the decision table now states this. The superseded text, where the core did not issue tokens and a hosted service was the lean, has been removed.
 
 **Carry-forwards:**
+
 - **To component-design:** a new issuer component inside the core. It stays within topology H and B7, and P5 is met with Entra upstream, so lens 2 is not reopened.
 - **To ui-ux:** a small admin page, with a fresh Entra sign-in, for:
   - connector enrollment;
@@ -537,6 +552,7 @@ The human's answers, verbatim:
 ```
 
 **Notes:**
+
 - Our own machines (the shim and the gate app) are static entries in the issuer. DCR stays for the listed hosted agents only.
 - The shim needs only the read scope, because it relays pushes.
 - The connector's link is its own boundary (4), so it gets no OAuth token. It checks the core's TLS certificate as usual.
@@ -544,6 +560,7 @@ The human's answers, verbatim:
 **The human's answer** (verbatim): "Yes, it is ok to enroll in this way".
 
 **Confirmation of connector enrollment:** human-confirmed (lens-question, scope SC2 connector enrollment). This covers:
+
 - the key pair made on the VM;
 - the code checked on the admin page after a fresh Entra sign-in;
 - the challenge signed at each hello;
@@ -574,6 +591,7 @@ The human's answers, verbatim:
 ```
 
 **Proposal** (from the SC3 row, unchanged):
+
 - **Scopes:** read, media and control. Config switches beat scopes, and disarm is off unless switched on.
 - **Control** goes only to clients the human lists; the default is none.
 - **Binding:** tokens and confirmations are bound to the OAuth `sub` and the client.
@@ -582,6 +600,7 @@ The human's answers, verbatim:
 - **Revoke-all** lives on the admin page.
 
 **The T10 choice for ChatGPT**, which covers the chat and the dot alike:
+
 - **(1) No control scope.**
 - **(2) Control that includes the dot.**
   - The dot can arm and switch lights while nobody is watching, whenever your custom rules allow it.
@@ -593,6 +612,7 @@ The human's answers, verbatim:
 **The human's answer** (verbatim): "ChatGPT 2 - lights of ring are only in the yard and it can assist in getting a better image into dot (If we can do it), Arm is also OK."
 
 **Recorded (human-confirmed, lens-question, scope SC3 for ChatGPT):**
+
 - ChatGPT gets option 2: control that includes the dot.
 - So the dot may arm (Home or Away) and switch the yard lights, unattended, whenever the human's ChatGPT rules allow.
 - The human's reasons:
@@ -605,10 +625,12 @@ The human's answers, verbatim:
   - Disarm is unchanged: it still needs the switch, MRTR with URL elicitation, a fresh Entra sign-in and the PIN.
 
 **Still open in SC3:**
+
 - Control for the Claude surfaces (claude.ai, Desktop, mobile, Claude Code).
 - Any other change to SC3.
 
 **New idea, a light-assisted frame (proposal, awaiting the human):**
+
 - The dot turns on a yard light, takes a frame, and the light goes back to how it was.
 - This works today with the D7 tools: prepare and confirm lights on, get_frame, then prepare and confirm lights off.
 - **Proposed additive change under D2:** the lights action takes an optional auto-off time, and the bridge restores the previous state, so an unattended dot cannot leave the light on. This does not reopen lens 3.
@@ -618,6 +640,7 @@ The human's answers, verbatim:
 ## SC3 decided (2026-10-25)
 
 **The human's answers, verbatim:**
+
 - To "should any Claude surface also get control?": "Claude - they have an agent like dot that I am in the waiting list now, and any Claude session might use it anyway". Then "1. Yes".
 - To "the auto-off light option?": "2. Yes".
 - To "anything else in SC3?": "3. No - move on".
@@ -625,6 +648,7 @@ The human's answers, verbatim:
 **Confirmation:** human-confirmed (lens-question, scope SC3). The SC3 row in the decision table now states the decision.
 
 **What was decided:**
+
 - **Control (arm and lights)** goes to ChatGPT, dot included, and to every Claude surface: claude.ai, Desktop, mobile, Claude Code, and Claude Duet when it arrives.
 - **Claude Duet** (waitlist opened 2026-10-21, per secondary sources) inherits the user's Claude connectors. So T10 applies to it too, and is accepted.
 - **The lights action takes an optional auto-off time:** an additive amendment to D7 under D2, human-confirmed. Its pilot check and the component-design carry-forward stand as recorded above.
@@ -654,6 +678,7 @@ The human's answers, verbatim:
 ```
 
 **The SC4 row** in the decision table is the proposal, revised for option B. What changed:
+
 - issuer signing keys, rotated every 90 days;
 - refresh-token grants stored hashed only;
 - no client secret toward Entra;
@@ -662,10 +687,12 @@ The human's answers, verbatim:
 **The human's answer** (verbatim): "Yes PIN rules are OK. When you say "store at home", If I want to use an Azure hosted agent, like in FOundry or ACA, and it wants to use this MCP, what does it mean to it?"
 
 **Recorded:**
+
 - **PIN rules:** human-confirmed (lens-question, scope SC4 PIN): argon2id, 5 wrong tries, a 15-minute disarm lock and a HIGH event.
 - **Still open in SC4:** the 90-day signing-key rotation and the rest of the row.
 
 **The agent's explanation:** "stored at home" changes nothing for an Azure-hosted agent.
+
 - It calls the core's MCP endpoint like any other agent and never reaches Ring, the connector, Key Vault or the database.
 - When home is down, reads come back stale, and control and media return HOME_OFFLINE (D7).
 
@@ -700,12 +727,14 @@ The human's answers, verbatim:
 ```
 
 **Evidence (2026-10-25):**
+
 - **Foundry's MCP authentication options** (Microsoft Learn): key-based, Microsoft Entra (agent identity or project managed identity), OAuth identity passthrough (managed or custom OAuth), and unauthenticated.
 - **Microsoft Q&A reports** (community, unverified):
   - custom OAuth needs a client secret or certificate, and a managed identity is not accepted as that credential;
   - hosted agents see only the agent's identity.
 
 **Proposals (2026-10-25, awaiting the human):**
+
 - **Azure-hosted agents use way 1, their own managed identity.**
   - The core's MCP endpoint then also accepts an Entra token for our Entra app, from a listed managed identity.
   - Checks: the issuer is the human's tenant, the audience is our app, and the object ID is on the list.
@@ -717,11 +746,13 @@ The human's answers, verbatim:
 ## SC4 decided, with the SC2 and SC3 refinements (2026-10-25)
 
 **The human's answers, verbatim:**
+
 - "Agree with way 1"
 - "Agree with the two changes"
 - "Rest are ok"
 
 **Confirmation:** human-confirmed (lens-question).
+
 - **SC2:** Azure-hosted agents use their own managed identity. The core accepts an Entra token for our app from a listed identity.
 - **SC3** (wording change confirmed): "Azure-hosted agents (Foundry, ACA): read and media".
 - **SC4 decided as in the row:** includes the 90-day signing-key rotation and Key Vault and database rights for the core's identity only.
@@ -754,6 +785,7 @@ The decision table rows are updated to match.
 ```
 
 **Proposals:**
+
 - **Append-only with a hash chain.**
 - **Security retention:** 1 year for security and config entries. They are small, and lens 1 set 90 days only for control and confirmations.
 - **Security events raise an event,** so the dot or Claude can tell the human.
@@ -762,6 +794,7 @@ The decision table rows are updated to match.
 **The human's question** (verbatim): "What is the estimation cost of the audit log? Do we use blob storage, or a WORM capable storage?"
 
 **The agent's answer:**
+
 - **Cost:** negligible, under $0.10 a month at most, and under $1 even at ten times the volume.
 - **Storage:** WORM blob storage as the proof, plus a database copy for querying.
 
@@ -803,6 +836,7 @@ The decision table rows are updated to match.
 ```
 
 **Evidence (2026-10-25):**
+
 - **Azure Retail Prices API, Israel Central, Hot LRS:**
   - data stored: $0.02 per GB-month (lower tiers $0.0192 and $0.0184);
   - write operations: $0.055 per 10,000;
@@ -814,11 +848,13 @@ The decision table rows are updated to match.
   - An unlocked policy can be changed by someone with rights over the policy. A locked policy cannot be changed or removed.
 
 **Why WORM and not plain blob storage with a hash chain:**
+
 - A hash chain alone only shows tampering. An attacker holding the core's identity could rewrite the whole chain.
 - WORM stops deletion and changes even by the core's own identity: that identity has only a data role, with no rights over the policy.
 - It costs nothing extra.
 
 **Proposals (2026-10-25, awaiting the human):**
+
 - **Two containers:**
   - audit-90d, for control and media access;
   - audit-1y, for security and config.
@@ -832,11 +868,13 @@ The decision table rows are updated to match.
 ## SC5 decided (2026-10-25)
 
 **The human's answers, verbatim:**
+
 - "1. yes, if this is the cost"
 - "2. yes"
 - "3. yes"
 
 **Confirmation:** human-confirmed (lens-question, scope SC5). The SC5 row in the decision table states the decision:
+
 - WORM blob storage in two containers, unlocked during the pilot;
 - security and config entries kept for 1 year;
 - get_history also returns the bridge's control entries.
@@ -877,6 +915,7 @@ The decision table rows are updated to match.
 ```
 
 **Proposals:**
+
 - **R5 to R8 are to accept.**
 - **R4:** confirm the same acceptance for Claude Duet's memory as for the dot's.
 - **Control rate limit:** 20 control actions an hour per agent; hitting it raises a security event.
@@ -885,11 +924,13 @@ The decision table rows are updated to match.
 **R8 is the largest residual.** Whoever holds the Ring token can act on the Ring account directly, disarm included, bypassing the bridge's gate. It is inherent in B4 and B5, which keep unofficial access at home.
 
 **The human's answers, verbatim:**
+
 - "1. Yes for both, the VM is behind my Router Firewall"
 - "2. Yes, Duet has the same capabilities and rights as Dot"
 - "3. I am not sure that this is the number - if it is just for command - probably yes, if it is for reading data, probably not"
 
 **Recorded:**
+
 - **R5 to R8 accepted:** human-confirmed. The agent reads "Yes for both" as covering R5 to R8, the question asked, and states this reading back; the human can narrow it.
 - **R4 for Claude Duet accepted:** human-confirmed. Duet has the same capabilities and rights as the dot.
 - **Known:** the home VM sits behind the human's router firewall, which is consistent with B6 (no inbound ports).
@@ -899,6 +940,7 @@ The decision table rows are updated to match.
 - **Carry-forward to devops-operations:** put the VM on its own network segment or Hyper-V switch, if the router allows it.
 
 **Rate limits, in answer to answer 3 (proposal, awaiting the human):**
+
 - The 20 an hour is for control commands only, counted on confirm.
 - Reads have their own, higher per-agent limits (D5 named per-client limits but set no numbers):
 
@@ -930,6 +972,7 @@ The decision table rows are updated to match.
 **Confirmation:** human-confirmed (lens-question, scope SC6). The SC6 row in the decision table now states the decision.
 
 **What was decided:**
+
 - **Risk register R1-R8 accepted.** R4 covers the dot and Claude Duet.
 - **Per-agent rate limits,** all config defaults tuned in the pilot:
   - control (arm, lights): 20 an hour, counted on confirm; a light with auto-off counts once; hitting it raises a security event;
@@ -1003,6 +1046,7 @@ SC7 is the last decision point of this lens. It covers the Ring terms, the peopl
 ```
 
 **Evidence tags:**
+
 - **Known:** Amendment 13 to Israel's Protection of Privacy Law took effect in mid-August 2025 (sources give the 14th or the 15th). It names biometric data as especially sensitive. Law-firm summaries, not the statute.
 - **Known:** Israel's Secret Monitoring Law (1979) forbids secretly monitoring a conversation without lawful authority. Whether a doorbell that picks up visitors' speech is "secret" monitoring is **unknown**; the sources do not settle it.
 - **Known:** in Fairhurst v Woodard (Oxford County Court, 12 October 2021), the judge found the audio collected by a Ring doorbell and other cameras was processed unlawfully under UK data protection law. It is a county court ruling and not binding precedent.
@@ -1019,6 +1063,7 @@ SC7 is the last decision point of this lens. It covers the Ring terms, the peopl
 **The human's answer, verbatim:** "Sound in clips - if rings record it, we can show it. It is my home, my yard and in many case I will be part of the conversasion. If an intruder enters my premise, I want to listen"
 
 **Recorded:**
+
 - **C3 changed by the human (human-confirmed, scope SC7 C3):** clips keep the sound Ring recorded. Ring's own audio setting per device decides. A per-camera switch can still drop the sound; its default is keep. The README tells open-source users that the law on recording sound differs by place. The C3 row in the table above now says this.
 - **C7 updated to match:** "sound off" is removed from the secure defaults.
 - **Evidence (secondary source, recordinglaw.com):** Israel's Secret Monitoring Law defines secret monitoring as listening or recording "without the consent of any of the participants". When the human takes part in a conversation, it is not secret monitoring. The Protection of Privacy Law still limits how a recording is later shared.
@@ -1033,12 +1078,14 @@ SC7 is the last decision point of this lens. It covers the Ring terms, the peopl
 ## SC7 decided (2026-10-25)
 
 **The human's answers, verbatim:** "1. yes" and "2. yes".
+
 - Answer 1 is to "if S7 shows the chat apps cannot play clips, should the admin page play them?"
 - Answer 2 is to "do C1, C2 and C4 to C7 work for you?"
 
 **Confirmation:** human-confirmed (lens-question, scope SC7). C3 was changed by the human in the previous turn. The SC7 row in the decision table now states the decision.
 
 **What was decided:** C1-C7 as in the SC7 table above, with C3 as changed. New and additive under D2:
+
 - a per-camera "media to agents" switch;
 - a per-camera switch to drop sound (default: keep);
 - the shared-location owners' agreement recorded before a location turns on, their media off by default;
@@ -1104,6 +1151,7 @@ SC7 is the last decision point of this lens. It covers the Ring terms, the peopl
 ```
 
 **Carry-forwards:**
+
 - **data-storage:** the audit database copy; events 30 days, media 7 days; delete-now.
 - **observability-resilience:** security events (PIN lockout, rate limits, the daily audit-copy check).
 - **devops-operations:**

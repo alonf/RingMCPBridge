@@ -6,6 +6,7 @@
 **Inputs**: `architecture-core.md` (closed 2026-10-25), `requirements-nfr.md`, `product-domain.md`, and the research in `research_notes/`.
 
 **Carried in from architecture-core:**
+
 - IN7: no `anyOf` in tool input schemas, so Foundry agents can call the tools.
 - From the yard-gate decision (G1):
   - the frame tool takes a freshness bound (`max_age_s`), and refreshes go through the Ring rate limiter;
@@ -131,12 +132,14 @@
 ```
 
 **Open option for D1: the channel shim's role (the human's call).**
+
 - **Push-only shim (the agent's lean):** Claude Code keeps tools on its normal remote HTTP connection to the core, and the shim only relays push. The shim stays tiny, and tools keep working if the channels research preview changes. The cost is two connections and two credentials, with confirmations bound to the HTTP client while push arrives through the shim.
 - **Tool-proxying shim:** Claude Code talks only to the shim, which forwards tools and push over one connection with one credential. The confirmation stays bound to the same client that receives push. The cost is more shim code, and Claude Code's tools then depend on channels, which need a dev flag.
 
 **Evidence for D4b:** the MCP 2025-11-25 elicitation spec defines URL mode for "sensitive interactions that must *not* pass through the MCP client", and forbids form mode for passwords, API keys, tokens or payment credentials. Which target clients declare `elicitation.url` is unverified (security-compliance).
 
 **Human answer (2026-10-25):** "Looks ok for now, maybe more requirements will come later". Recorded as:
+
 - D1-D6 accepted as proposed, answered all at once.
 - Shim: push-only (the agent's lean). The human did not pick between the two shim options explicitly; this was stated back to them and can be changed.
 - No other producers or consumers named for now.
@@ -149,6 +152,7 @@
 **Human answer (2026-10-25):** "Agree with all, continue". This covers the tool catalog, the reply, error and event shapes, the error codes and the 7 rules as proposed.
 
 **Later changes (all from D8, 2026-10-25):**
+
 - **`RING_REJECTED` added.** It is an additive change, accepted with D8 ("c - no").
 - **Rule 7 reopened and kept.** The human's siren observation reopened rule 7. The human then kept the siren out of v1 ("a - no").
 - **`-32042` replaced for disarm.** Disarm uses the 2026-07-28 MRTR `input_required` result instead of `-32042`. This follows from the human's answer b; see D8.
@@ -261,6 +265,7 @@
 ```
 
 Protocol-level errors are not tool errors. They cover:
+
 - a malformed request or an unknown tool (JSON-RPC errors);
 - 401/403 with `WWW-Authenticate` (MCP authorization);
 - for disarm, an MRTR `InputRequiredResult` (`resultType: "input_required"`) carrying a URL-mode elicitation, on the 2026-07-28 era only.
@@ -284,6 +289,7 @@ Protocol-level errors are not tool errors. They cover:
 ## D8: key sequences (human-confirmed 2026-10-25)
 
 **Human answer (2026-10-25):** "a - no / b - We can skip disarm for now for client that do not support MTTR (the new way to do elicitation) / c - no". Recorded as:
+
 - (a) Siren: the amendment is declined, and D7 rule 7 stands, so the siren stays out of v1.
 - (b) Disarm only from clients that support MRTR. The human wrote "MTTR"; this is read as MRTR (Multi Round-Trip Requests), the 2026-07-28 way to do elicitation.
   - Those clients must also declare `elicitation.url`.
@@ -292,6 +298,7 @@ Protocol-level errors are not tool errors. They cover:
 - (c) No changes to the arm or disarm sequences.
 
 **Evidence (MCP 2026-07-28):**
+
 - MRTR replaces server-initiated requests. The server returns `InputRequiredResult` with `inputRequests` and `requestState`, and the client retries the original call with `inputResponses`.
 - `notifications/elicitation/complete` and `elicitationId` are removed. The client learns the outcome by retrying.
 - For URL mode, `accept` means only that the user consented to open the URL.
@@ -352,6 +359,7 @@ Protocol-level errors are not tool errors. They cover:
 ```
 
 **The same sequence from a client with elicitation (D7 rule 6):**
+
 - In form mode, the bridge asks the human to accept or decline. This replaces steps 3-6.
 - The form carries the same summary and no secret.
 - On accept, `prepare_action` returns the result itself, and no `confirm_action` call follows.
@@ -451,6 +459,7 @@ Protocol-level errors are not tool errors. They cover:
 Because the amendment was declined, the v1 control list is unchanged, and nothing changes in architecture-core or product-domain. The arm-summary rule (rule 3 above) is kept as part of D8.
 
 **Pilot checks:**
+
 - whether ring-client-api exposes the monitoring state, for the arm summary;
 - what Ring does when arming with open contacts: refuse, or bypass.
 
@@ -482,6 +491,7 @@ Because the amendment was declined, the v1 control list is unchanged, and nothin
 ```
 
 **Carried to security-compliance:**
+
 - the auth mechanism for each boundary (1)-(6);
 - confirmation binding to the OAuth `sub` and client, because 2026-07-28 has no sessions;
 - the confirm page:

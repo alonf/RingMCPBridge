@@ -7,10 +7,13 @@ Method note: GitHub facts (stars, push dates, releases, file lists, issue counts
 ## 1. Home Assistant core "ring" integration (and HACS alternatives)
 
 ### Takeaway
+
 HA core `ring` is actively maintained. It is built on `python-ring-doorbell` (pinned `ring-doorbell==0.9.14`) and covers doorbells, cameras (a WebRTC live view plus a last-recording camera), chimes and intercoms through event, camera, light, siren, switch, button, number and sensor entities. It still has **no Ring Alarm support**: there is no `alarm_control_panel` platform, and an open 2026 issue shows the Base Station detected with no entities created. HA users get Alarm only through ring-mqtt. The declared quality scale is Bronze. Recent churn has been heavy: the `ding`→`ring` event rename, the snapshot fix and its revert, and removal of the deprecated binary sensors on `dev`.
 
 ### Cited Findings
+
 **Platforms, entities and devices (docs)**
+
 - The current docs list these platforms: binary sensor, button, camera, event, sensor, siren, switch, light and number. Supported devices are doorbells, stickup cams, chimes and intercoms. — [HA Ring docs](https://www.home-assistant.io/integrations/ring/)
 - Camera: there are `live_view` and `last_recording` entities, and "`last_recording` is disabled by default." — [HA Ring docs](https://www.home-assistant.io/integrations/ring/)
 - Event: "The event entity captures events like doorbell rings, motion alerts, and intercom unlocking." The binary sensor is "being replaced by the event entity." — [HA Ring docs](https://www.home-assistant.io/integrations/ring/)
@@ -26,6 +29,7 @@ HA core `ring` is actively maintained. It is built on `python-ring-doorbell` (pi
 - **Ring Alarm is not mentioned in the docs.** — [HA Ring docs](https://www.home-assistant.io/integrations/ring/)
 
 **Manifest, code and quality scale (dev branch, 2026-10-23)**
+
 - Manifest values:
   - `requirements: ["ring-doorbell==0.9.14"]`
   - `quality_scale: "bronze"`
@@ -46,6 +50,7 @@ HA core `ring` is actively maintained. It is built on `python-ring-doorbell` (pi
 - The latest HA stable release is 2026.10.2, published 2026-10-16. — [HA core releases](https://github.com/home-assistant/core/releases/tag/2026.10.2)
 
 **Recent changes, 2024–2026 (merged PRs)**
+
 - 2024-10-21: reconfigure flow added. — [PR #128357](https://github.com/home-assistant/core/pull/128357)
 - 2024-11-26: "Add a new camera entity to enable live view over WebRTC. Retains the original camera that shows the last recording which will be disabled by default." — [PR #127579](https://github.com/home-assistant/core/pull/127579)
 - 2024-11-14: do not trigger events for *updated* ring events. — [PR #130430](https://github.com/home-assistant/core/pull/130430)
@@ -60,20 +65,24 @@ HA core `ring` is actively maintained. It is built on `python-ring-doorbell` (pi
 - 2026-10-22: deprecated binary sensors removed, which removed "the complete binary sensor platform", and deprecated sensors removed. Both had been "scheduled for removal already in 2025.4". These are merged to dev with no milestone. — [PR #187596](https://github.com/home-assistant/core/pull/187596); [PR #187592](https://github.com/home-assistant/core/pull/187592)
 
 **Ring Alarm status**
+
 - Open issue, 2026-07-24: "Ring Alarm Base Station detected in diagnostics but no device/entities are created". — [issue #177181](https://github.com/home-assistant/core/issues/177181)
 - ring-mqtt documents itself as the HA path for Alarm. It provides "Full Home Assistant MQTT discovery" and a sister HA add-on. — [ring-mqtt wiki](https://github.com/tsightler/ring-mqtt/wiki)
 
 **HACS alternatives**
+
 - The HACS default integration list has no alternative full Ring integration. The only Ring-specific entries are `john1506/ring-stash` and `simplytoast1/ha-ring-smoke-detectors`. — [hacs/default integration list](https://github.com/hacs/default/blob/master/integration)
 - **ring-stash** (MIT, 2 stars, pushed 2026-06-21): auto-downloads Ring clips to local HA storage, with a sidebar viewer, retention and paged history recovery. — [john1506/ring-stash](https://github.com/john1506/ring-stash)
 - **ha-ring-smoke-detectors** (MIT, 21 stars, pushed 2026-07-25): supports Kidde/Ring hubless Wi-Fi smoke/CO detectors that are "not supported by the standard Ring integration". The core integration misses them because "the upstream library only creates WebSocket connections when a Ring Alarm hub or Beams bridge is present". The repo opens its own WebSockets, using an approach credited to @tsightler. — [simplytoast1/ha-ring-smoke-detectors](https://github.com/simplytoast1/ha-ring-smoke-detectors)
 
 ### Inferences
+
 - The binary_sensor and deprecated-sensor removals will most likely ship in HA 2026.11. Stable 2026.10.x still has them, which is why the docs still list "binary sensor". Any MCP that rides on HA entity IDs should target `event.*` entities and the `ring` event type.
 - "Cloud polling" undersells the design. Device state is polled every 60 s, but dings and motion arrive by FCM push (port 5228). The library's FCM listener is therefore the critical and fragile path.
 - The quality scale reads close to Silver in practice: only `action-exceptions` is outstanding. The integration is real and maintained, but it cannot be a complete Ring surface because Alarm is absent.
 
 ### Gaps
+
 - No primary source says why the core integration has never added Alarm support. It may be a library limitation or a maintainer choice.
 - The HA docs page does not state the live-view protocol. WebRTC is confirmed only by PR #127579.
 
@@ -82,9 +91,11 @@ HA core `ring` is actively maintained. It is built on `python-ring-doorbell` (pi
 ## 2. ring-mqtt (tsightler)
 
 ### Takeaway
+
 ring-mqtt is the most feature-complete open-source Ring bridge. It covers Alarm with full arm/disarm and bypass, Z-Wave peripherals, cameras (events, snapshots, on-demand RTSP live and recorded streams), chimes, intercom unlock, 1st-gen smart lighting and location modes, and it publishes everything to MQTT with Home Assistant discovery. It is actively maintained but releases are infrequent; the latest tag is v5.9.3 (2026-03-09). An **unreleased v6.0.0 on `dev` (2026-10-19)** drops the dgreif `ring-client-api` for an embedded client on Ring's v3 API, and replaces go2rtc/werift with a Go WebRTC-to-RTSP gateway, `ringstream`, that adds H.265.
 
 ### Cited Findings
+
 - Repo stats (2026-10-23): 796 stars, MIT, JavaScript, 4 open issues, last push 2026-10-23. — [tsightler/ring-mqtt](https://github.com/tsightler/ring-mqtt)
 - Disclaimer: the project "does not enable local control of Ring devices as there is no known facility to do so". It also says "many capabilities are not possible without a subscription" and it "is not intended as a way to bypass this requirement". — [ring-mqtt README](https://github.com/tsightler/ring-mqtt)
 - Architecture per the wiki: "written primarily in JavaScript and features an embedded Ring API client communicating via the same API leveraged by the official Ring apps, including the Ring v3 API". Video goes through "a custom Ring WebRTC-to-RTSP gateway service written in Go (`ringstream`)" with H.265/H.264. **The wiki already describes v6, which has not been released.** — [ring-mqtt wiki Home](https://github.com/tsightler/ring-mqtt/wiki)
@@ -128,11 +139,13 @@ ring-mqtt is the most feature-complete open-source Ring bridge. It covers Alarm 
   — [CHANGELOG.md (dev)](https://github.com/tsightler/ring-mqtt/blob/dev/docs/CHANGELOG.md); [dev commits](https://github.com/tsightler/ring-mqtt/commits/dev)
 
 ### Inferences
+
 - ring-mqtt forking, and in v6 abandoning, `ring-client-api` suggests the upstream library is not keeping pace with Ring's v3 API and new device types. A new bridge that wraps `ring-client-api` may inherit that lag.
 - The MQTT topic model, with discovery and per-device topics, is already a de facto "Ring event bus". An MCP server could subscribe to ring-mqtt's MQTT and get events, alarm control and RTSP without touching Ring auth itself. sandraschi/ring-mcp already does this for Alarm (see §6).
 - Because the tool is Linux/Docker-only, a Windows-hosted MCP that composes over ring-mqtt needs a container or WSL.
 
 ### Gaps
+
 - No v6.0.0 GitHub release, tag or Docker image date was found. Treat the v6 features as pending.
 - Maintainer bus factor: the project is effectively single-maintainer (tsightler), but no primary statement about future maintenance was found.
 
@@ -141,9 +154,11 @@ ring-mqtt is the most feature-complete open-source Ring bridge. It covers Alarm 
 ## 3. homebridge-ring / ring-client-api (dgreif)
 
 ### Takeaway
+
 `dgreif/ring` is the reference unofficial Ring API implementation. It is a TypeScript monorepo containing the `ring-client-api` npm library and the Homebridge-verified `homebridge-ring` plugin, which bridges Ring Alarm, cameras (snapshot plus live view with two-way audio) and smart lighting to HomeKit. It is maintained at a "maintenance" cadence: the last release was 14.3.0 on 2026-02-08, and recent commits are mostly dependency bumps plus a streaming keepalive fix in Oct 2026.
 
 ### Cited Findings
+
 - Repo stats (2026-10-23): 1,532 stars, MIT, TypeScript, 46 open issues, last push 2026-10-22. — [dgreif/ring](https://github.com/dgreif/ring)
 - Releases: `ring-client-api@14.3.0` and `homebridge-ring@14.3.0` on 2026-02-08, 14.2.0 on 2025-11-11, 14.1.0 on 2025-09-27. — [dgreif/ring releases](https://github.com/dgreif/ring/releases); [npm homebridge-ring](https://www.npmjs.com/package/homebridge-ring) (latest 14.3.0, modified 2026-02-08)
 - Recent commits:
@@ -173,10 +188,12 @@ ring-mqtt is the most feature-complete open-source Ring bridge. It covers Alarm 
   — [GitHub issue search](https://github.com/dgreif/ring/issues?q=sort%3Acomments-desc)
 
 ### Inferences
+
 - `ring-client-api` is the richest library for an MCP that needs Alarm control, but two signals point to upstream lag: ring-mqtt needed a custom 14.3.1-beta fork for the push-decryption fix, and then moved to its own client.
 - The MIT license, compared with python-ring-doorbell's LGPL-3.0, makes ring-client-api the less encumbered library to wrap.
 
 ### Gaps
+
 - No public statement from dgreif on long-term maintenance or a v3 API migration was found.
 
 ---
@@ -184,9 +201,11 @@ ring-mqtt is the most feature-complete open-source Ring bridge. It covers Alarm 
 ## 4. Scrypted Ring plugin (koush/scrypted)
 
 ### Takeaway
+
 Scrypted's Ring plugin bridges Ring cameras, with HomeKit Secure Video, and many Alarm and lighting devices into HomeKit. It uses a vendored fork of ring-client-api. The Scrypted core is very active (v0.147.0, 2026-09-13), but **the Ring plugin itself has not changed since 2025-06-14**. Its docs warn hard against prebuffer and persistent streaming because they kill motion events.
 
 ### Cited Findings
+
 - Core repo: 6,021 stars, TypeScript, license reported as NOASSERTION, releases v0.147.0 (2026-09-13) and v0.145.0 (2026-09-02). — [koush/scrypted](https://github.com/koush/scrypted); [v0.147.0](https://github.com/koush/scrypted/releases/tag/v0.147.0)
 - Plugin purpose and supported devices:
   - The plugin "bridges compatible Ring Cameras in Scrypted to HomeKit".
@@ -210,10 +229,12 @@ Scrypted's Ring plugin bridges Ring cameras, with HomeKit Secure Video, and many
 - Recent plugin activity: last commit 2025-06-14, "ring: fix startup crash due to server changes". Before that came push-receiver and heartbeat updates in Sept 2024. npm `@scrypted/ring` latest is 0.0.145, modified 2025-06-14. — [plugins/ring commits](https://github.com/koush/scrypted/commits/main/plugins/ring); [npm @scrypted/ring](https://www.npmjs.com/package/@scrypted/ring)
 
 ### Inferences
+
 - Scrypted's video path converts Ring's cloud WebRTC into HomeKit streams and HKSV recordings. The README's own wording ("persistent live stream") confirms Ring video is session-based. HKSV works because Scrypted starts a session only on a Ring motion event.
 - The Ring plugin should be flagged as **stale** (16 months without changes). The ring-mqtt v5.9.3 push-decryption fix is not reflected there.
 
 ### Gaps
+
 - Not verified: whether the plugin exposes Ring video over WebRTC to non-HomeKit consumers (for example Scrypted NVR or the Scrypted HA integration). The README covers only HomeKit.
 
 ---
@@ -221,11 +242,14 @@ Scrypted's Ring plugin bridges Ring cameras, with HomeKit Secure Video, and many
 ## 5. Other integrations, platforms and libraries (Hubitat, openHAB, Node-RED, Domoticz, SmartThings, IFTTT, Alexa, Google Home, go2rtc, Frigate, other-language libs) and the new official Ring Partner API
 
 ### Takeaway
+
 Beyond HA, Homebridge, ring-mqtt and Scrypted, coverage is thin or stale, with two notable exceptions:
+
 - **go2rtc** gained a native Ring source in v1.9.13 (Dec 2025), with two-way audio and snapshots.
 - **Hubitat** shipped an official built-in Ring integration in 2.5.0 (May 2026).
 
 openHAB's Java binding is "experimental" with no live video, but it moved to FCM push in July 2026. Node-RED nodes, the .NET library and the Hubitat community driver are stale. IFTTT offers only 2 Ring triggers and 0 actions. Separately, **Ring launched an official developer platform in 2026, the Ring Partner API (`api.amazonvision.com`)**, with OAuth, webhooks, snapshots, event history and WHEP live video. It is the first sanctioned path. Its write/control scope is unclear:
+
 - Lock control is explicitly absent.
 - Alarm arm/disarm is not documented.
 - Sensor data appears to be in Early Access.
@@ -233,43 +257,53 @@ openHAB's Java binding is "experimental" with no live video, but it moved to FCM
 - Lights and siren are undocumented.
 
 ### Cited Findings
+
 **Hubitat**
+
 - The built-in Ring integration arrived in Hubitat Elevation 2.5.0 (press release dated 2026-05-19). It covers "Ring doorbells, cameras, lights, sirens, and chimes", says more devices will come later, and "relies on Ring's cloud services". The release does not mention Alarm. — [IPS News (vendor press release)](https://ipsnews.net/business/2026/05/19/hubitat-elevation-2-5-0-update-adds-ring-integration-to-power-smarter-home-automation/)
 - The Hubitat docs page exists but did not render for extraction. Search snippets say it is cloud-based and "in beta". — [Hubitat docs: Ring Integration](https://docs2.hubitat.com/en/apps/ring-integration)
 - The community "Unofficial Ring Integration" was originally by codahq. Its original thread was withdrawn and a fork was re-released. The current repo is `HubitatCommunity/hubitat_ring_integration` (Apache-2.0, 37 stars), last commit 2024-12-26 ("Bump beta version"). Alarm and Beams need a separate WebSocket "API" device. — [HubitatCommunity/hubitat_ring_integration](https://github.com/HubitatCommunity/hubitat_ring_integration); [Hubitat community re-release thread](https://community.hubitat.com/t/re-release-hubitat-ring-integration-unofficial/43619)
 
 **openHAB**
-- The Ring binding is "an experimental binding to the Ring.com API". It discovers Video Doorbells, Stick Up Cams, Chimes and "Other" (intercom). It "does _not_ support live video streaming, but you can view recorded videos". Config takes username, password and `twofactorCode`. Event channels are url, createdAt, kind (motion/ding), doorbotId and extendedDescription (person/vehicle recognition). The README does not mention Alarm. — [openHAB Ring binding README](https://github.com/openhab/openhab-addons/tree/main/bundles/org.openhab.binding.ring)
+
+- The Ring binding is "an experimental binding to the Ring.com API". It discovers Video Doorbells, Stick Up Cams, Chimes and "Other" (intercom). It "does *not* support live video streaming, but you can view recorded videos". Config takes username, password and `twofactorCode`. Event channels are url, createdAt, kind (motion/ding), doorbotId and extendedDescription (person/vehicle recognition). The README does not mention Alarm. — [openHAB Ring binding README](https://github.com/openhab/openhab-addons/tree/main/bundles/org.openhab.binding.ring)
 - Recent activity: on 2026-07-26 the binding moved to "Use Firebase Cloud Messaging instead of polling to receive new events" ([#21019](https://github.com/openhab/openhab-addons/pull/21019)). On 2026-06-15 it got "Fix multiple stability issues" ([#20943](https://github.com/openhab/openhab-addons/pull/20943)). The repo license is EPL-2.0. — [binding commits](https://github.com/openhab/openhab-addons/commits/main/bundles/org.openhab.binding.ring)
 
 **Node-RED**
+
 - `@realsixi/node-red-contrib-ring-alarm` 0.0.19 uses ring-client-api, with nodes for Device Listener, Alarm Mode Listener, Camera Motion, Alarm Status, Alarm Mode and Camera. The author calls it "a first draft". npm last modified 2023-04-12, so it is **stale**. — [Node-RED flows page](https://flows.nodered.org/node/@realsixi/node-red-contrib-ring-alarm); [npm](https://www.npmjs.com/package/@realsixi/node-red-contrib-ring-alarm)
 - `node-red-contrib-ringdoorbell` 2.0.0 was last modified on npm on 2022-05-11, so it is **stale**. A 2021 forum thread reported no working node under Ring's newer auth. — [flows.nodered.org](https://flows.nodered.org/node/node-red-contrib-ringdoorbell); [Node-RED forum](https://discourse.nodered.org/t/ring-doorbell-is-there-a-working-contrib-node/47572)
 - ring-mqtt topics are "easy to use with MQTT tools like Node-RED". — [ring-mqtt wiki](https://github.com/tsightler/ring-mqtt/wiki)
 
 **SmartThings** (low confidence, forum evidence only, roughly 2019–2023)
+
 - Users report that some Ring cameras appear as motion sensors usable in automations, live video often shows "camera is unavailable", only a few camera models are compatible, and Ring Alarm sensors do not appear in SmartThings. — [SmartThings community thread 158697](https://community.smartthings.com/t/ring-floodlight-camera-works-with-smartthings-not-100/158697); [thread 176182](https://community.smartthings.com/t/ring-camera-debacle-some-newer-models-don-t-work-with-smartthings/176182); [thread 206465](https://community.smartthings.com/t/ring-alarm-integration-with-st/206465)
 
 **IFTTT (official Ring service)**
+
 - Triggers are "New Ring Detected" and "New Motion Detected", both realtime and "normally run within a few seconds". Queries are History of Ring Detections and History of Motion Detections (Pro+). **Actions: 0.** Ring Shared accounts can't create Applets. — [IFTTT Ring service](https://ifttt.com/ring)
   - The realtime claim is contradicted by an IFTTT connect page surfaced in search, which describes "New Ring Detected" as a polling trigger: every 5 minutes for Pro/Pro+ users and every hour for Free users. — [IFTTT connect page (Hubitat + Ring)](https://ifttt.com/connect/hubitat/ring) (via search snippet; the exact page carrying the text was not confirmed). The ifttt.com/ring service page is the more authoritative source.
 - An IFTTT MCP endpoint exists; a third-party proxy describes it as OAuth 2.1 + PKCE over Streamable HTTP. — [maishsk/ifttt-mcp-proxy](https://github.com/maishsk/ifttt-mcp-proxy)
 
 **Amazon Alexa**
+
 - Alexa routines can be triggered by Ring device events (motion, doorbell press) once the Ring skill is linked. Actions include Alexa announcements. — [Ring support: Creating a Routine with Alexa](https://ring.com/support/articles/g6hqn/Creating-a-Routine-with-Alexa-and-your-Ring-Device)
 - Routines can be triggered by doorbell press or motion, including "motion isn't detected" for a period. — [Pocket-lint](https://www.pocket-lint.com/smart-home/news/ring/146966-how-to-create-alexa-routines-for-ring-video-doorbell); a person-detected trigger with a time window is described by [Insteon blog](https://www.insteon.com/blogs/news/bright-idea-use-your-video-doorbell-to-turn-on-the-lights)
 - The Ring Alexa skill lists Ring Alarm arm/disarm (defaulting to Home mode) and routines with contact and motion sensors. — [Amazon Ring skill listing](https://skills-store.amazon.com/deeplink/dp/B01JTL2PYE) (via search summary, not fetched directly)
 - Alexa+ uses MCP for third-party experiences. Hackathon projects describe MCP as "the open standard Alexa+ uses for third-party experiences" and say that Alexa+ "add-on tooling is partner-only". — [Dakshhhhh-ops/nova](https://github.com/Dakshhhhh-ops/nova); [hash066/stoop](https://github.com/hash066/stoop)
 
 **go2rtc (native Ring source)**
+
 - "Ring... `new in v1.9.13` by @seydx. This source type supports Ring cameras with two-way audio support." Config is `ring:?device_id=XXX&refresh_token=XXX`, and adding `&snapshot` gives a snapshot stream. Accounts can be added through the WebUI. — [go2rtc internal/ring README](https://github.com/AlexxIT/go2rtc/blob/master/internal/ring/README.md)
 - v1.9.13 was published 2025-12-14 and the latest is v1.9.14 (2026-01-19). The Go implementation lives in `pkg/ring` (`api.go, client.go, snapshot.go, ws.go`), with its first commit on 2025-01-24. License MIT, 14,466 stars. — [go2rtc v1.9.13](https://github.com/AlexxIT/go2rtc/releases/tag/v1.9.13); [pkg/ring commits](https://github.com/AlexxIT/go2rtc/commits/master/pkg/ring)
 
 **Frigate**
+
 - No native Ring support was found in the Frigate repo. A code search for "ring-mqtt" returned no hits. — [blakeblackshear/frigate](https://github.com/blakeblackshear/frigate)
 - ring-mqtt explicitly calls Frigate/NVR use "not a supported use case" because events are lost during streaming. — [ring-mqtt wiki](https://github.com/tsightler/ring-mqtt/wiki)
 
 **Other-language libraries**
+
 - **python-ring-doorbell** (Python, LGPL-3.0, 704 stars, 48 open issues):
   - Last release 0.9.14 on 2026-02-28. The previous one was 0.9.13 on 2024-11-26, and the last code commit was 2026-02-28.
   - Has an async API, 2FA via `Requires2FAError` plus an OTP callback, a `RingEventListener` for push, and a CLI (`ring-doorbell listen`, in-home chime control, raw query).
@@ -287,6 +321,7 @@ openHAB's Java binding is "experimental" with no live video, but it moved to FCM
 - **Go**: go2rtc's `pkg/ring` is the de facto Go implementation ([go2rtc pkg/ring](https://github.com/AlexxIT/go2rtc/tree/master/pkg/ring)). **Java**: the openHAB binding ([openHAB Ring binding](https://github.com/openhab/openhab-addons/tree/main/bundles/org.openhab.binding.ring)). No standalone Rust library was found in GitHub repo searches. — [GitHub search "ring doorbell rust"](https://github.com/search?q=ring+doorbell+rust&type=repositories)
 
 **Official Ring Partner API (context for MCP decisions; new in 2026)**
+
 - What the developer site says:
   - The Ring Developer Program targets "the new Ring Appstore" and lets "third-party developers to build, test, launch, monetize" apps.
   - The documented WHEP endpoint is `https://api.amazonvision.com/v1/devices/{deviceId}/media/streaming/whep/sessions`.
@@ -305,6 +340,7 @@ openHAB's Java binding is "experimental" with no live video, but it moved to FCM
 - developer.ring.com lists "access controls" among the available data, without defining the term. — [developer.ring.com](https://developer.ring.com)
 
 ### Inferences
+
 - The Partner API changes the build calculus. It is sanctioned and OAuth-based, with webhooks for events and WHEP for video, so token fragility and ToS risk drop. On the evidence above:
   - Lock control is explicitly absent.
   - Alarm arm/disarm is undocumented.
@@ -316,6 +352,7 @@ openHAB's Java binding is "experimental" with no live video, but it moved to FCM
 - go2rtc's Ring source is a ready, MIT-licensed, Go-based "Ring video → RTSP/WebRTC" component that an MCP can use for snapshots and clips without writing WebRTC code.
 
 ### Gaps
+
 - **Domoticz**: no Ring integration was researched or found; check its plugin list.
 - **Google Home**: no source found on current Ring and Google Home interoperability.
 - **Partner API**: the official launch date and GA vs. early-access status were not found. Rate limits, pricing and whether individuals (not only certified partners) can get production OAuth credentials are also unknown.
@@ -328,7 +365,9 @@ openHAB's Java binding is "experimental" with no live video, but it moved to FCM
 ## 6. Existing MCP servers for Ring (direct) and indirect paths (Ring → hub → MCP)
 
 ### Takeaway
+
 No mature, widely adopted Ring MCP server exists.
+
 - **Official MCP registry**: zero Amazon-Ring servers.
 - **Unofficial-API servers (consumer Ring account)**: three small ones:
   - `jpcors/ring-mcp`: ring-client-api 11.x, stale since 2025-07.
@@ -340,7 +379,9 @@ No mature, widely adopted Ring MCP server exists.
 The strongest indirect path is **Ring → Home Assistant → MCP**: HA's core `mcp_server`, or the very popular community `ha-mcp` (5.2k stars, which has a camera-image tool). It inherits HA core's lack of Ring Alarm unless ring-mqtt is added.
 
 ### Cited Findings
+
 **Registry and catalog sweep (2026-10-23)**
+
 - **Official MCP registry** (`registry.modelcontextprotocol.io`, `search=ring`): all 6 pages, 562 entries, were scanned. There were **no Amazon Ring servers**. Ring-named hits were Oura Ring servers, `q-ring` (keychain) and `online.webring`. HA-related entries were `io.github.homeassistant-ai/ha-mcp` (many versions up to 8.x), `io.github.daedalus/mcp-homeassistant` and `io.github.Koneisto/HomeAssistant-Light-MCP`. — [MCP Registry API](https://registry.modelcontextprotocol.io/v0/servers?search=ring)
 - **Glama**: 8 Ring-related servers: ring-partner-mcp, ring-vision-mcp, Ring Home MCP Hub, KinGuard, Stoop, Nova, AccessBell and jpcors Ring MCP Server. — [Glama search "ring doorbell"](https://glama.ai/mcp/servers?query=ring%20doorbell)
 - **LobeHub** lists jpcors/ring-mcp. — [LobeHub jpcors-ring-mcp](https://lobehub.com/de/mcp/jpcors-ring-mcp)
@@ -358,6 +399,7 @@ The strongest indirect path is **Ring → Home Assistant → MCP**: HA's core `m
   — [GitHub repo search "ring mcp"](https://github.com/search?q=ring+mcp&type=repositories)
 
 **Direct, unofficial consumer-account API**
+
 - **jpcors/ring-mcp** (TypeScript):
   - Tools: `list_devices`, `get_device_info`, `arm_disarm_alarm(locationId, mode: home|away|disarmed)`, `get_camera_snapshot`, `turn_light_on_off` and `monitor_events(duration=30s)`.
   - Auth: refresh token from CLI, env or `ring-config.json`, or interactive `ring-auth-cli`. It auto-saves rotated tokens.
@@ -388,6 +430,7 @@ The strongest indirect path is **Ring → Home Assistant → MCP**: HA's core `m
   — [markswendsen-code/mcp-ring](https://github.com/markswendsen-code/mcp-ring); [src/index.ts](https://github.com/markswendsen-code/mcp-ring/blob/main/src/index.ts)
 
 **Direct, official Ring Partner API**
+
 - **inslot2525-ctrl/ring-partner-mcp** (TypeScript, MIT, created 2026-10-19): "MCP server for the Ring Partner API: devices, events and snapshots for AI agents". "All tools are read-only (`readOnlyHint: true`)". It authenticates with a `RING_ACCESS_TOKEN` from the Ring Developer Playground, valid for 30 minutes. — [ring-partner-mcp](https://github.com/inslot2525-ctrl/ring-partner-mcp)
 - **SwaggyXO/ring-vision-mcp** (TypeScript, MIT, created 2026-09-06, last push 2026-09-07):
   - Built on "the official 2026 Amazon Vision Partner API (`api.amazonvision.com`)".
@@ -413,6 +456,7 @@ The strongest indirect path is **Ring → Home Assistant → MCP**: HA's core `m
   — [GitHub search "ring partner api"](https://github.com/search?q=ring+partner+api&type=repositories)
 
 **Indirect: Ring → Home Assistant → MCP**
+
 - **HA core `mcp_server`**:
   - Introduced in HA 2025.2.
   - Exposes the tools of the configured LLM API (Assist), plus prompts. When `GetLiveContext` is available it also exposes a resource, `homeassistant://assist/context-snapshot`.
@@ -445,6 +489,7 @@ The strongest indirect path is **Ring → Home Assistant → MCP**: HA's core `m
   — [tdeckers/openhab-mcp](https://github.com/tdeckers/openhab-mcp); [abeardmore/hubitat-mcp](https://github.com/abeardmore/hubitat-mcp); [langowarny/smartthings-mcp](https://github.com/langowarny/smartthings-mcp); [pigmej/python-homey-mcp](https://github.com/pigmej/python-homey-mcp)
 
 ### Inferences
+
 - jpcors/ring-mcp pins ring-client-api 11.x, which predates the 14.0 fix for Ring's 2025 socket change (see ring-mqtt v5.8.1) and the 14.3.x push-decryption fix. Its Alarm WebSocket and event monitoring are therefore **likely broken** on current Ring backends. This is an inference and was not tested. Its `monitor_events(duration)` design, a blocking listen window, also shows the core MCP problem: MCP has no good server-to-client event push for "doorbell rang" without Notifications or Resources subscriptions.
 - sandraschi/ring-mcp claims tools such as two-way audio and fire-alarm test that python-ring-doorbell does not support. Alarm only works through the optional MQTT hop to ring-mqtt. Treat it as aspirational until proven.
 - The striderlabs browser-automation approach is the most fragile, because it breaks on any UI change and depends on a headless-browser fingerprint. It is also the most ToS-sensitive.
@@ -454,6 +499,7 @@ The strongest indirect path is **Ring → Home Assistant → MCP**: HA's core `m
 - The gap in the market is a well-maintained, Ring-semantic MCP that offers (a) events as MCP resources or notifications, (b) snapshot and clip retrieval, (c) gated Alarm control, and (d) a choice of backend: the official Partner API for read, events and video (plus whatever control it turns out to allow), or the unofficial API for alarm arm/disarm and locks.
 
 ### Gaps
+
 - mcp.so and mcpservers.org were not queried directly, and Smithery and PulseMCP were checked only on page 1.
 - Official-registry caveat: `search=ring` matches substrings in server names (it returned "hiring", "coloring" and so on). A Ring server whose name lacks "ring", such as an `amazonvision`-style name, would have been missed. Descriptions were filtered locally only within the returned set.
 - No Ring MCP server was runtime-tested. All capability statements come from READMEs and code.
@@ -464,7 +510,9 @@ The strongest indirect path is **Ring → Home Assistant → MCP**: HA's core `m
 ## 7. What users most request or complain about (signal for product scope)
 
 ### Takeaway
+
 Across HA, ring-mqtt, dgreif/ring, python-ring-doorbell and Scrypted the same pain points recur:
+
 - unreliable push events (FCM and token breakage)
 - **live streaming suppressing motion/ding events**
 - snapshot freshness
@@ -474,7 +522,9 @@ Across HA, ring-mqtt, dgreif/ring, python-ring-doorbell and Scrypted the same pa
 - long-standing asks for live-view proxying and two-way audio
 
 ### Cited Findings
+
 **Current signal: HA core open issues, 2025–2026**
+
 - Events not arriving:
   - [#134431](https://github.com/home-assistant/core/issues/134431) "Ring addon doesn't detect Ding or motion" (53 comments).
   - [#149318](https://github.com/home-assistant/core/issues/149318) motion/ding "unknown" (33).
@@ -499,10 +549,12 @@ Across HA, ring-mqtt, dgreif/ring, python-ring-doorbell and Scrypted the same pa
   — [HA core issues, label "integration: ring"](https://github.com/home-assistant/core/issues?q=is%3Aopen+label%3A%22integration%3A+ring%22)
 
 **Streaming vs. events (design constraint)**
+
 - ring-mqtt: there is a "loss of motion/ding events while streaming", and continuous streaming is unsupported. — [ring-mqtt wiki](https://github.com/tsightler/ring-mqtt/wiki)
 - Scrypted: "The persistent live stream will cause motion event delivery to stop functioning". — [Scrypted Ring plugin](https://github.com/koush/scrypted/tree/main/plugins/ring)
 
 **Historical top-commented issues** (all-time, mostly closed; shows recurring themes)
+
 - ring-mqtt:
   - [#138](https://github.com/tsightler/ring-mqtt/issues/138) "Update Snapshots" (58)
   - [#238](https://github.com/tsightler/ring-mqtt/issues/238) "Live Video Streaming" (57)
@@ -522,19 +574,23 @@ Across HA, ring-mqtt, dgreif/ring, python-ring-doorbell and Scrypted the same pa
   - [#161](https://github.com/python-ring-doorbell/python-ring-doorbell/issues/161) "How do I auth with 2FA?"
 
 **Subscription gating**
+
 - Many users have no Ring Protect. HA had to stop warning about it roughly 480 times a day. — [PR #158012](https://github.com/home-assistant/core/pull/158012)
 - ring-mqtt says many features need a subscription. — [ring-mqtt README](https://github.com/tsightler/ring-mqtt)
 
 **Hubless Kidde/Ring smoke/CO detectors**
+
 - Demand was strong enough for a dedicated HACS integration and for ring-mqtt 5.9.x/6.0 support. — [ha-ring-smoke-detectors](https://github.com/simplytoast1/ha-ring-smoke-detectors); [ring-mqtt CHANGELOG (dev)](https://github.com/tsightler/ring-mqtt/blob/dev/docs/CHANGELOG.md)
 
 ### Inferences
+
 - MVP scope signal: reliable event delivery (ding, motion, person) with snapshot-on-event is the most valued and most fragile capability. It should be a first-class, health-monitored feature, with listener health exposed as a tool or resource.
 - Live view should be **on-demand and short-lived**, with an explicit teardown. Otherwise the MCP will suppress the very events it exists to report.
 - Alarm arm/disarm is a frequent need that HA core does not meet. It is a differentiator, but it needs a confirmation/approval gate (as striderlabs and ring-home-mcp-hub already do).
 - New device kinds and Ring's v3 API migration are an ongoing maintenance tax regardless of build or wrap. The question is which upstream (ring-mqtt's embedded client, ring-client-api, python-ring-doorbell or the Partner API) absorbs it fastest.
 
 ### Gaps
+
 - Reddit r/homeassistant and r/Ring were not systematically mined, so the evidence is GitHub-centric.
 
 ---
@@ -542,7 +598,9 @@ Across HA, ring-mqtt, dgreif/ring, python-ring-doorbell and Scrypted the same pa
 ## 8. Comparison table
 
 ### Takeaway
+
 For a Ring MCP bridge, the candidate foundations are:
+
 - **Most complete control (incl. Alarm)**: ring-mqtt (MQTT/RTSP), or ring-client-api directly (MIT).
 - **Sanctioned, mainly read/events/video**: the Ring Partner API. It has no lock control, alarm arm/disarm is undocumented, and other control is unverified.
 - **Easiest composition**: HA (+ ring-mqtt) with ha-mcp or the core `mcp_server`.
@@ -551,7 +609,9 @@ For a Ring MCP bridge, the candidate foundations are:
 Existing Ring-specific MCP servers are immature (≤4 stars, stale or WIP).
 
 ### Cited Findings
+
 Legend:
+
 - "Events" means ding/motion push or event history.
 - "Control" means non-alarm actuation (lights, siren, chime, intercom unlock, settings).
 - Status is as of 2026-10-23.
@@ -580,6 +640,7 @@ Legend:
 | **MCP (indirect):** ha-mcp | Python | Via HA REST/WebSocket | History and logs (pull) | No | **Yes** (`ha_get_camera_image`) | Only via ring-mqtt entities | Any HA service | Very active; v8.7.0 2026-10-14; 5,182 stars | MIT | [repo](https://github.com/homeassistant-ai/ha-mcp) |
 
 ### Inferences
+
 - Decision framing for the team:
   - **(a) Build from scratch on the Partner API.** This is sanctioned and has OAuth, webhooks and WHEP. It has no locks (stated) and no documented alarm arm/disarm, and other control scope is unverified. It also needs certification for production.
   - **(b) Wrap ring-client-api (MIT) or compose over ring-mqtt's MQTT/RTSP.** This gives full Alarm and control, but carries unofficial-API risk and upstream lag.
@@ -587,5 +648,6 @@ Legend:
 - A hybrid design is plausible: Partner API for events, snapshots and video, and an unofficial-API module for Alarm, gated behind explicit confirmation. Inference: nobody in the catalog does this today.
 
 ### Gaps
+
 - License for Hubitat's built-in integration and its backend library are unknown.
 - Snapshot support in ring-vision-mcp and the full tool list of ring-partner-mcp were not enumerated; only the README summaries were read.

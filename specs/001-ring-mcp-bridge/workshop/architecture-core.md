@@ -193,6 +193,7 @@ IDesign layers. Each component hides one thing that will change.
 ```
 
 **Call rules (IDesign):**
+
 - Clients call managers. Managers call engines and resource access, and engines call resource access.
 - A manager never calls another manager directly. It sends a queued call through Pub/Sub, for example Event to Media for a post-event frame.
 - Replies to commands (arm, light, capture) are request/response inside Ring Access, which correlates them. Only unsolicited events enter through the Connector link client.
@@ -267,6 +268,7 @@ IDesign layers. Each component hides one thing that will change.
 The human answered "Yes" (2026-10-24) to "Do you agree with B7, B14 and B15? Would you move anything between binding and preference, or add a constraint I missed?". Recorded as: B7, B14 and B15 approved; nothing moved between binding and preference; nothing added. The other rows restate decisions already made or lens 1 requirements.
 
 **Wording clarified after the yes (2026-10-24; clarifications, not changes; shown to the human with the scope proposal):**
+
 - **B7:** "one connector *per Ring account*", so it agrees with O9 (several accounts later, one connector each).
 - **B12:** the home-offline alert needs topology H. In all-in-one mode A the core is the home box and cannot report its own outage.
 
@@ -391,6 +393,7 @@ Architecture scope only. Product scope (MVP and non-goals) was confirmed in `pro
 ### New requirement: yard gate state (raised and decided by the human 2026-10-25: G1)
 
 **Decision (human, 2026-10-25):** "G1 is enough - I will do G2 in another app, G3 - too much". Recorded as:
+
 - **G1 in v1:** the bridge serves the latest gate images on request through the frame tool. No change to the confirmed scope or map.
 - **G2 outside the bridge:** the human will build gate vision as a separate app that is an ordinary MCP client of the bridge. O7 stays out of the bridge.
 - **G3 rejected:** no outdoor contact sensor.
@@ -503,6 +506,7 @@ The last architecture-core decision point: which option best balances simplicity
 ### Language strategy comparison (requested by the human, 2026-10-24)
 
 **Correction to the stack proposal above:** drop the three-runtime design as the default.
+
 - ring-client-api already does live view through werift, and homebridge-ring ships live view on it.
 - ring-mqtt v6 replaced werift with Go ringstream for "native H.265 2K/4K streams and overall higher bitrates while using significantly less CPU and memory". Its changelog states no werift defect.
 - For frame grabs and short clips over H.264 (the "Compatible" path), werift is sufficient.
@@ -545,15 +549,18 @@ The channels reference says the hard requirement is "@modelcontextprotocol/sdk p
 ```
 
 **Also dismissed:**
+
 - **Python-only:** python-ring-doorbell has no Ring Alarm support.
 - **Go-only:** there is no Go Ring client for REST, alarm or push (ringstream is video-only), so it has the same porting problem as .NET.
 
 **Analysis:**
+
 - Option 2 is out on evidence.
 - Option 4 is redundant unless 2K/4K H.265 viewing is needed. If it is, the media accessor seam allows it later.
 - The real contest was between option 1 and option 3. The deciding question was whether .NET for the core is a requirement or a preference. The human answered: not a must.
 
 **Recommendation (2026-10-24; confirmed by the human the same day, with the latest-protocol condition verified above): option 1, TypeScript everywhere.** This replaces the option 3 recommendation in `reports/Ring MCP bridge architecture options.md`. That recommendation assumed .NET was a preference to keep.
+
 - **Ring access is the most volatile part.** Ring broke it three times in 2026. In TS each fix is a dependency bump, and if the single maintainer goes quiet we can fork and patch in our own language.
 - **Everything hard already exists in TS:** the push receiver, live view through werift, and the documented Claude Code channel shim.
 - **No cross-language contract.** Option 3's estimated +1–2 weeks disappear; the home/Azure contract becomes one shared TS package.

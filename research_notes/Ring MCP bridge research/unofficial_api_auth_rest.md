@@ -1,8 +1,9 @@
 # Unofficial (reverse-engineered) Ring cloud API: authentication and REST surface
 
 Research date: 2026-10-23. Method: shallow-cloned both libraries and read the source directly, pinned to these commits:
-- ring-client-api (dgreif/ring, TypeScript) HEAD `925a3aa` (2026-10-22), package version in repo `14.3.0`. Permalink base used below: `T/` = https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/
-- python-ring-doorbell (`ring-doorbell` on PyPI) HEAD `486193a` (2026-02-28), version `0.9.14`. Permalink base used below: `P/` = https://github.com/python-ring-doorbell/python-ring-doorbell/blob/486193a80e7c924a0ab14b04d47305e1b36e419e/ring_doorbell/
+
+- ring-client-api (dgreif/ring, TypeScript) HEAD `925a3aa` (2026-10-22), package version in repo `14.3.0`. Permalink base used below: `T/` = <https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/>
+- python-ring-doorbell (`ring-doorbell` on PyPI) HEAD `486193a` (2026-02-28), version `0.9.14`. Permalink base used below: `P/` = <https://github.com/python-ring-doorbell/python-ring-doorbell/blob/486193a80e7c924a0ab14b04d47305e1b36e419e/ring_doorbell/>
 - Also read: the dgreif/ring wiki (cloned), GitHub issues/PRs through the `gh` API, the npm registry and the PyPI JSON API, the Home Assistant `ring` integration, and tsightler's unmerged `v3_and_oauth` fork branch.
 
 Labels used: **[code]** means I read it in library source at the pinned commit. **[maintainer]** means a statement by a repo owner or collaborator in an issue or PR. **[forum]** means a user report in an issue that I could not verify.
@@ -12,29 +13,34 @@ Labels used: **[code]** means I read it in library source at the pinned commit. 
 ## 1. Authentication flow (ring-client-api and python-ring-doorbell)
 
 ### Takeaway
+
 Both libraries use the same legacy "password grant" flow, the one the Android app uses: `POST https://oauth.ring.com/oauth/token` with `client_id=ring_official_android`, `scope=client`, and the `password` or `refresh_token` grant. Accounts with 2FA get HTTP 412, then the client resends the request with a `2fa-code` header. After that the client registers a "device" via `POST https://api.ring.com/clients_api/session`, keyed by a stable `hardware_id`. Refresh tokens rotate and must be saved after every refresh. Since Feb 2026 a growing number of users get Cloudflare-WAF `406` responses on the legacy endpoint. A maintainer-authored OAuth 2.0 + PKCE replacement (the `/oauth/v2/*` web flow) is still in an open PR and has not been merged.
 
 ### Cited Findings
 
 **Token endpoint, client_id, grants (TS) [code]**
+
 - `getAuth()` POSTs JSON to `https://oauth.ring.com/oauth/token` with body `{client_id: 'ring_official_android', scope: 'client', ...grantData}` and headers `'2fa-support': 'true'`, `'2fa-code': <code or ''>`, `hardware_id: <hwid>`, `'User-Agent': 'android:com.ringapp'`. The library adds `Content-Type: application/json` and `Accept: application/json` to every JSON request. — [T/rest-client.ts L321-L340](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/rest-client.ts#L321-L340), [L112-L123](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/rest-client.ts#L112-L123)
 - Grant selection: if a stored refresh token exists and no 2FA code is being submitted, it sends `{grant_type:'refresh_token', refresh_token}`. Otherwise it sends `{grant_type:'password', username, password}`. If it has neither, it throws "Refresh token is not valid… See wiki/Refresh-Tokens". — [T/rest-client.ts L299-L319](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/rest-client.ts#L299-L319)
 - Token response type: `{access_token, expires_in, refresh_token, scope:'client', token_type:'Bearer'}`. — [T/ring-types.ts L1149-L1155](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/ring-types.ts#L1149-L1155)
 - Access-token lifetime handling: the cached auth promise is cleared 60 s before `expires_in`, and the code assumes 3600 s when `expires_in` is missing. — [T/rest-client.ts L250-L274](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/rest-client.ts#L250-L274)
 
 **Token endpoint (Python) [code]**
+
 - Constants: `ENDPOINT = "https://oauth.ring.com/oauth/token"`, `CLIENT_ID = "ring_official_android"`, `SCOPE = ["client"]`. — [P/const.py L12-L17](https://github.com/python-ring-doorbell/python-ring-doorbell/blob/486193a80e7c924a0ab14b04d47305e1b36e419e/ring_doorbell/const.py#L12-L17)
 - Python's wire format differs from TS. It uses oauthlib `LegacyApplicationClient` to build a **form-urlencoded** body with `include_client_id=True` and also sends HTTP Basic auth `BasicAuth(CLIENT_ID, "")`. The initial fetch sends `User-Agent: <caller-supplied>` and `hardware_id`. The `2fa-support: true` and `2fa-code` headers are only added when an `otp_code` is passed. — [P/auth.py L65-L118](https://github.com/python-ring-doorbell/python-ring-doorbell/blob/486193a80e7c924a0ab14b04d47305e1b36e419e/ring_doorbell/auth.py#L65-L118)
 - Python's refresh request (`async_refresh_tokens`) sends only `Accept: application/json` and `Content-Type: application/x-www-form-urlencoded;charset=UTF-8` plus Basic auth. It sends **no User-Agent and no hardware_id header** on refresh. — [P/auth.py L120-L145](https://github.com/python-ring-doorbell/python-ring-doorbell/blob/486193a80e7c924a0ab14b04d47305e1b36e419e/ring_doorbell/auth.py#L120-L145)
 - Sept 2024 break: "The ring oath endpoint now requires the `client_id` to be sent with initial token request. This change means all prior versions of this library will no longer work" (PR #446, merged 2024-09-26, released as 0.9.6). — [PR #446](https://github.com/python-ring-doorbell/python-ring-doorbell/pull/446); [0.9.6 release summary #447](https://github.com/python-ring-doorbell/python-ring-doorbell/issues/447)
 
 **2FA / MFA [code]**
+
 - TS: HTTP **412** means a 2FA code is needed. HTTP **400** with an `error` starting "Verification Code" means an invalid code. The 412 body is `{next_time_in_secs, phone, tsv_state}` with `tsv_state ∈ 'sms' | 'email' | 'totp'`. For `totp` the prompt reads "from your authenticator app", otherwise "sent to {phone} via {tsv_state}". — [T/rest-client.ts L383-L411](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/rest-client.ts#L383-L411); [T/ring-types.ts L1157-L1168](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/ring-types.ts#L1157-L1168)
 - TS: `error_description === 'too many requests from dependency service'` is reported as "Ring limits 2fa to 10 codes within 10 minutes. Please try again in 10 minutes." — [T/rest-client.ts L413-L427](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/rest-client.ts#L413-L427)
 - Python: the first call omits the 2FA headers. The 412 response has no token, so oauthlib raises `MissingTokenError`, which the library maps to `Requires2FAError`. The caller then calls `async_fetch_token(username, password, otp_code)`. — [P/auth.py L78-L118](https://github.com/python-ring-doorbell/python-ring-doorbell/blob/486193a80e7c924a0ab14b04d47305e1b36e419e/ring_doorbell/auth.py#L78-L118); README example: [README.rst](https://github.com/python-ring-doorbell/python-ring-doorbell/blob/486193a80e7c924a0ab14b04d47305e1b36e419e/README.rst)
 - Wiki: "Ring now requires the use of Two-Factor Auth (2fa) for all accounts. If you have not turned on text-based 2fa, you will receive a verification code via email instead." — [dgreif wiki: Refresh-Tokens](https://github.com/dgreif/ring/wiki/Refresh-Tokens)
 
 **hardware_id and session/device registration [code]**
+
 - TS hardware_id: a UUIDv5 of the OS system UUID (from `systeminformation`) under namespace `e53ffdc0-e91d-4ce1-bec2-df939d94739d`. It can also be derived from the `systemId` option, and falls back to a random UUIDv4 on a 5 s timeout or when no system UUID exists. — [T/util.ts L73-L98](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/util.ts#L73-L98)
 - Python hardware_id: `uuid5(UUID("379378b0-f747-4b67-a10f-3b13327e8879"), str(uuid.getnode()) + user_agent)` (MAC address plus UA) unless the caller supplies one. The comment says this prevents "multiple auth entries in ring.com". `device_model = "ring-doorbell:" + user_agent`. — [P/auth.py L50-L60](https://github.com/python-ring-doorbell/python-ring-doorbell/blob/486193a80e7c924a0ab14b04d47305e1b36e419e/ring_doorbell/auth.py#L50-L60); [P/const.py L73](https://github.com/python-ring-doorbell/python-ring-doorbell/blob/486193a80e7c924a0ab14b04d47305e1b36e419e/ring_doorbell/const.py#L73)
 - Session creation (TS): `POST https://api.ring.com/clients_api/session` with `Authorization: Bearer <access_token>` and body `{device: {hardware_id, metadata: {api_version: 11, device_model: controlCenterDisplayName ?? 'ring-client-api'}, os: 'android'}}`. A code comment says the `os` value "can use android, ios, ring-site, windows". The response is a `ProfileResponse` (profile id, email, `authentication_token`, `hardware_id`, `tfa_enabled`, features…). — [T/rest-client.ts L431-L446](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/rest-client.ts#L431-L446); [T/ring-types.ts ProfileResponse/SessionResponse](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/ring-types.ts)
@@ -44,12 +50,14 @@ Both libraries use the same legacy "password grant" flow, the one the Android ap
 - Push registration (both libraries) [code]: `PATCH https://api.ring.com/clients_api/device` with `{device: {metadata: {...base, pn_dict_version: '2.0.0', pn_service: 'fcm'}, os: 'android', push_notification_token: <FCM token>}}`. TS re-sends this on every new session. — [T/api.ts L262-L300](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/api.ts#L262-L300); Python: [P/listen/eventlistener.py L95-L111](https://github.com/python-ring-doorbell/python-ring-doorbell/blob/486193a80e7c924a0ab14b04d47305e1b36e419e/ring_doorbell/listen/eventlistener.py#L95-L111). Python's FCM constants (sender `876313859327`, project `ring-17770`, Android app id): [P/const.py L75-L80](https://github.com/python-ring-doorbell/python-ring-doorbell/blob/486193a80e7c924a0ab14b04d47305e1b36e419e/ring_doorbell/const.py#L75-L80)
 
 **User-Agent requirements**
+
 - TS hard-codes `User-Agent: android:com.ringapp` on auth and on REST calls [code]. CHANGELOG 11.7.5 says: "Add user agent to auth request headers, which should fix 406 auth errors". — [T/CHANGELOG.md](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/CHANGELOG.md)
 - Python takes the UA from the caller. CHANGELOG 0.6.0 says: "Pass a user agent to the auth class to identify your project (at request from Ring)". The README example uses `"YourProjectName-1.0"`. — [P CHANGELOG 0.6.0](https://github.com/python-ring-doorbell/python-ring-doorbell/blob/486193a80e7c924a0ab14b04d47305e1b36e419e/CHANGELOG.md); [README.rst L127](https://github.com/python-ring-doorbell/python-ring-doorbell/blob/486193a80e7c924a0ab14b04d47305e1b36e419e/README.rst)
-- Home Assistant passes `f"{APPLICATION_NAME}/{DOMAIN}-integration"`, i.e. "HomeAssistant/ring-integration". Its comment says the "user_agent will be the display name in the ring.com authorised devices". It also generates its own `uuid4()` hardware_id and stores it in the config entry. — [HA core ring/__init__.py](https://github.com/home-assistant/core/blob/dev/homeassistant/components/ring/__init__.py)
+- Home Assistant passes `f"{APPLICATION_NAME}/{DOMAIN}-integration"`, i.e. "HomeAssistant/ring-integration". Its comment says the "user_agent will be the display name in the ring.com authorised devices". It also generates its own `uuid4()` hardware_id and stores it in the config entry. — [HA core ring/**init**.py](https://github.com/home-assistant/core/blob/dev/homeassistant/components/ring/__init__.py)
 - 2026 [maintainer]: tsightler (collaborator; author of ring-mqtt) says the Feb–Mar 2026 `406 Not Acceptable` responses come "directly from Cloudflares Web Application Firewall… you are being filtered out as a bot". For affected users, switching to "the full user-agent header that the app is using (with version number) vs the generic, non-versioned used historically" in ring-mqtt dev 5.9.3 fixed it. He adds that "the official Ring app passes something like 12 different headers, while ring-client-api only passes 3", and that the WAF decision weighs headers together with IP reputation. — [dgreif/ring #1717 comments, 2026-03-08/09 and 2026-05-08](https://github.com/dgreif/ring/issues/1717)
 
 **Refresh token rotation and persistence**
+
 - TS wraps Ring's refresh token. The string the library exposes is `base64(JSON{rt, hid, pnc})`, i.e. the Ring refresh token plus the hardware ID plus the FCM push credentials. `parseAuthConfig` still accepts a raw Ring token. — [T/rest-client.ts L213-L239](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/rest-client.ts#L213-L239). Introduced in 11.8.0: "Embed hardware id in the refresh token string. This should prevent a second device from being created in Ring Control Center" and "Embed push notification credentials in the refresh token". — [T/CHANGELOG 11.8.0](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/CHANGELOG.md)
 - Every successful `getAuth` emits `onRefreshTokenUpdated.next({oldRefreshToken, newRefreshToken})`, which is an rxjs `ReplaySubject(1)` surfaced as `RingApi.onRefreshTokenUpdated`. A change to the push credentials also emits it. — [T/rest-client.ts L343-L355, L608-L640](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/rest-client.ts#L343-L355); [T/api.ts L60-L65](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/api.ts#L60-L65)
 - Wiki: "immediately after this connection is established, and at various intervals (typically every hour), an updated refresh token will be generated. Consumers of the ring-client-api library **MUST** subscribe to `api.onRefreshTokenUpdated`". Re-using the original token "will generally work for authentication" but breaks push notifications permanently. The only fix then is to delete the client in Control Center and re-auth, because Ring "only accepts [FCM registration] during initial device registration". — [dgreif wiki: Refresh-Tokens](https://github.com/dgreif/ring/wiki/Refresh-Tokens)
@@ -58,6 +66,7 @@ Both libraries use the same legacy "password grant" flow, the one the Android ap
 - `ring-auth-cli` (`npx -p ring-client-api ring-auth-cli`) prompts for email, password and 2FA code, runs `RingRestClient.getAuth`, and prints the wrapped `refreshToken`. — [T/refresh-token.ts](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/refresh-token.ts); [T/ring-auth-cli.ts](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/ring-auth-cli.ts); [wiki](https://github.com/dgreif/ring/wiki/Refresh-Tokens). The Python equivalent is the `ring-doorbell` CLI entry point (`ring_doorbell.cli:cli`). — [pyproject.toml](https://github.com/python-ring-doorbell/python-ring-doorbell/blob/486193a80e7c924a0ab14b04d47305e1b36e419e/pyproject.toml)
 
 **Failure modes**
+
 - TS 401 handling: `request()` responds to a 401 by calling `refreshAuth()` and then recursively retries `this.request(options)` with **no retry cap**. — [T/rest-client.ts L525-L531](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/rest-client.ts#L525-L531) [code]
 - TS refresh failure: if the refresh-token grant fails for **any** reason, the client clears the refresh token and auth config and calls `getAuth()` again. That falls back to email/password if configured, otherwise it throws "Refresh token is not valid". — [T/rest-client.ts L362-L369](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/rest-client.ts#L362-L369) [code]. Open PR #1704 (2026-02-01) says this causes "permanent authentication failures after temporary Ring service disruptions". It proposes clearing the token only on 401 with `invalid_grant`/`access_denied`. — [PR #1704](https://github.com/dgreif/ring/pull/1704). Related open issues: [#1071 "API does not recover from temporary refresh token failure" (2022)](https://github.com/dgreif/ring/issues/1071), [#1252 "Infinite loop in getAuth" (2023)](https://github.com/dgreif/ring/issues/1252).
 - Python 401 handling: on 401 it refreshes the tokens (and calls `token_updater`), but `raise_for_status` still raises `RingError` for the original request. **The request is not retried.** Proactive refresh happens only when oauthlib detects local expiry (`TokenExpiredError`). — [P/auth.py L208-L256](https://github.com/python-ring-doorbell/python-ring-doorbell/blob/486193a80e7c924a0ab14b04d47305e1b36e419e/ring_doorbell/auth.py#L208-L256) [code]
@@ -68,17 +77,20 @@ Both libraries use the same legacy "password grant" flow, the one the Android ap
 - Push transport: FCM needs a persistent connection to `mtalk.google.com:5228`. Ad-blocking DNS or DoH can break it. — [wiki: Notification-Troubleshooting](https://github.com/dgreif/ring/wiki/Notification-Troubleshooting). An open issue from 2026-09 reports `PHONE_REGISTRATION_ERROR` during FCM registration. — [#1826](https://github.com/dgreif/ring/issues/1826)
 
 **New OAuth 2.0 + PKCE flow (unmerged) [maintainer + code in fork]**
+
 - The web/app "modern" login uses `GET oauth.ring.com/oauth/v2/authorize` → `GET/POST /oauth/v2/signin` (form, `csrf-token` scraped from the HTML) → `POST /oauth/v2/2fa/verify` → `GET /oauth/v2/authorize` (302 with `code`) → callback `https://ring.com/signin/callback` → `POST /oauth/token`. The app still offers a legacy "Having trouble? Sign in here" path that uses the old endpoint. tsightler: "That doesn't mean we should not update to the new auth methods of course, no telling when the old ones might go away." — [#1717 (2026-03-06 … 2026-05-08)](https://github.com/dgreif/ring/issues/1717)
 - PR #1750 "Implement OAuth 2.0 + PKCE authentication flow" by tsightler is **open** (created 2026-05-25, updated 2026-08-25). It says Ring "has tightened the security around the legacy API endpoint", and that the new flow "is more fragile… could be impacted by changes to the Ring auth web page". — [PR #1750](https://github.com/dgreif/ring/pull/1750)
 - Fork implementation (`tsightler/ring@v3_and_oauth`): it sends `client_id=ring_official_android`, `redirect_uri=https://ring.com/signin/callback`, `code_challenge` with `code_challenge_method=S256`, follows redirects manually with a cookie jar, and exchanges `grant_type=authorization_code` + `code_verifier` at `/oauth/token`. Refresh still uses `grant_type=refresh_token` at `/oauth/token`, and the UA is still `android:com.ringapp`. — [tsightler/ring v3_and_oauth rest-client.ts](https://github.com/tsightler/ring/blob/v3_and_oauth/packages/ring-client-api/rest-client.ts) (lines ≈450-790)
 
 ### Inferences
+
 - An MCP Ring client must treat the refresh token as **mutable state**. It should save the token atomically on every `onRefreshTokenUpdated` / `token_updater` callback, and only one live process should use a given token. If two processes share one token, the rotation will invalidate one of them. This inference rests on the rotation evidence above, not on a documented Ring rule.
 - Keep the `hardware_id` stable and persist it next to the token. TS does this automatically inside the wrapped token. In Python you must pass `hardware_id=` yourself if the host's MAC/UA can change, e.g. in containers. Otherwise each restart can add a new entry to "Authorized Client Devices".
 - The legacy `oauth/token` password grant is the main fragility risk for 2026–2027. Ring has not removed it, but Cloudflare-WAF filtering is tightening. A new integration should plan an abstraction that can switch to the PKCE flow (PR #1750) and a full app-like UA. It should also not retry failed auth in a tight loop, since that makes IP blocks worse.
 - Neither library's 401 behaviour is ideal for a server. TS can loop with no cap, and Python fails the in-flight call. An MCP wrapper should add its own bounded retry and circuit breaker around auth.
 
 ### Gaps
+
 - I found no authoritative value for the access-token `expires_in` that Ring returns. The code assumes 3600 s when it is missing, and the wiki says tokens rotate "typically every hour". I also found no exact refresh-token TTL or grace period ("expire shortly after use" is all the README says).
 - The exact header set and the versioned UA string tsightler used in ring-mqtt 5.9.3 were not retrieved (the dev-branch diff was not located).
 - I found no documented numeric limit on Authorized Client Devices or push registrations ("seems to have a limitation" only).
@@ -88,17 +100,20 @@ Both libraries use the same legacy "password grant" flow, the one the Android ap
 ## 2. REST endpoints (hosts, discovery, metadata, history, media, settings)
 
 ### Takeaway
+
 Most calls go to `https://api.ring.com` under `/clients_api/`, `/devices/v1/`, `/commands/v1/`, `/groups/v1/`, `/recordings/` and `/integrations/`. Location modes, alarm/websocket tickets and the streaming ticket go to `https://prd-api-us.prd.rings.solutions/api/v1/` (the "app API"). Snapshots in TS come from `https://app-snaps.ring.com`. The two libraries differ on history: TS uses `clients_api/locations/{loc}/devices/{id}/events` with a `pagination_key`, and Python uses the older `clients_api/doorbots/{id}/history?older_than=`. Ring is moving discovery and events to `device_info/v3`, `location_info/v3` and `evm/v3`. The legacy endpoints return empty or 404 results for some shared-location accounts. That migration exists only in open PRs.
 
 ### Cited Findings
 
 **Base hosts [code]**
+
 - TS constants: `clientApiBaseUrl = https://api.ring.com/clients_api/`, `deviceApiBaseUrl = https://api.ring.com/devices/v1/`, `commandsApiBaseUrl = https://api.ring.com/commands/v1/`, `appApiBaseUrl = https://prd-api-us.prd.rings.solutions/api/v1/`, `apiVersion = 11`. — [T/rest-client.ts L53-L57](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/rest-client.ts#L53-L57)
 - Python constants: `API_URI = https://api.ring.com`, `APP_API_URI = https://prd-api-us.prd.rings.solutions`, `API_VERSION = "11"`, `USER_AGENT = "android:com.ringapp"`. — [P/const.py L66-L70](https://github.com/python-ring-doorbell/python-ring-doorbell/blob/486193a80e7c924a0ab14b04d47305e1b36e419e/ring_doorbell/const.py#L66-L70)
 - `app.ring.com` appears in Python only in the legacy `POST https://app.ring.com/clients_api/doorbots/{id}/live_view`. — [P/doorbot.py L289-L293](https://github.com/python-ring-doorbell/python-ring-doorbell/blob/486193a80e7c924a0ab14b04d47305e1b36e419e/ring_doorbell/doorbot.py#L289-L293). A tsightler WIP branch (`claude/migrate-fcm-library-prRST`) switches `appApiBaseUrl` to `https://app.ring.com/api/v1/` (unmerged experiment). — [tsightler/ring branch](https://github.com/tsightler/ring/tree/claude/migrate-fcm-library-prRST)
 - `account.ring.com` is **not referenced** in either library's current source (grep of both repos).
 
 **Discovery and metadata [code]**
+
 - `GET clients_api/ring_devices` returns `{doorbots, chimes, authorized_doorbots, stickup_cams, base_stations, beams_bridges, other}`. — [T/api.ts L84-L131](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/api.ts#L84-L131); Python [P/const.py L85](https://github.com/python-ring-doorbell/python-ring-doorbell/blob/486193a80e7c924a0ab14b04d47305e1b36e419e/ring_doorbell/const.py#L85), [P/ring.py L98-L110](https://github.com/python-ring-doorbell/python-ring-doorbell/blob/486193a80e7c924a0ab14b04d47305e1b36e419e/ring_doorbell/ring.py#L98-L110)
 - `GET devices/v1/locations` returns `{user_locations: [...]}`. — [T/api.ts L397-L409](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/api.ts#L397-L409)
 - `GET clients_api/profile` returns the profile. — [T/api.ts L503-L507](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/api.ts#L503-L507)
@@ -108,6 +123,7 @@ Most calls go to `https://api.ring.com` under `/clients_api/`, `/devices/v1/`, `
 - Python still polls `GET clients_api/dings/active` in `async_update_data()`. TS removed ding polling in v10 (May 2022). — [P/ring.py L56-L68, L112-L118](https://github.com/python-ring-doorbell/python-ring-doorbell/blob/486193a80e7c924a0ab14b04d47305e1b36e419e/ring_doorbell/ring.py#L56-L68); [T/CHANGELOG 10.0.0](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/CHANGELOG.md)
 
 **Event history [code]**
+
 - TS per-camera history: `GET clients_api/locations/{location_id}/devices/{id}/events?limit=&kind=&state=&favorites=&pagination_key=`. Options: `kind` is a DingKind, `state ∈ missed|accepted|person_detected`, and `olderThanId` is an alias for `pagination_key`. The response is `{events: CameraEvent[], meta: {pagination_key}}`. Location-wide history uses `GET clients_api/locations/{loc}/events?...`. — [T/ring-camera.ts L478-L486](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/ring-camera.ts#L478-L486), [L98-L112](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/ring-camera.ts#L98-L112); [T/location.ts L482-L488](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/location.ts#L482-L488); [T/ring-types.ts L952-L964](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/ring-types.ts#L952-L964)
 - TS video search: `GET clients_api/video_search/history?doorbot_id=&date_from=&date_to=&order=asc&api_version=11&includes%5B%5D=pva`. Results contain `ding_id, created_at, hq_url, lq_url, …`. — [T/ring-camera.ts L488-L499](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/ring-camera.ts#L488-L499); [T/ring-types.ts L966-L971](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/ring-types.ts#L966-L971)
 - TS periodic footage (time-lapse from periodic snapshots): `GET https://api.ring.com/recordings/public/footages/{id}?start_at_ms=&end_at_ms=&kinds=online_periodical&kinds=offline_periodical`. — [T/ring-camera.ts L501-L511](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/ring-camera.ts#L501-L511)
@@ -116,16 +132,19 @@ Most calls go to `https://api.ring.com` under `/clients_api/`, `/devices/v1/`, `
 - v3 events (unmerged fork): `GET https://api.ring.com/evm/v3/history/devices?source_ids=&limit=&event_types=&state=&favorites=&pagination_key=`. Response fields: `event_id, source_id, event_type, start_time, cv, is_favorite, recording_status`. The fork's comment says it "replaces the legacy clients_api events endpoints, which return a 404 for devices that are shared with, but not owned by, this account". — [tsightler/ring v3_and_oauth ring-camera.ts ≈L152-L190](https://github.com/tsightler/ring/blob/v3_and_oauth/packages/ring-client-api/ring-camera.ts)
 
 **Recordings and video URLs [code]**
+
 - TS: `GET clients_api/dings/{dingIdStr}/share/play?disable_redirect=true` returns `{url}` (the default), or `…/recording?disable_redirect=true` when `transcoded: true`. Use the **string** ding id. Since 11.7.7 push notifications carry the full string id, because numeric ids lost their last digits to rounding. — [T/ring-camera.ts L513-L519](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/ring-camera.ts#L513-L519); [T/CHANGELOG 11.7.7](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/CHANGELOG.md)
 - Python: `async_recording_url` does `GET clients_api/dings/{id}/share/play` and returns `data["url"]`. `async_recording_download` does `GET clients_api/dings/{id}/recording`, follows the redirect, and has a 120 s default timeout. Both check `has_subscription` first and return None without a Ring Protect subscription. — [P/doorbot.py L304-L355](https://github.com/python-ring-doorbell/python-ring-doorbell/blob/486193a80e7c924a0ab14b04d47305e1b36e419e/ring_doorbell/doorbot.py#L304-L355); [P/const.py L58-L63](https://github.com/python-ring-doorbell/python-ring-doorbell/blob/486193a80e7c924a0ab14b04d47305e1b36e419e/ring_doorbell/const.py#L58-L63)
 - [forum] Since 2025-03-12, an unauthenticated (wget) fetch of `api.ring.com/clients_api/dings/{id}/recording` returns 401. With a Bearer token it 302-redirects to a signed `…amazonaws.com` URL. — [python-ring-doorbell #483](https://github.com/python-ring-doorbell/python-ring-doorbell/issues/483)
 
 **Snapshots [code]**
+
 - TS (current): `GET https://app-snaps.ring.com/snapshots/next/{id}?after-ms=&max-wait-ms=&extras=force&uuid=` with `accept: image/jpeg` returns a JPEG. The `x-time-millis` response header gives the image timestamp. By UUID: `GET clients_api/snapshots/uuid?uuid=`. — [T/ring-camera.ts L620-L663](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/ring-camera.ts#L620-L663); [T/rest-client.ts L162-L171](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/rest-client.ts#L162-L171)
 - Python (older pattern): `POST clients_api/snapshots/timestamps {doorbot_ids:[id]}`, poll until the returned timestamp is newer than the request time (3 retries, 1 s apart), then `GET clients_api/snapshots/image/{id}`. — [P/doorbot.py L402-L425](https://github.com/python-ring-doorbell/python-ring-doorbell/blob/486193a80e7c924a0ab14b04d47305e1b36e419e/ring_doorbell/doorbot.py#L402-L425); [P/const.py L102-L103](https://github.com/python-ring-doorbell/python-ring-doorbell/blob/486193a80e7c924a0ab14b04d47305e1b36e419e/ring_doorbell/const.py#L102-L103)
 - Limits: snapshots are blocked when `settings.motion_detection_enabled === false` (e.g. via Modes). TS snapshot lifetime is 10 s, or 600 s for battery cams when `avoidSnapshotBatteryDrain` is set. Max wait is 15 s. — [T/ring-camera.ts L521-L560](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/ring-camera.ts#L521-L560), [L46](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/ring-camera.ts#L46). Battery cameras "are unable to take a snapshot while video is being recorded", while wired cameras allow it. — [wiki: Snapshot-Limitations](https://github.com/dgreif/ring/wiki/Snapshot-Limitations)
 
 **Device controls and settings [code]**
+
 - Floodlight: `PUT clients_api/doorbots/{id}/floodlight_light_on|floodlight_light_off`. Siren: `PUT clients_api/doorbots/{id}/siren_on|siren_off`; Python adds `?duration=` (0–120 s). — [T/ring-camera.ts L338-L360](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/ring-camera.ts#L338-L360); [P/stickup_cam.py L150-L194](https://github.com/python-ring-doorbell/python-ring-doorbell/blob/486193a80e7c924a0ab14b04d47305e1b36e419e/ring_doorbell/stickup_cam.py#L150-L194); [P/const.py L96, L101, L150-L151](https://github.com/python-ring-doorbell/python-ring-doorbell/blob/486193a80e7c924a0ab14b04d47305e1b36e419e/ring_doorbell/const.py#L96)
 - Ring started rejecting PUTs without a JSON body in Oct 2024 (HTTP 422). Python now sends `json=null` on every PUT. — [P/auth.py L203-L206](https://github.com/python-ring-doorbell/python-ring-doorbell/blob/486193a80e7c924a0ab14b04d47305e1b36e419e/ring_doorbell/auth.py#L203-L206); [CHANGELOG 0.9.8 "Fix 422 errors on PUT requests" #456](https://github.com/python-ring-doorbell/python-ring-doorbell/blob/486193a80e7c924a0ab14b04d47305e1b36e419e/CHANGELOG.md)
 - Legacy doorbot settings: TS sends `PUT clients_api/doorbots/{id}` with `{doorbot: {settings}}`. Python sends the same PUT with `doorbot[settings][...]` query params (volume, existing-doorbell type/duration). — [T/ring-camera.ts L368-L376](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/ring-camera.ts#L368-L376); [P/doorbot.py L199-L279, L381-L393](https://github.com/python-ring-doorbell/python-ring-doorbell/blob/486193a80e7c924a0ab14b04d47305e1b36e419e/ring_doorbell/doorbot.py#L199-L279)
@@ -134,29 +153,35 @@ Most calls go to `https://api.ring.com` under `/clients_api/`, `/devices/v1/`, `
 - Intercom unlock: `commands/v1/devices/{id}/device_rpc`; Python uses `PUT` with a JSON-RPC payload. Python also has invitations/users at `clients_api/locations/{loc}/invitations` and `/users`. — [T/ring-intercom.ts L70](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/ring-intercom.ts#L70); [P/other.py L222-L269](https://github.com/python-ring-doorbell/python-ring-doorbell/blob/486193a80e7c924a0ab14b04d47305e1b36e419e/ring_doorbell/other.py#L222-L269); [P/const.py L112-L115](https://github.com/python-ring-doorbell/python-ring-doorbell/blob/486193a80e7c924a0ab14b04d47305e1b36e419e/ring_doorbell/const.py#L112-L115)
 
 **Chimes [code]**
+
 - Test sound: `POST clients_api/chimes/{id}/play_sound`. TS sends JSON `{kind: 'ding'|'motion'}`; Python sends query `?kind=ding|motion`. — [T/ring-chime.ts L88-L94](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/ring-chime.ts#L88-L94); [P/chime.py L85-L96](https://github.com/python-ring-doorbell/python-ring-doorbell/blob/486193a80e7c924a0ab14b04d47305e1b36e419e/ring_doorbell/chime.py#L85-L96)
 - Snooze: `POST clients_api/chimes/{id}/do_not_disturb {time}`, with `time` in minutes up to 1440. Clearing it is the same POST with no body. — [T/ring-chime.ts L96-L115](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/ring-chime.ts#L96-L115)
 - Other chime endpoints: update with `PUT clients_api/chimes/{id} {chime: {...}}`, ringtones with `GET clients_api/ringtones`, linked doorbells with `GET clients_api/chimes/{id}/linked_doorbots` (Python), and nightlight via `PATCH devices/v1/devices/{id}/settings` (TS 14.3.0). — [T/ring-chime.ts L64, L116-L122, L155-L160](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/ring-chime.ts#L64); [P/const.py L97](https://github.com/python-ring-doorbell/python-ring-doorbell/blob/486193a80e7c924a0ab14b04d47305e1b36e419e/ring_doorbell/const.py#L97)
 
 **Location modes (non-alarm locations) [code]**
+
 - App API: `GET mode/location/{loc}` returns `{mode, lastUpdateTimeMS, securityStatus, readOnly, notYetParticipatingInMode}`. `POST mode/location/{loc} {mode: 'home'|'away'|'disarmed'}`. `GET` and `POST mode/location/{loc}/settings`, `DELETE …/settings` disables modes, `POST …/settings/setup` enables them, and `GET`/`POST …/sharing {sharedUsersEnabled}`. Read-only mode values also include `'disabled' | 'unset'`. — [T/location.ts L530-L603](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/location.ts#L530-L603); [T/ring-types.ts L1223-L1238](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/ring-types.ts#L1223-L1238)
 - Python has **no location-mode API** (no `mode/location` endpoint in const.py). — [P/const.py](https://github.com/python-ring-doorbell/python-ring-doorbell/blob/486193a80e7c924a0ab14b04d47305e1b36e419e/ring_doorbell/const.py)
 
 **Alarm, websocket and streaming (adjacent; TS) [code]**
+
 - Alarm and Beams hubs: `GET appApi clap/tickets?locationID={loc}&enableExtendedEmergencyCellUsage=true&requestedTransport=ws` returns `{assets, ticket, host}`. The client then connects to `wss://{host}/ws?authcode={ticket}&ack=false`. Monitoring status: `GET rs/monitoring/accounts/{loc}`. Panic: `POST rs/monitoring/accounts/{loc}/assets/{uuid}/userAlarm`. — [T/location.ts L231-L253, L490-L527](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/location.ts#L231-L253)
 - Live view: `POST appApi clap/ticket/request/signalsocket` returns a `ticket` used for WebRTC signalling. Python's const gives the signalling host as `wss://api.prod.signalling.ring.devices.a2z.com:443/ws?api_version=4.0&auth_type=ring_solutions&client_id=ring_site-{uuid}&token={ticket}`. TS's SimpleWebRtcSession uses `https://api.ring.com/integrations/v1/liveview/{path}`. — [T/ring-camera.ts L419-L430](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/ring-camera.ts#L419-L430); [P/const.py L117-L119](https://github.com/python-ring-doorbell/python-ring-doorbell/blob/486193a80e7c924a0ab14b04d47305e1b36e419e/ring_doorbell/const.py#L117-L119); [T/streaming/simple-webrtc-session.ts L6](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/streaming/simple-webrtc-session.ts#L6)
 
 **v3 API migration (in progress, unmerged)**
+
 - PR #1749 "Update ring-client-api to use v3 location/devices REST endpoints" (tsightler, open since 2026-05-25). The fork uses `https://api.ring.com/device_info/v3/devices`, `device_info/v3/devices/{id}`, and `https://api.ring.com/location_info/v3/locations`. — [PR #1749](https://github.com/dgreif/ring/pull/1749); [fork rest-client.ts L50-L52](https://github.com/tsightler/ring/blob/v3_and_oauth/packages/ring-client-api/rest-client.ts)
 - [maintainer] "the old v1 locations API returns no sites, but the v3 API does. Same with devices for shared locations… for a small number of users, only the v3 API returns the location devices." — [#1717 comment 2026-05-08](https://github.com/dgreif/ring/issues/1717)
 - [forum, detailed test] On a shared/secondary account (2026-07/09), `clients_api/ring_devices` returned all arrays empty and `clients_api/locations/{id}/events` returned `{"events": []}`. `device_info/v3/devices` worked "with the existing refresh-token auth (no OAuth/PKCE … needed)". The v3 records lack `battery_life`, `subscribed`, `subscribed_motions` and the health fields, `owned` is false for everything, and legacy `doorbots/{id}/health` returns 404 for those devices. — [modert comment on PR #1749, 2026-09-29](https://github.com/dgreif/ring/pull/1749)
 
 ### Inferences
+
 - For an MCP server, the TS library covers far more surface: location modes, alarm/websocket, `snapshots/next`, the newer events endpoint with cursor pagination, video search, and periodic footage. Python covers devices, health, `doorbots/{id}/history`, recordings, the older snapshot method, lights, siren, chime and intercom. It has no modes and no alarm support.
 - Shared or secondary Ring accounts are a known blind spot for both released libraries in 2026. If the MCP server must support them, plan to call `device_info/v3/devices` and `evm/v3/history/devices` directly, or vendor tsightler's branch.
 - Recording URLs (`share/play`) are short-lived signed links, and downloads need a Bearer token. An MCP tool should return or stream the media on demand rather than caching URLs. The TTL itself is unverified.
 
 ### Gaps
+
 - I found no formal documentation of the request/response schemas for `evm/v3`, `device_info/v3` or `location_info/v3` beyond the fork code and one user report.
 - I could not confirm whether Python's `doorbots/{id}/history` and TS's `locations/{loc}/devices/{id}/events` return identical event sets, or which one the current Ring app uses.
 - I did not verify the TTL of the signed `share/play` URLs.
@@ -167,9 +192,11 @@ Most calls go to `https://api.ring.com` under `/clients_api/`, `/devices/v1/`, `
 ## 3. Device type taxonomy and `kind` strings
 
 ### Takeaway
+
 `clients_api/ring_devices` groups devices into seven arrays: `doorbots`, `authorized_doorbots` (shared doorbells), `stickup_cams` (all non-doorbell cameras), `chimes`, `base_stations`, `beams_bridges`, and `other` (intercoms, ONVIF cameras, third-party garage door openers). Each device has a `kind` string that identifies the hardware model. Ring keeps adding new kinds, and both libraries lag behind: 2026 issues report many unknown kinds.
 
 ### Cited Findings
+
 - TS splits `other` by kind: `onvif_camera` → cameras, `intercom_handset_audio`/`intercom_handset_video` → intercoms, `third_party_gdo` → garage door openers, everything else → unknown. `allCameras` is doorbots + stickupCams + authorizedDoorbots + onvif. — [T/api.ts L84-L140](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/api.ts#L84-L140)
 - Python reads `stickup_cams`, `chimes`, `doorbots`, `authorized_doorbots` (marked `shared=True`), and from `other` keeps only intercom kinds. It **ignores** `base_stations` and `beams_bridges`. — [P/ring.py L305-L350](https://github.com/python-ring-doorbell/python-ring-doorbell/blob/486193a80e7c924a0ab14b04d47305e1b36e419e/ring_doorbell/ring.py#L305-L350)
 - TS camera kinds → models (`RingCameraKind`/`RingCameraModel`):
@@ -183,9 +210,11 @@ Most calls go to `https://api.ring.com` under `/clients_api/`, `/devices/v1/`, `
 - Unknown kinds reported in 2026 (open issues and PRs, **not merged**): `cocoa_camera_v2` (Outdoor Cam Plus), `cocoa_camera_v3`, `doorbell_sunray` (Battery Doorbell 2K), `osprey_floodlight` (Floodlight Cam 2K), `stickup_cam_mini_v3` (Peephole/Door View Cam), and newer Doorbell Pro 4K, Elite and Spotlight Cam 4K Pro kinds plus Chime 2nd Gen. — [python-ring-doorbell issues #546-#558](https://github.com/python-ring-doorbell/python-ring-doorbell/issues?q=is%3Aissue+kind) (e.g. [#549](https://github.com/python-ring-doorbell/python-ring-doorbell/issues/549), [#553](https://github.com/python-ring-doorbell/python-ring-doorbell/issues/553), [#557](https://github.com/python-ring-doorbell/python-ring-doorbell/issues/557), [#558](https://github.com/python-ring-doorbell/python-ring-doorbell/issues/558))
 
 ### Inferences
+
 - An MCP layer should not hard-code a closed `kind` enum. It should infer capabilities from the array membership (`doorbots`/`stickup_cams`/`chimes`/…) and from the per-device `features`/`settings` fields, and treat `kind` only as a display hint with an "unknown kind" fallback.
 
 ### Gaps
+
 - I found no canonical or official kind→model list. The mappings above are community-maintained and partly guessed; TS comments say "appears to be used for…".
 
 ---
@@ -193,9 +222,11 @@ Most calls go to `https://api.ring.com` under `/clients_api/`, `/devices/v1/`, `
 ## 4. Rate limiting, polling and back-off
 
 ### Takeaway
+
 Ring publishes no rate limits. What is known comes from library code and maintainer reports. Session creation can return 429 with `Retry-After`. 2FA codes are capped at 10 per 10 minutes. Abusive patterns get the IP blocked at the Cloudflare WAF (406), usually for about 24 h. The libraries poll devices only on opt-in (TS) or once a minute (Home Assistant) and use push (FCM) for events.
 
 ### Cited Findings
+
 - TS 429 handling exists only in `getSession()`. It waits `Retry-After` seconds, or **200 s** if the header is absent, plus 1 s, then retries. — [T/rest-client.ts L462-L475](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/rest-client.ts#L462-L475) [code]
 - Other TS retry rules: 504 → wait 5 s and retry. 404 with Ring error codes `7050 NO_ASSET`, `7019 ASSET_OFFLINE`, `7061 ASSET_CELL_BACKUP`, `7062 UPDATING`, `7063 MAINTENANCE` → wait 20 s and retry. 404 whose body mentions the hardware_id ("Session hardware_id not found") → create a new session and retry. Network errors with no response → retry every 5 s **without limit**. All of these retries are unbounded. — [T/rest-client.ts L46-L52, L174-L195, L533-L583](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/rest-client.ts#L533-L583) [code]
 - TS HTTP client: an undici Agent with `connections: 6`, `pipelining: 1`, `keepAliveTimeout: 115000`, and a default 20 s timeout. — [T/rest-client.ts L36-L45](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/rest-client.ts#L36-L45) [code]
@@ -208,9 +239,11 @@ Ring publishes no rate limits. What is known comes from library code and maintai
 - [forum] A Python user who rate-limits clip downloads and avoids parallel requests says that "in the past would get my IP Banned". — [python-ring-doorbell #483](https://github.com/python-ring-doorbell/python-ring-doorbell/issues/483)
 
 ### Inferences
+
 - A safe MCP default: cache `ring_devices`/`locations` and refresh on demand with a TTL of 30–60 s, with an optional poll no faster than about 20 s. Serialize media downloads. Never retry auth more than a handful of times; use an exponential back-off and a lockout of hours after a 406. Rely on FCM push for events instead of history polling.
 
 ### Gaps
+
 - I found no published or measured request-per-minute thresholds for `api.ring.com`. The 200 s default and the 24 h guidance are heuristics.
 
 ---
@@ -218,10 +251,13 @@ Ring publishes no rate limits. What is known comes from library code and maintai
 ## 5. Breaking changes 2023–2026, current versions and maintenance status
 
 ### Takeaway
+
 Latest releases are **ring-client-api 14.3.0** (npm, 2026-02-08) and **ring-doorbell 0.9.14** (PyPI, 2026-02-28). dgreif/ring is actively committed to (Dusty Greif commits in Sept 2026, Dependabot in Oct 2026). But no npm release has shipped since Feb 2026: a pending 15.0.0 has waited since May 2026, and the auth and v3 PRs are unmerged. python-ring-doorbell has had no commits since 2026-02-28 and a backlog of new-device and listener issues from Aug–Oct 2026, so it looks under-maintained.
 
 ### Cited Findings
+
 **ring-client-api**
+
 - npm: `latest` = 14.3.0, published 2026-02-08. Release dates: 14.0.0 on 2025-05-11, 14.1.0 on 2025-09-27, 14.2.0 on 2025-11-11, 13.2.1 on 2024-12-07. Published `engines.node`: `^20 || ^22 || ^24`. Sole npm maintainer: `dustin.greif`. — [npm registry: ring-client-api](https://registry.npmjs.org/ring-client-api) (queried with `npm view`, 2026-10-23); [npmjs.com/package/ring-client-api](https://www.npmjs.com/package/ring-client-api)
 - Unreleased on main: the changesets PR "Version Packages" (#1747, open since 2026-05-21) prepares **homebridge-ring 15.0.0** and a ring-client-api **major** bump. Its changes: "Drop Node 20 support, and bump undici to 8.x", with repo `engines` now `^22.19.0 || ^24 || ^26`; the non-JSON OAuth error fix; streaming ping/pong keepalive (2026-10-05); and werift 0.24.4. — [PR #1747](https://github.com/dgreif/ring/pull/1747); [repo .changeset/](https://github.com/dgreif/ring/tree/925a3aa29a8b2ac8aa491d0eb045e520db079b33/.changeset); [package.json engines](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/package.json)
 - 14.0.0 (May 2025): "Drop Node 18 support" and "Converted project to ESM… will require any other projects using ring-client-api to also use ESM". Enums were replaced with const objects and union types ("erasable typescript syntax"), and websockets moved to undici, dropping socket.io. 14.1.0 allowed Node 24. 14.2.0 added basic Intercom Video. 14.3.0 added the Chime Pro nightlight, blocked streaming based on location-mode settings, and added the Kidde Smoke/CO alarm. — [T/CHANGELOG.md](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/CHANGELOG.md)
@@ -229,6 +265,7 @@ Latest releases are **ring-client-api 14.3.0** (npm, 2026-02-08) and **ring-door
 - Maintenance signals: the repo was last pushed 2026-10-22, has about 1.5k stars and 46 open issues, and is not archived. Dusty Greif authored about a dozen commits on 2026-09-23/26 (undici 8, TypeScript 7, the OAuth error fix). Collaborator tsightler (ring-mqtt) drives the auth and v3 work and publishes a fork build, `@tsightler/ring-client-api` 14.3.1-beta.1 (mentioned in the PR #1749 comment). Both PRs (#1749, #1750) state the code "was written 99% by Claude Code" and was manually reviewed. Issue triage is partly automated by a GitHub Actions bot (see #1787). — [GitHub API repo metadata](https://github.com/dgreif/ring); [commit log](https://github.com/dgreif/ring/commits/main); [PR #1749](https://github.com/dgreif/ring/pull/1749); [PR #1750](https://github.com/dgreif/ring/pull/1750); [#1787](https://github.com/dgreif/ring/issues/1787)
 
 **python-ring-doorbell (`ring-doorbell`)**
+
 - PyPI: latest 0.9.14, uploaded 2026-02-28. Earlier: 0.9.13 on 2024-11-26, 0.9.8 on 2024-10-18, 0.9.6 on 2024-09-26. `requires_python >=3.9`. — [PyPI JSON](https://pypi.org/pypi/ring-doorbell/json); [pypi.org/project/ring-doorbell](https://pypi.org/project/ring-doorbell/)
 - 0.9.14 (2026-02-27): added Ring Intercom Video support and a WebRTC answer fix. — [P CHANGELOG](https://github.com/python-ring-doorbell/python-ring-doorbell/blob/486193a80e7c924a0ab14b04d47305e1b36e419e/CHANGELOG.md)
 - 0.9.8 (2024-10-18): **Breaking**, "Devices no longer automatically refresh after calling setters". Floodlight light switches broke because "Ring servers suddenly require `PUT` requests to provide null json values" (fixed via the 422 PR #456), and `hardware_id` was added to all requests (#455). — [P CHANGELOG](https://github.com/python-ring-doorbell/python-ring-doorbell/blob/486193a80e7c924a0ab14b04d47305e1b36e419e/CHANGELOG.md)
@@ -236,10 +273,12 @@ Latest releases are **ring-client-api 14.3.0** (npm, 2026-02-08) and **ring-door
 - Maintenance signals: the last commit and push was 2026-02-28. About 15 issues and PRs opened Aug–Oct 2026 (new kinds, listener keep-alive #559, FCM health #555, "modern events without ding IDs" #556, WebRTC races) are open with no release. PR #551 proposes dropping Python 3.9. HA's ring codeowner is `@sdb9696`, the main 0.9.x author. — [GitHub issues list](https://github.com/python-ring-doorbell/python-ring-doorbell/issues); [HA manifest](https://github.com/home-assistant/core/blob/dev/homeassistant/components/ring/manifest.json)
 
 ### Inferences
+
 - Pick based on how much break-fix work you can absorb. TS has the more engaged maintainers, but the auth and v3 fixes are unreleased, so an MCP server may need to pin a git commit or a fork build. Python is stable but has slowed, and HA's integration is the de facto proof that it works.
 - Because ring-client-api 14+ is ESM-only, a Node MCP server must be ESM (or use dynamic `import()`). If the pending major ships, it will require Node ≥ 22.19.
 
 ### Gaps
+
 - I found no statement from dgreif on the timing of a 15.0.0 release or on merging #1749/#1750.
 - I found no ownership transfer of either project. python-ring-doorbell moved to the `python-ring-doorbell` GitHub org long ago (the changelog links show the old `tchellomello` repo), and I found no 2026 change.
 
@@ -248,9 +287,11 @@ Latest releases are **ring-client-api 14.3.0** (npm, 2026-02-08) and **ring-door
 ## 6. Licensing and runtime requirements
 
 ### Takeaway
+
 ring-client-api is **MIT** and runs on Node ≥ 20 (published 14.3.0) or Node ≥ 22.19 (unreleased main). It is ESM-only from v14. python-ring-doorbell is **LGPL-3.0-or-later, not MIT**, needs Python ≥ 3.9, and is async-first on aiohttp.
 
 ### Cited Findings
+
 - ring-client-api license: MIT, "Copyright (c) 2022 Dusty Greif". npm `license: MIT`. — [LICENSE](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/LICENSE); [npm](https://www.npmjs.com/package/ring-client-api)
 - ring-client-api runtime: published 14.3.0 `engines.node: ^20 || ^22 || ^24`; repo main `^22.19.0 || ^24 || ^26`. `"type": "module"`. Dependencies: `@eneris/push-receiver` 4.4.0 (FCM), `undici` ^8, `rxjs`, `werift` (WebRTC), `systeminformation`, `uuid`, `json-bigint`. ffmpeg is needed only for transcoding streams. — [package.json](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/package.json); [npm registry](https://registry.npmjs.org/ring-client-api)
 - [forum] Token generation reportedly fails on Node 26 and works after downgrading to 24. — [#1715 comment 2026-06-09](https://github.com/dgreif/ring/issues/1715)
@@ -258,8 +299,10 @@ ring-client-api is **MIT** and runs on Node ≥ 20 (published 14.3.0) or Node �
 - python-ring-doorbell runtime: `requires-python >=3.9.0`. Dependencies: `oauthlib`, `aiohttp`, `aiofiles`, `asyncclick`, `websockets`, `firebase-messaging`, `pytz`. The sync API is deprecated since 0.9.0 and cannot be called from inside a running event loop. — [pyproject.toml](https://github.com/python-ring-doorbell/python-ring-doorbell/blob/486193a80e7c924a0ab14b04d47305e1b36e419e/pyproject.toml); [CHANGELOG 0.9.0](https://github.com/python-ring-doorbell/python-ring-doorbell/blob/486193a80e7c924a0ab14b04d47305e1b36e419e/CHANGELOG.md)
 
 ### Inferences
+
 - LGPL-3.0 allows an MCP server of any license to use python-ring-doorbell as an unmodified dynamically imported dependency. Modified copies of the library itself would have to be released under LGPL. MIT (TS) places no such constraint. This is a general reading of the licenses, not legal advice.
 - Both libraries use an unofficial API in a way that impersonates the Android app (client_id `ring_official_android`). Neither repo includes any Ring authorization or ToS grant, so the access is "unofficial" in the strict sense. Ring could block it at any time, as the Cloudflare 406 wave shows.
 
 ### Gaps
+
 - I did not review Ring's Terms of Service on automated or third-party API access. It is outside this scope and worth checking separately.

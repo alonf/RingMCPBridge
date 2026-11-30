@@ -3,10 +3,13 @@
 ## 1. Ring Alarm (Gen1/Gen2, Alarm Pro): arming/disarming, bypass, delays, siren, panic, PIN, monitoring, and alarm-state exposure
 
 ### Takeaway
+
 Alarm control goes through a "security-panel" pseudo-device on the location websocket. One command, `security-panel.switch-mode`, carries `mode` = `none` (disarmed), `some` (home) or `all` (away), plus an optional `bypass` array of sensor zids. **No PIN or code is sent or checked at the API level.** The siren uses `security-panel.sound-siren`/`silence-siren`. "Panic" is a separate REST call to Ring's monitoring endpoint, and it dispatches professional-monitoring response. State comes from the panel's `mode`, `transitionDelayEndTimestamp` (exit delay) and `alarmInfo.state` (entry delay or triggered type). No API setter was found for exit/entry delay durations.
 
 ### Cited Findings
+
 **Code snapshot verified.** All four repos were cloned and inspected:
+
 - ring-client-api 14.3.0 (dgreif/ring @ `925a3aa`, 2026-10-22).
 - ring-mqtt 5.9.3 (tsightler/ring-mqtt @ `0a34496`, 2026-10-22).
 - python-ring-doorbell 0.9.14, released 2026-02-27 (@ `486193a`).
@@ -15,6 +18,7 @@ Alarm control goes through a "security-panel" pseudo-device on the location webs
 Sources: [ring package.json](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/package.json), [ring-mqtt CHANGELOG](https://github.com/tsightler/ring-mqtt/blob/0a34496f4d583e663e1fa7136f6d4602c208e57f/docs/CHANGELOG.md), [python-ring-doorbell CHANGELOG](https://github.com/python-ring-doorbell/python-ring-doorbell/blob/486193a80e7c924a0ab14b04d47305e1b36e419e/CHANGELOG.md), [HA manifest.json](https://github.com/home-assistant/core/blob/4ac1e52596be971267c47397c38079eb97fea80d/homeassistant/components/ring/manifest.json)
 
 **Arming and disarming**
+
 - The alarm mode type is `export type AlarmMode = 'all' | 'some' | 'none'`. — [ring-types.ts L156](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/ring-types.ts#L156)
 - `location.setAlarmMode(alarmMode, bypassSensorZids?)` sends `security-panel.switch-mode` with `{ mode, bypass }`.
   - It then awaits the security panel's next `onData` emission (`skip(1)`), with no timeout.
@@ -24,9 +28,11 @@ Sources: [ring package.json](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac
 - The convenience wrappers are `disarm()` → `setAlarmMode('none')`, `armHome(bypass?)` → `'some'` and `armAway(bypass?)` → `'all'`. `getAlarmMode()` returns `securityPanel.data.mode`. — [location.ts L378-L381, L457-L467](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/location.ts#L457-L467)
 
 **Siren**
+
 - `soundSiren()` sends `security-panel.sound-siren` and `silenceSiren()` sends `security-panel.silence-siren`. — [location.ts L383-L389](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/location.ts#L383-L389)
 
 **How commands are sent**
+
 - Every hub-device command is a `DeviceInfoSet` message (`datatype: 'DeviceInfoSetType'`, `dst: assetId`, `body: [{ zid, ... }]`) on the location websocket.
 - `sendCommand(commandType, data)` wraps it as `{ command: { v1: [{ commandType, data }] } }`.
 - It is **fire-and-forget**: `.catch(logError)`, with no acknowledgement returned to the caller.
@@ -34,6 +40,7 @@ Sources: [ring package.json](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac
 - The security panel is found as the device with `deviceType === 'security-panel'`. If none exists, the call throws `Could not find a security panel for location`. — [location.ts L438-L455](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/location.ts#L438-L455)
 
 **Panic / dispatch**
+
 - `triggerBurglarAlarm()` and `triggerFireAlarm()` both POST to `rs/monitoring/accounts/{locationId}/assets/{baseStationUuid}/userAlarm`.
   - Body: `{ alarmSessionUuid, currentTsMs, eventOccurredTime, signalType }`.
   - `signalType` is `user-verified-burglar-xa` or `user-verified-fire-xa`.
@@ -45,6 +52,7 @@ Sources: [ring package.json](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac
 - homebridge-ring describes its panic buttons this way: "If either switch is turned on, you will receive a call from Ring monitoring to verify the emergency, and then authorities will be dispatched". — [homebridge-ring README](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/homebridge-ring/README.md)
 
 **State fields**
+
 - Panel and device state fields in `RingDeviceData`:
   - `mode` (AlarmMode or ThermostatMode).
   - `transitionDelayEndTimestamp`.
@@ -68,6 +76,7 @@ Sources: [ring package.json](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac
   — [ring-types.ts L191-L212](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/ring-types.ts#L191-L212)
 
 **How ring-mqtt derives alarm state**
+
 - `arming` = mode is `some` or `all` and `transitionDelayEndTimestamp` is in the future.
 - `pending` = `alarmInfo.state === 'entry-delay'`.
 - `triggered` = any other `AlarmState`. — [security-panel.js L86-L91](https://github.com/tsightler/ring-mqtt/blob/0a34496f4d583e663e1fa7136f6d4602c208e57f/devices/security-panel.js#L86-L91)
@@ -82,29 +91,35 @@ Sources: [ring package.json](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac
   - Version 5.9.3 fixed a crash from an "unexpected security panel when users only have a Sidewalk based Ring device such as Kiddie Smoke/CO detector". — [ring-mqtt CHANGELOG](https://github.com/tsightler/ring-mqtt/blob/0a34496f4d583e663e1fa7136f6d4602c208e57f/docs/CHANGELOG.md)
 
 **PIN and delays (official Ring documentation)**
+
 - PIN: "Your PIN is not required when you use the app to change modes". Keypad arming starts with "Enter your Keypad code". — [Ring support: Arming and disarming Ring Alarm](https://ring.com/support/articles/8fscc/Arming-and-disarming-Ring-Alarm)
 - Exit Delay and Entry Delay can each be set from 0 to 180 seconds. "During Exit Delay, you cannot turn on the siren." — same source
 - "When arming the Alarm system by a schedule, all faulted sensors will be automatically bypassed". Mode schedules can be created only by account owners. — same source
 - homebridge-ring: "Entry delays and bypassed sensors (ex. for Home mode) are all controlled in the Ring app." — [homebridge-ring README](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/homebridge-ring/README.md)
 
 **Professional monitoring (summarized by WebFetch, not verbatim)**
+
 - With 24/7 Professional Monitoring, "you can silence your siren during an alarming event without canceling the request for emergency service dispatch". Smoke/CO stays monitored in Disarmed mode. — [Ring support: Arming and disarming](https://ring.com/support/articles/8fscc/Arming-and-disarming-Ring-Alarm)
 - Plan naming: a search summary says Ring Home plans were renamed Ring Protect plans on Jan 14, 2026, with "Home Standard + 24/7 Professional Monitoring" mapped to "Ring Pro / Ring AI Pro". **Unverified, taken from a search snippet.** — [Ring support: Introducing Ring plans](https://ring.com/support/articles/v5hc7/introducing-ring-plans)
 
 **Alarm push events (read-only)**
+
 - Push actions: `HANDLE_NEW_SECURITY_PANEL_MODE_NONE_NOTICE`, `..._MODE_SOME_NOTICE`, `HANDLE_NEW_USER_SOUND_SIREN` and `HANDLE_NEW_NON_ALARM_SIREN_SILENCED`. — [ring-types.ts L1042-L1045](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/ring-types.ts#L1042-L1045)
 - python-ring-doorbell maps these push actions to event kinds `alarm_mode_none`, `alarm_mode_some`, `alarm_siren` and `alarm_silenced`. **It has no alarm control methods at all.** — [const.py L124-L127, L218-L221](https://github.com/python-ring-doorbell/python-ring-doorbell/blob/486193a80e7c924a0ab14b04d47305e1b36e419e/ring_doorbell/const.py#L218-L221)
 
 **Alarm Pro**
+
 - `BaseStationPro: 'hub.kili'` exists in the enum. — [ring-types.ts L5](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/ring-types.ts#L5)
 - homebridge-ring maps `BaseStationPro` like `BaseStation` and `Keypad`, to a `BrightnessOnly` accessory. — [ring-platform.ts L91-L94](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/homebridge-ring/ring-platform.ts#L91-L94)
 - ring-mqtt's `getDevice` has no case for `hub.kili`, so the Pro base-station device itself falls through to `"not-supported"`. Its security panel and sensors are still mapped. — [lib/ring.js L312-L410](https://github.com/tsightler/ring-mqtt/blob/0a34496f4d583e663e1fa7136f6d4602c208e57f/lib/ring.js#L312-L410)
 
 **Cellular backup**
+
 - Asset sessions report `connectionStatus: 'unknown' | 'cell-backup' | 'online'`. — [ring-types.ts L184-L189](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/ring-types.ts#L184-L189)
 - The websocket ticket request includes `enableExtendedEmergencyCellUsage=true`. — [location.ts L232-L240](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/location.ts#L232-L240)
 
 ### Inferences
+
 - **State resource.** An MCP "alarm" resource can be populated entirely from the security-panel device data and websocket messages:
   - `mode`
   - derived state (disarmed / armed_home / armed_away / arming / pending / triggered)
@@ -119,6 +134,7 @@ Sources: [ring package.json](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac
 - **Gen1 vs Gen2.** I found no difference between Gen1 and Gen2 Ring Alarm in any library. Both appear as `hub.redsky` base station plus `security-panel`. This is inferred from the lack of any branching code.
 
 ### Gaps
+
 - **No setters found for delays or schedules.** None of the four libraries exposes a way to read or set exit/entry delay durations or arming schedules.
 - **Dispatch control is missing.** I found no API in any library to cancel or verify a monitoring dispatch, dismiss an entry delay, or trigger a medical panic. The `user-verified-*` and `*-accelerated-*` states are read-only.
 - **Alarm Pro asset kind is unknown.** I couldn't confirm whether the Alarm Pro's websocket asset `kind` is `base_station_v1`. If it differs, `triggerAlarm()` would throw on Pro systems. No source found.
@@ -129,10 +145,13 @@ Sources: [ring package.json](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac
 ## 2. Sensor and device types: the RingDeviceType enum, reported fields, and third-party Z-Wave devices
 
 ### Takeaway
+
 The `RingDeviceType` enum in ring-client-api is the de-facto catalog. It covers base station (Gen1/2 `hub.redsky`, Pro `hub.kili`), keypad, contact, motion, flood/freeze, freeze, water, tilt, glass-break, temperature, smoke, CO, smoke/CO listener, Kidde Smoke+CO, panic, range extender, retrofit zones, Z-Wave switches/dimmers/bulbs/fans, thermostat, water valve, Beams devices, and adapters. Locks and sirens are **not** enum members; ring-mqtt matches them by raw deviceType string. All hub devices share one generic data shape (faulted, tamper, battery, AC, comm status, and so on).
 
 ### Cited Findings
+
 **The enum**
+
 - Full `RingDeviceType` contents:
 
   | Group | Members |
@@ -157,7 +176,7 @@ The `RingDeviceType` enum in ring-client-api is the de-facto catalog. It covers 
 | Power | `batteryLevel?`, `batteryStatus` (`full`/`charged`/`ok`/`low`/`none`/`charging`), `batteryBackup?` (`charged`/`charging`/`inUse`), `acStatus?` (`error`/`ok`) |
 | Security | `tamperStatus` (`ok`/`tamper`), `faulted?`, `motionStatus?` (`clear`/`faulted`) |
 | Locks | `locked?` (`jammed`/`locked`/`unlocked`/`unknown`) |
-| Alarm and life safety | `siren`, `alarmStatus`, `co.alarmStatus`, `smoke.alarmStatus` (`active`/`inactive`), Kidde `components['alarm.co'|'alarm.smoke']`, `flood.faulted`, `freeze.faulted` |
+| Alarm and life safety | `siren`, `alarmStatus`, `co.alarmStatus`, `smoke.alarmStatus` (`active`/`inactive`), Kidde `components['alarm.co'\|'alarm.smoke']`,`flood.faulted`,`freeze.faulted` |
 | Switches and lights | `on?`, `level?` (0-1), `hs` hue/sat (0-1), `ct` (0-1), `brightness?` (keypad, 0-1), `motionSensorEnabled?` (Beams) |
 | Retrofit zones | `status` (`enabled`/`disabled`), `parentZid`, `rootDevice`, `relToParentZid` ('1'-'8') |
 | Temperature | `celsius`, `faultHigh`, `faultLow` |
@@ -169,6 +188,7 @@ The `RingDeviceType` enum in ring-client-api is the de-facto catalog. It covers 
 - Volume can be set only on `deviceTypesWithVolume = [BaseStation, Keypad]`, range 0-1, via `setInfo({device:{v1:{volume}}})`. — [ring-types.ts L288](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/ring-types.ts#L288); [ring-device.ts L60-L79](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/ring-device.ts#L60-L79)
 
 **How ring-mqtt maps device types**
+
 - Matched by `instanceof` or regex: `RingCamera` → Camera, `RingChime` → Chime, `RingIntercom` → Intercom, and `/^lock($|\.)/` → Lock.
 - Binary sensors: contact, retrofit zone, tilt, glassbreak, motion and generic `sensor` → BinarySensor.
 - Life safety: flood-freeze → FloodFreezeSensor; `security-panel` (burglar only) → SecurityPanel; smoke → SmokeAlarm; co → CoAlarm; Kidde → SmokeCoKiddie; smoke/CO listener → SmokeCoListener.
@@ -182,6 +202,7 @@ The `RingDeviceType` enum in ring-client-api is the de-facto catalog. It covers 
 - **Panic button mismatch.** The enum says `PanicButton: 'security-panic'`, but ring-mqtt matches the string `'security-remote'`. Its PanicButton class publishes attributes only (battery/tamper/info), with no press event. — [panic-button.js](https://github.com/tsightler/ring-mqtt/blob/0a34496f4d583e663e1fa7136f6d4602c208e57f/devices/panic-button.js)
 
 **ring-mqtt info and attribute sensor fields**
+
 - Generic fields (base-socket-device): `acStatus`, battery fields, `chirps`, `commStatus`, `firmwareStatus` (from `firmwareUpdate.state`), `linkQuality` (Z-Wave), `serialNumber`, `tamperStatus`, and `wirelessNetwork`/`wirelessSignal` (when `networkConnection === 'wlan0'`). — [base-socket-device.js L42-L123](https://github.com/tsightler/ring-mqtt/blob/0a34496f4d583e663e1fa7136f6d4602c208e57f/devices/base-socket-device.js#L84-L123)
 - Keypad:
   - Volume.
@@ -195,6 +216,7 @@ The `RingDeviceType` enum in ring-client-api is the de-facto catalog. It covers 
   - — [siren.js L12-L25, L59-L83](https://github.com/tsightler/ring-mqtt/blob/0a34496f4d583e663e1fa7136f6d4602c208e57f/devices/siren.js#L59-L83)
 
 **Third-party Z-Wave devices**
+
 - ring-mqtt supports: "3rd party Z-Wave door locks (Wi-Fi based locks integrated via Amazon Key are **NOT** supported as they use a completely different API)", plus Z-Wave switches, dimmers, fans, motion/contact/tilt sensors ("basic support"), thermostats, temperature sensors, sirens, Zooz water shut-off valves, First Alert Z-Wave Smoke/CO, and Kidde Smart Smoke and Smoke/CO alarms. — [ring-mqtt wiki Home](https://github.com/tsightler/ring-mqtt/wiki)
 - Kidde support is experimental:
   - ring-client-api 14.3.0: "Add support for Kidde Ring Smoke + CO Alarm device (comp.bluejay.sensor_bluejay_wsc). Note, this has not been tested and may not be working yet." — [ring-client-api CHANGELOG](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/CHANGELOG.md)
@@ -203,11 +225,13 @@ The `RingDeviceType` enum in ring-client-api is the de-facto catalog. It covers 
 - homebridge-ring maps `unknown.zwave` to `UnknownZWaveSwitchSwitch`, using `basicValue`. — [ring-platform.ts L128-L129](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/homebridge-ring/ring-platform.ts#L128-L129)
 
 ### Inferences
+
 - **Build the device catalog from the enum, with string fallbacks.** An MCP server can use `RingDeviceType` but also needs fallback string matching for `lock*`, `siren*`, `security-remote` and `location.mode`. The enum lags what Ring actually reports.
 - **One generic "hub device" resource works.** Fields: zid, type, category, name, room, faulted/motion, tamper, battery, AC, comm status, link quality, firmware.
 - **Expose device-specific fields as optional extensions.**
 
 ### Gaps
+
 - **Panic button string.** I couldn't confirm which string real Ring panic buttons report (`security-panic` vs `security-remote`). The two libraries disagree.
 - **Glass break specifics.** I found no explicit glass-break fields beyond the generic `faulted`.
 - **Gen2 sensor differences.** No Gen2-specific sensor fields documented.
@@ -217,7 +241,9 @@ The `RingDeviceType` enum in ring-client-api is the de-facto catalog. It covers 
 ## 3. Ring Smart Lighting (Beams bridge): control and state
 
 ### Takeaway
+
 1st-gen Ring Smart Lighting connects through the Beams bridge on the same location websocket as the alarm. It is fully readable and controllable:
+
 - motion sensors (`motionStatus`)
 - light on/off with duration
 - brightness (multilevel)
@@ -228,6 +254,7 @@ The `RingDeviceType` enum in ring-client-api is the de-facto catalog. It covers 
 **2nd-gen Smart Lighting, which runs on Amazon Sidewalk, is not supported by ring-mqtt.**
 
 ### Cited Findings
+
 - Asset kinds that get a websocket include `beams_bridge*`: `isWebSocketSupportedAsset = kind.startsWith('base_station') || kind.startsWith('beams_bridge')`. — [ring-types.ts L1269-L1271](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/ring-types.ts#L1269-L1271)
 - Light on/off (ring-mqtt Beam):
   - Individual light: `sendCommand('light-mode.set', {lightMode:'on', duration})`. Off is `{lightMode:'default'}`.
@@ -253,17 +280,20 @@ The `RingDeviceType` enum in ring-client-api is the de-facto catalog. It covers 
 - Beams state fields: `on`, `level` (0-1), and `motionSensorEnabled` ("switch.multilevel.beam"). Retrofit and transformer devices share the generic fields. — [ring-types.ts L254-L283](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/ring-types.ts#L254-L283)
 
 ### Inferences
+
 - **MCP lighting tools:** `light_set(on, duration_s?)`, `light_set_brightness(0-100)` and `light_group_set(on, duration_s)`.
 - **State resource:** per-light on/level and per-motion-sensor motion. Updates arrive in real time over the websocket.
 - **Lower risk.** These are non-security actions, so they are reasonable candidates for no-confirmation tools.
 
 ### Gaps
+
 - **Unread settings.** No library reads or writes light schedules, motion-sensor sensitivity, or "lights on motion" linking. `motionSensorEnabled` is only a typed field with no setter.
 - **2nd-gen Smart Lighting** (Sidewalk) has no community API support. I found nothing on how it is exposed.
 
 ## 4. Cameras, doorbells, chimes, intercom, location Modes, locks, and other devices: control and state
 
 ### Takeaway
+
 Camera, chime and intercom control goes over REST to `api.ring.com`. Status comes from polling, and ding/motion events from FCM push.
 
 | Device | Controls |
@@ -276,7 +306,9 @@ Camera, chime and intercom control goes over REST to `api.ring.com`. Status come
 Motion snooze and privacy mode have typed fields, but **no library implements a setter**. Ring Car Cam and Car Alarm are not covered anywhere.
 
 ### Cited Findings
+
 **Cameras: ring-client-api**
+
 - `setLight(on)` → `PUT doorbots/{id}/floodlight_light_on|off`.
 - `setSiren(on)` → `PUT doorbots/{id}/siren_on|off`.
 - `setSettings` → `PUT doorbots/{id}` with `{doorbot:{settings}}`.
@@ -287,16 +319,19 @@ Motion snooze and privacy mode have typed fields, but **no library implements a 
 - Camera event streams are `onDoorbellPressed`, `onMotionDetected`, `onMotionStarted` and `onNewNotification`. — [ring-camera.ts L144-L169](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/ring-camera.ts#L144-L169)
 
 **Cameras: ring-mqtt**
+
 - Motion detection on/off uses `setDeviceSettings({motion_settings:{motion_detection_enabled}})`. On a 404 it logs "Shared accounts cannot change motion detection settings!" — [camera.js L1175-L1199](https://github.com/tsightler/ring-mqtt/blob/0a34496f4d583e663e1fa7136f6d4602c208e57f/devices/camera.js#L1175-L1199)
 - Motion warning uses `PUT doorbots/{id}/motion_announcement?motion_announcement=true|false`. — [camera.js L1202-L1211](https://github.com/tsightler/ring-mqtt/blob/0a34496f4d583e663e1fa7136f6d4602c208e57f/devices/camera.js#L1202-L1211)
 - Camera entities: ding, motion, motion_detection, motion_warning, light, siren, video_mode, snapshot, snapshot_mode, snapshot_interval, take_snapshot (button), stream, event_stream, event_select, motion_duration and ding_duration. — [camera.js L23-L240](https://github.com/tsightler/ring-mqtt/blob/0a34496f4d583e663e1fa7136f6d4602c208e57f/devices/camera.js); [MQTT Device Topics](https://github.com/tsightler/ring-mqtt/wiki/MQTT-Device-Topics)
 
 **Cameras: python-ring-doorbell**
+
 - `async_set_siren(duration)` accepts integers from 0 (`SIREN_DURATION_MIN`) to 120 (`SIREN_DURATION_MAX`) and does `PUT .../siren_on?duration=N` or `siren_off`. — [stickup_cam.py L177-L194](https://github.com/python-ring-doorbell/python-ring-doorbell/blob/486193a80e7c924a0ab14b04d47305e1b36e419e/ring_doorbell/stickup_cam.py#L177-L194); [const.py L150-L151](https://github.com/python-ring-doorbell/python-ring-doorbell/blob/486193a80e7c924a0ab14b04d47305e1b36e419e/ring_doorbell/const.py#L150-L151)
 - Other setters: `async_set_light(bool)`, `async_set_lights(str)`, `async_set_motion_detection`, `async_set_volume`, and `async_set_existing_doorbell_type` / `_enabled` / `_duration`. — [doorbot.py L199-L436](https://github.com/python-ring-doorbell/python-ring-doorbell/blob/486193a80e7c924a0ab14b04d47305e1b36e419e/ring_doorbell/doorbot.py); [stickup_cam.py L150-L177](https://github.com/python-ring-doorbell/python-ring-doorbell/blob/486193a80e7c924a0ab14b04d47305e1b36e419e/ring_doorbell/stickup_cam.py)
 - Capability enum: VIDEO, MOTION_DETECTION, HISTORY, LIGHT, SIREN, VOLUME, BATTERY, OPEN, KNOCK, PRE_ROLL, DING. — [const.py L28-L41](https://github.com/python-ring-doorbell/python-ring-doorbell/blob/486193a80e7c924a0ab14b04d47305e1b36e419e/ring_doorbell/const.py#L28-L41)
 
 **Home Assistant core**
+
 - Platforms: button, camera, event, light, number, sensor, siren, switch. **There is no `alarm_control_panel`.** — [const.py L16-L24](https://github.com/home-assistant/core/blob/4ac1e52596be971267c47397c38079eb97fea80d/homeassistant/components/ring/const.py#L16-L24)
 - Switches: `siren` (`async_set_siren(1)` on, `(0)` off), `in_home_chime` and `motion_detection`. — [switch.py L91-L115](https://github.com/home-assistant/core/blob/4ac1e52596be971267c47397c38079eb97fea80d/homeassistant/components/ring/switch.py#L91-L115)
 - HA docs on the siren: "the siren will only turn on for 30 seconds before automatically turning off". — [HA Ring docs](https://www.home-assistant.io/integrations/ring/)
@@ -304,10 +339,12 @@ Motion snooze and privacy mode have typed fields, but **no library implements a 
 - The button is `open_door` (intercom). Events are ding, motion and `intercom_unlock`. — [button.py L19](https://github.com/home-assistant/core/blob/4ac1e52596be971267c47397c38079eb97fea80d/homeassistant/components/ring/button.py#L19); [event.py L34-L49](https://github.com/home-assistant/core/blob/4ac1e52596be971267c47397c38079eb97fea80d/homeassistant/components/ring/event.py#L34-L49)
 
 **Motion snooze and privacy**
+
 - The type fields exist: `motion_snooze: null | {scheduled: boolean}`, `motion_snooze_preset_profile`, `motion_snooze_presets`, `motion_settings.motion_snooze_privacy_timeout`, and `live_view_disabled` ("set by modes"). — [ring-types.ts L479-L524](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/ring-types.ts#L479-L524)
 - The only code use of `live_view_disabled` is the read in `startLiveCall`. — [ring-camera.ts L432-L436](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/ring-camera.ts#L432-L436). See Gaps for the negative grep result on setters.
 
 **Location Modes**
+
 - Calls:
   - `getLocationMode()` → `GET app api mode/location/{id}`.
   - `setLocationMode('home'|'away'|'disarmed')` → POST `{mode}`.
@@ -324,6 +361,7 @@ Motion snooze and privacy mode have typed fields, but **no library implements a 
   - Defaults are configurable per device. — [Ring blog: Modes](https://blog.ring.com/2020/03/30/new-modes-feature-makes-it-easy-to-control-your-ring-devices-with-just-one-tap-on-the-app/)
 
 **Chimes**
+
 - ring-client-api calls:
   - `playSound(kind)` → `POST chimes/{id}/play_sound`.
   - `snooze(minutes)` (max 1440) → `POST do_not_disturb {time}`. `clearSnooze()` calls the same endpoint with no body.
@@ -334,6 +372,7 @@ Motion snooze and privacy mode have typed fields, but **no library implements a 
 - ring-mqtt says chimes require "using Ring primary account" because "Access to Chimes cannot be granted to shared users". — [Configuration Details](https://github.com/tsightler/ring-mqtt/wiki/Configuration-Details)
 
 **Intercom**
+
 - ring-client-api:
   - `unlock()` → `PUT commands/v1/devices/{id}/device_rpc` with a JSON-RPC `unlock_door` request, `{door_id:0, user_id:0}`. **The RPC result is not checked.**
   - Also `onDing`, `onUnlocked` and `batteryLevel`.
@@ -348,20 +387,24 @@ Motion snooze and privacy mode have typed fields, but **no library implements a 
   - homebridge-ring: "Intercom support is still experimental". — [homebridge-ring README](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/homebridge-ring/README.md)
 
 **Locks**
+
 - Z-Wave locks paired to the base station: ring-mqtt and homebridge both call `device.sendCommand('lock.lock'|'lock.unlock')`. State maps `locked` → LOCKED and `unlocked` → UNLOCKED; anything else (e.g., `jammed`) → UNKNOWN. — [lock.js L15-L52](https://github.com/tsightler/ring-mqtt/blob/0a34496f4d583e663e1fa7136f6d4602c208e57f/devices/lock.js); [homebridge lock.ts L82](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/homebridge-ring/lock.ts#L82)
 - Amazon Key Wi-Fi locks are not supported. — [ring-mqtt wiki Home](https://github.com/tsightler/ring-mqtt/wiki)
 
 **Other device types**
+
 - **Garage door opener:** a `third_party_gdo` enum entry exists, but ring-mqtt has no handler for it. — [ring-types.ts L45](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/ring-types.ts#L45); [lib/ring.js L410](https://github.com/tsightler/ring-mqtt/blob/0a34496f4d583e663e1fa7136f6d4602c208e57f/lib/ring.js#L410)
 - **Car Cam / Car Alarm:** the only vehicle-related item found is the `moving_vehicle` computer-vision detection type in camera settings. It is not a device class. — [ring-types.ts L818](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/ring-types.ts#L818)
 
 **Current vs deprecated**
+
 - Home Assistant core no longer lists `binary_sensor` in its Ring `PLATFORMS`. — [HA const.py L16-L24](https://github.com/home-assistant/core/blob/4ac1e52596be971267c47397c38079eb97fea80d/homeassistant/components/ring/const.py#L16-L24)
   - This matches the docs' instruction to migrate ding/motion/intercom automations to the event entity "by release 2025.4.0". The docs also say volume sensors are being replaced by number entities. — [HA Ring docs](https://www.home-assistant.io/integrations/ring/)
 - python-ring-doorbell lists the synchronous `lights` and `siren` property setters in `DEPRECATED_API_PROPERTY_SETTERS`. Use `async_set_light(s)` and `async_set_siren` instead. — [stickup_cam.py L196-L200](https://github.com/python-ring-doorbell/python-ring-doorbell/blob/486193a80e7c924a0ab14b04d47305e1b36e419e/ring_doorbell/stickup_cam.py#L196-L200)
 - ring-client-api 14.0.0 converted to ESM only and dropped Node 18. Enums became `as const` objects. — [ring-client-api CHANGELOG](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/CHANGELOG.md)
 
 ### Inferences
+
 - **Camera tools:** `light_on`/`light_off`, `siren_on(duration?)`/`siren_off`, `set_motion_detection`, `set_motion_warning`, `set_in_home_chime`, `set_volume`.
 - **Chime tools:** `play_sound(ding|motion)`, `snooze(minutes)`/`clear_snooze`, `set_volume`, `set_nightlight`.
 - **Intercom tools:** `unlock_door` (high risk), plus volumes.
@@ -370,6 +413,7 @@ Motion snooze and privacy mode have typed fields, but **no library implements a 
 - **Smart plugs are already covered elsewhere.** The Ring Outdoor Smart Plug is reachable via the Beams bridge (section 3). Z-Wave plugs and switches are reachable via the base station (section 2). No other Ring smart-plug class was found.
 
 ### Gaps
+
 - **Motion snooze and privacy mode:** no implemented setters. A local grep of all four repos (ring @ 925a3aa, ring-mqtt @ 0a34496, python-ring-doorbell @ 486193a, HA @ 4ac1e52) found no code that writes `motion_snooze`, privacy fields or `live_view_disabled`. The endpoint and payload are unknown from community code. `setDeviceSettings` with `motion_settings` might work but is unverified.
 - **Ring Car Cam / Car Alarm:** no community API coverage found. A local grep of all four repos for car/vehicle terms matched only the `moving_vehicle` CV type.
 - **Ring-branded or Wi-Fi locks** (Amazon Key / Level): unsupported, and I found no API documentation.
@@ -379,9 +423,11 @@ Motion snooze and privacy mode have typed fields, but **no library implements a 
 ## 5. Settings changeable via API vs read-only
 
 ### Takeaway
+
 A limited set of settings is exercised and known to work through community libraries: toggles and levels such as motion detection, motion warning, volumes, snooze, nightlight, keypad chirps, outdoor siren volume, thermostat, valve, light level and duration, and location mode/mode settings. Two generic setters (`setSettings` and `setDeviceSettings`) can PATCH arbitrary camera settings: motion zones, PIR sensitivity, advanced motion, light schedules and so on. **But no library exercises those beyond `motion_detection_enabled`, so they are effectively unverified.** Entry/exit delays, alarm schedules, bypass defaults and notification preferences have no setters in any library.
 
 ### Cited Findings
+
 **Verified writable settings**
 
 | Device | Setting | How | Source |
@@ -404,6 +450,7 @@ A limited set of settings is exercised and known to work through community libra
 - Thermostat ranges come from the ring-mqtt topic docs: mode off/cool/heat/auto, target temperature, auto low/high range, fan mode and aux heat. — [MQTT Device Topics](https://github.com/tsightler/ring-mqtt/wiki/MQTT-Device-Topics)
 
 **Typed but unexercised camera settings**
+
 - `CameraDeviceSettingsData` includes:
   - `advanced_motion_settings` (`active_motion_filter`, `motion_zone_overlap`)
   - `motion_settings` (`motion_detection_enabled`, `advanced_motion_detection_*`, `motion_snooze_privacy_timeout`, `advanced_motion_zones_enabled`/`_type`, `enable_recording`)
@@ -416,32 +463,39 @@ A limited set of settings is exercised and known to work through community libra
   - — [ring-types.ts L757+](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/ring-types.ts#L757)
 
 **Account-role limits**
+
 - Shared accounts get a 404 when changing motion detection. — [camera.js L1193-L1194](https://github.com/tsightler/ring-mqtt/blob/0a34496f4d583e663e1fa7136f6d4602c208e57f/devices/camera.js#L1193-L1194)
 - "Ring shared users do not have access to control the Base Station volume". — [Configuration Details](https://github.com/tsightler/ring-mqtt/wiki/Configuration-Details)
 - Chimes and light groups require the primary account. — [ring-mqtt wiki Home](https://github.com/tsightler/ring-mqtt/wiki)
 
 **Sensor bypass is local to ring-mqtt, not a Ring setting**
+
 - ring-mqtt keeps a per-sensor `bypass_mode` (Never / Faulted / Always) in its own state file. It applies the mode at arm time by passing zids in the `bypass` array.
 - "The contact, zone and tilt sensors support all three bypass modes, while motion and glassbreak sensors do not support 'Faulted' mode."
 - — [Configuration Details: Sensor Bypass](https://github.com/tsightler/ring-mqtt/wiki/Configuration-Details); [security-panel.js L265-L305](https://github.com/tsightler/ring-mqtt/blob/0a34496f4d583e663e1fa7136f6d4602c208e57f/devices/security-panel.js#L265-L305)
 
 **Notifications**
+
 - A Ring community answer says notifications are not controlled by Modes; motion detection per mode is. This is a search-summarized community post that may be dated. — [Ring community](https://community.ring.com/t/when-disarmed-allow-me-to-disable-ring-notifications/185735)
 
 ### Inferences
+
 - **Two tiers of settings tools.** Expose the verified setters as first-class tools. Gate any "raw settings PATCH" behind an advanced or expert flag, since payload semantics are unverified and wrong values could disable recording or motion detection.
 - **Keep bypass policy in the MCP server.** ring-mqtt shows that bypass policy can live in the bridge, not at Ring.
 
 ### Gaps
+
 - **No working examples for most camera settings.** I found none for setting motion zones, PIR sensitivity, light schedules, notification toggles or motion snooze via any library. Read/write semantics are unverified.
 - **No alarm-configuration setters.** No API found for entry/exit delays, alarm schedules, keypad access codes or Ring Alarm "Modes settings" (which sensors are armed in Home vs Away).
 
 ## 6. ring-mqtt device-to-topic/entity catalog (ground truth of what is readable/controllable today)
 
 ### Takeaway
+
 ring-mqtt 5.9.3 is the most complete open catalog. Topics follow `ring/<location_id>/<category>/<device_id>/<entity>/state|command`. "Category" is `alarm`, `lighting` (the overview text says `smart_lighting`; the device topics say `lighting`), `camera` or `chime`. Every device also gets `.../status` and an `info/state` JSON sensor.
 
 ### Cited Findings
+
 - Topic format, `status` topic, and the info sensor (battery, tamper, comm state, volume, Wi-Fi signal) are described in the topic docs. — [ring-mqtt wiki: MQTT Device Topics](https://github.com/tsightler/ring-mqtt/wiki/MQTT-Device-Topics)
 - The catalog table below is compiled from the [MQTT Device Topics wiki](https://github.com/tsightler/ring-mqtt/wiki/MQTT-Device-Topics), [wiki Home](https://github.com/tsightler/ring-mqtt/wiki), [lib/ring.js L312-L410](https://github.com/tsightler/ring-mqtt/blob/0a34496f4d583e663e1fa7136f6d4602c208e57f/lib/ring.js#L312-L410), and the per-device sources in [devices/](https://github.com/tsightler/ring-mqtt/tree/0a34496f4d583e663e1fa7136f6d4602c208e57f/devices):
 
@@ -476,17 +530,21 @@ ring-mqtt 5.9.3 is the most complete open catalog. Topics follow `ring/<location
 - Cameras and chimes require `enable_cameras`. Panic switches require `enable_panic` (default false). Modes require `enable_modes` (default false). `disarm_code` is blank by default. — [Configuration Details](https://github.com/tsightler/ring-mqtt/wiki/Configuration-Details)
 
 ### Inferences
+
 - **The table maps directly to an MCP surface.** "Readable state" → MCP resources; "Commands" → MCP tools.
 - **Security-critical commands:** the alarm commands, police/fire panic, lock UNLOCK, intercom unlock, siren ON (alarm or camera), valve close, and thermostat setpoint (a property-damage risk).
 
 ### Gaps
+
 - **The wiki lags the code.** It omits a few entities: chime nightlight, keypad chirps, outdoor-siren volume, camera motion/ding duration and take_snapshot. Those come from source inspection only.
 - **Lock `jammed` state** is collapsed to UNKNOWN in ring-mqtt. I didn't verify whether Ring reports other lock states.
 
 ## 7. Safety and abuse concerns, and how existing integrations handle them
 
 ### Takeaway
+
 **Ring's API does no step-up authentication for arming, disarming, unlocking or panic.** Whoever holds a refresh token can do all of it. Community integrations add their own guardrails:
+
 - an HA-UI-only disarm code (ring-mqtt)
 - panic controls off by default with explicit warnings (ring-mqtt, homebridge)
 - an option to hide the alarm siren switch because Siri triggers it by accident (homebridge)
@@ -495,23 +553,28 @@ ring-mqtt 5.9.3 is the most complete open catalog. Topics follow `ring/<location
 Several code-level behaviors are dangerous enough that an MCP server must handle them explicitly.
 
 ### Cited Findings
+
 **No PIN at the API**
+
 - The `switch-mode` payload is only `{mode, bypass}`. — [location.ts L364-L367](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/location.ts#L360-L376)
 - Ring's own app: "Your PIN is not required when you use the app to change modes". — [Ring support](https://ring.com/support/articles/8fscc/Arming-and-disarming-Ring-Alarm)
 - A Ring community thread asked for fingerprint/PIN to disarm in the app. Per a search summary, Ring staff replied that account Two-Step Verification is sufficient authentication. **This is a search-snippet summary, not verified verbatim.** — [Ring community: Fingerprint/PIN to disarm in app](https://community.ring.com/t/fingerprint-pin-to-disarm-in-app/11351)
 - For contrast, Amazon's Alexa SecurityPanelController docs (per search summary) require users to set up a PIN to disarm security panels by voice. — [Alexa.SecurityPanelController](https://developer.amazon.com/docs/alexaplus/device-apis/alexa-securitypanelcontroller)
 
 **ring-mqtt's disarm code is enforced only by the HA UI**
+
 - It is set in HA MQTT discovery as `code_arm_required: false`, `code_disarm_required: Boolean(disarm_code)`, `code: disarm_code`. Ring never sees the code.
 - Anyone publishing directly to the MQTT command topic can disarm without it.
 - — [base-ring-device.js L112-L115](https://github.com/tsightler/ring-mqtt/blob/0a34496f4d583e663e1fa7136f6d4602c208e57f/devices/base-ring-device.js#L112-L115); [Configuration Details](https://github.com/tsightler/ring-mqtt/wiki/Configuration-Details) ("Used only with Home Assistant ... require entering this code to disarm the alarm")
 
 **Panic**
+
 - ring-mqtt panic switches are behind `enable_panic` (default false), and the FAQ warns they "will trigger immediate alarm and police/fire response". — [Configuration Details](https://github.com/tsightler/ring-mqtt/wiki/Configuration-Details); [FAQ](https://github.com/tsightler/ring-mqtt/wiki/Frequently-Asked-Questions-(FAQ))
 - homebridge-ring's `showPanicButtons` defaults to false: "**Use these at your own risk. I do not guarantee functionality in case of emergency, nor do I take responsibility for any false alarms**." — [config.schema.json](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/homebridge-ring/config.schema.json)
 - **Clearing a panic disarms the system.** In ring-mqtt, turning a police or fire panic switch OFF calls `location.setAlarmMode('none')`. — [security-panel.js L355-L382](https://github.com/tsightler/ring-mqtt/blob/0a34496f4d583e663e1fa7136f6d4602c208e57f/devices/security-panel.js#L355-L382)
 
 **Accidental triggers and automation guardrails**
+
 - homebridge-ring `hideAlarmSirenSwitch`: "The siren switch can sometimes get triggered by Siri commands by accident, which is loud and annoying". The Siri phrase "Turn on Ring Alarm" sounds the siren. — [homebridge-ring README](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/homebridge-ring/README.md)
 - Apple Home requires manual confirmation for arrive/leave automations that touch accessories that "allow access" (security system or lock). The homebridge README documents a dummy-switch workaround to bypass that confirmation. — same source
 - Automatic bypass weakens arming:
@@ -520,21 +583,27 @@ Several code-level behaviors are dangerous enough that an MCP server must handle
   - — [config.schema.json](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/homebridge-ring/config.schema.json); [Configuration Details](https://github.com/tsightler/ring-mqtt/wiki/Configuration-Details)
 
 **Home Assistant core has no alarm control**
+
 - The platform list has no `alarm_control_panel`, and the HA docs don't mention Ring Alarm. The integration is limited to doorbells, cameras, chimes and intercoms. — [HA const.py L16-L24](https://github.com/home-assistant/core/blob/4ac1e52596be971267c47397c38079eb97fea80d/homeassistant/components/ring/const.py#L16-L24); [HA Ring docs](https://www.home-assistant.io/integrations/ring/)
 
 **Access-control risk on intercoms**
+
 - python-ring-doorbell exposes `async_invite_access(email)`, `async_remove_access(user_id)` and `async_open_door`. — [other.py L222-L275](https://github.com/python-ring-doorbell/python-ring-doorbell/blob/486193a80e7c924a0ab14b04d47305e1b36e419e/ring_doorbell/other.py#L222-L275)
 
 **Side effects of discovery**
+
 - ring-mqtt detects base-station volume permission by setting a test volume and then restoring the original. Merely starting the bridge briefly changes the device. — [base-station.js L14-L30](https://github.com/tsightler/ring-mqtt/blob/0a34496f4d583e663e1fa7136f6d4602c208e57f/devices/base-station.js#L14-L30)
 
 **The outdoor siren switch is only a test**
+
 - It sends `siren-test.start`/`stop`, so it cannot be relied on as a deterrent or alarm. — [siren.js L59-L70](https://github.com/tsightler/ring-mqtt/blob/0a34496f4d583e663e1fa7136f6d4602c208e57f/devices/siren.js#L59-L70)
 
 **Live-view privacy gating**
+
 - ring-client-api 14.3.0 blocks streaming when Modes disable live view, matching the Ring app. — [CHANGELOG](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/CHANGELOG.md)
 
 ### Inferences
+
 - **Proposed MCP risk tiers:**
 
   | Tier | Actions |
@@ -549,6 +618,7 @@ Several code-level behaviors are dangerous enough that an MCP server must handle
 - **Never map "panic off" to disarm implicitly.** Make disarm an explicit separate action.
 
 ### Gaps
+
 - **No official Ring guidance** on third-party automation of arming, disarming or panic was found.
 - **No documented account-ban or abuse-detection behavior** was found for API-driven alarm control.
 - **Audit trail:** whether Ring records API-originated arm/disarm with an identifiable actor is not documented. ring-mqtt's `lastArmedBy` suggests impulse context includes an actor name, but I didn't verify how an API client is labeled.
@@ -556,12 +626,15 @@ Several code-level behaviors are dangerous enough that an MCP server must handle
 ## 8. Latency and reliability of control commands (websocket vs REST), and behavior when the cloud is down
 
 ### Takeaway
+
 Alarm and Beams devices use a persistent cloud websocket per location: real-time state, commands sent as `DeviceInfoSet` messages. Cameras and chimes use REST commands with polled status. **Polling is opt-in in ring-client-api**: no `cameraStatusPollingSeconds` means no polling. homebridge-ring and ring-mqtt configure 20 s, and HA polls every 60 s. Ding and motion events arrive via FCM push. **There is no local API.** If Ring's cloud or the internet is down, no community integration can read or control anything.
 
 **I found no measured latency numbers.** The only reliability evidence is design: retries, confirmation-by-readback, and changelog entries about broken sockets or push.
 
 ### Cited Findings
+
 **Websocket path (alarm and Beams)**
+
 - The library requests a ticket from `clap/tickets?locationID=...&enableExtendedEmergencyCellUsage=true&requestedTransport=ws`, then connects to `wss://{host}/ws?authcode={ticket}&ack=false`.
 - It auto-reconnects on error or close and exposes `onConnected`.
 - It throws "No assets (alarm hubs or beam bridges) found" if the location has no hub.
@@ -571,11 +644,13 @@ Alarm and Beams devices use a persistent cloud websocket per location: real-time
 - ring-mqtt "monitors hub-based devices (alarm and smart lighting) via the WebSocket connection and uses automatic 20-second status polling to keep a heartbeat for polled devices (cameras and chimes)". It marks devices unreachable when the socket is down and resends state on reconnect. — [MQTT Device Topics](https://github.com/tsightler/ring-mqtt/wiki/MQTT-Device-Topics); [wiki Home](https://github.com/tsightler/ring-mqtt/wiki)
 
 **Command confirmation and retries**
+
 - ring-client-api `setAlarmMode` confirms by waiting for the next panel data update, with no timeout. — [location.ts L360-L376](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/location.ts#L360-L376)
 - ring-mqtt makes up to 5 attempts, sleeping 10 s after each failure, then logs "Alarm could not enter proper arming mode after all retries...Giving up!". The wiki advertises "Arm/Disarm commands are monitored for success and retried automatically". — [security-panel.js L265-L331](https://github.com/tsightler/ring-mqtt/blob/0a34496f4d583e663e1fa7136f6d4602c208e57f/devices/security-panel.js#L265-L331); [wiki Home](https://github.com/tsightler/ring-mqtt/wiki)
 - Generic hub `sendCommand` is fire-and-forget with no ack. — [ring-device.ts L95-L106](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/ring-device.ts#L95-L106)
 
 **Polling and push (cameras, chimes, modes)**
+
 - **ring-client-api has no polling default.**
   - `listenForDeviceUpdates` returns immediately `if (!cameraStatusPollingSeconds)`, so camera, chime and intercom status is never re-polled unless the option is set. — [api.ts L150-L166](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/api.ts#L150-L166)
   - Location-mode polling runs only when `!hasAlarmBaseStation && locationModePollingSeconds`. — [location.ts L195-L203](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/location.ts#L195-L203)
@@ -596,6 +671,7 @@ Alarm and Beams devices use a persistent cloud websocket per location: real-time
 - Ring cameras "do not detect/send motion events while a stream/recording is active". — [ring-mqtt FAQ](https://github.com/tsightler/ring-mqtt/wiki/Frequently-Asked-Questions-(FAQ))
 
 **Cloud outage**
+
 - ring-mqtt FAQ, on local control: "Then I suggest you sell your Ring devices and buy something else ... the base Ring devices all require the cloud and ring-mqtt does not change this ... ring-mqtt connects to the Ring Cloud API just like the Ring apps do."
 - The same FAQ entry says Ring Alarm sensors "are mostly just generic Z-wave sensors" usable with other Z-Wave controllers, and that Ring Alarm Pro has some local recording but is "still largely a cloud powered device".
 - — [ring-mqtt FAQ](https://github.com/tsightler/ring-mqtt/wiki/Frequently-Asked-Questions-(FAQ))
@@ -603,6 +679,7 @@ Alarm and Beams devices use a persistent cloud websocket per location: real-time
 - The base station's cellular backup is visible as `connectionStatus: 'cell-backup'`. This concerns the hub's own link to Ring's cloud and is not a local path for clients. — [ring-types.ts L184-L189](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/ring-types.ts#L184-L189)
 
 ### Inferences
+
 - **Alarm and light commands** over the existing websocket should be near-real-time, with state confirmation arriving as a pushed device update.
 - **Camera and chime commands** return on the REST response, but their state may look stale until the next poll. An MCP server should call `requestUpdate`/refresh after commands, as ring-client-api already does for chimes and settings.
 - **MCP tool contract:** each control tool should return `{requested, confirmed_state, confirmed: bool, timed_out: bool}` and enforce its own timeout (for example 10-20 s for alarm mode). The library waits indefinitely, and ring-mqtt's retry loop shows that first attempts can fail.
@@ -613,6 +690,7 @@ Alarm and Beams devices use a persistent cloud websocket per location: real-time
 - **HA siren duration is inconsistent.** HA's camera siren switch calls `async_set_siren(1)`, yet its docstring and the HA docs say the siren runs 30 seconds. — [switch.py L91-L96, L184-L185](https://github.com/home-assistant/core/blob/4ac1e52596be971267c47397c38079eb97fea80d/homeassistant/components/ring/switch.py#L91-L96). python-ring-doorbell passes the integer as a `duration` query parameter (0-120). Actual duration semantics are unverified.
 
 ### Gaps
+
 - **No measured latency.** I found no data for arm/disarm, light, siren or unlock commands in any repo, wiki or doc.
 - **No Ring status or SLA data** was found, and no documentation on rate limits for control endpoints.
 - **Gen2 local fallback is undocumented.** Whether a Gen2 or Pro base station keeps working locally (keypad arming) during a cloud outage is not documented in community sources reviewed. Reaching it through an API is impossible in any case.

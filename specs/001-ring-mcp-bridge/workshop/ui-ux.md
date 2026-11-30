@@ -3,6 +3,7 @@
 **Depth**: Light.
 **Status**: CLOSED 2026-10-28. The human said "move on" after the lens summary. Confirmation: human-confirmed, scope lens-question, per decision point U1-U5 (answered 2026-10-26).
 **Inputs**:
+
 - `security-compliance.md`: SC1 (the confirm page with a fresh Entra sign-in and the same-user check, a MUST; the admin page next to it), SC2 (connector enrollment by comparing a code), SC3 (control per client, disarm off by default, shared locations), SC4 (PIN, lockout), SC5 (the audit copy for the admin page), SC7 (per-camera switches, sound, owners' agreements, delete-now, platform privacy links, the clip player if S7 needs it);
 - `integration-api.md`: the disarm sequence (URL elicitation, the page, PIN, result), the error and outcome states;
 - `observability-resilience.md`: a health panel with the get_health data;
@@ -83,6 +84,7 @@ Verbatim:
 > 3. No
 
 **Decided (human-confirmed, lens-question, U1-U5):**
+
 - **U1 Look:** dark by default, with a dark/light switch remembered per browser (a per-viewer convenience, not durable state). A modern, slick look: the bridge's own small design system (colour, spacing and type tokens as CSS variables; cards; clear status badges), still plain server-rendered pages with no front-end framework ("no new dependency" first; code-implementation may revisit).
 - **U1 Devices:** designed for three widths: the Galaxy Z Fold 6 folded (the narrow cover screen: one column, a menu button), unfolded (the near-square inner screen: a side menu and content), and the PC (a side menu, card grid and full-width tables). Responsive by width, so unfolding mid-task keeps the page state (the confirm page's countdown and typed PIN).
 - **U2-U4:** as proposed (journeys, server-side state and paging, banners, `as of`, a sign-in under 5 minutes old plus a typed confirmation for risky actions, the confirm page's plain reasons).
@@ -112,6 +114,7 @@ Verbatim:
 ```
 
 **Carry-forwards:**
+
 - **code-implementation:** server-side templates and the CSS tokens ("no new dependency" first); visual smoke checks at the three widths in both themes.
 - **Pilot:** check both pages on the Fold 6, folded and unfolded, and on the PC; check that the agents' apps open the confirm-page link in the phone's browser (S7).
 

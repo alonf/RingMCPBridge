@@ -3,13 +3,14 @@
 Research date: 2026-10-24. Method: I cloned the repos below and read the source directly, then used the GitHub API (repos, issues, code search), the NuGet search and registration APIs, the npm registry, and one Microsoft Learn page. These notes cover only what is new compared with the earlier notes (`Ring MCP bridge research/unofficial_api_auth_rest.md`, `alarm_and_device_control.md`, `realtime_events_and_video.md`, `existing_bridges_and_mcp_servers.md`). Wire-protocol details documented there are not repeated here.
 
 Pinned commits. Short prefixes used in citations below:
-- `T/` = dgreif/ring (ring-client-api) @ `925a3aa` (2026-10-22). Base: https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/
-- `K/` = KoenZomers/RingApi @ `452e1b7` (2024-11-02). Base: https://github.com/KoenZomers/RingApi/blob/452e1b788b7785f62d53713ff2094b65f43a2da8/
-- `V/` = rsperry79/VideoForensics @ `7508a00` (pushed 2026-10-23). Base: https://github.com/rsperry79/VideoForensics/blob/7508a00cac4556a305e853558c36fa59481f9dea/
-- `R/` = HandyS11/RustPlusApi @ `f61d403` (pushed 2026-10-22). Base: https://github.com/HandyS11/RustPlusApi/blob/f61d403280c656addd103a09238e270e867cdc7e/
-- `E/` = ekalchev/push-notificator-csharp @ `b63de60` (2022-07-26). Base: https://github.com/ekalchev/push-notificator-csharp/blob/b63de60d475a0f05dc868dff5a96fef127d8d097/
-- `PR/` = Eneris/push-receiver (`@eneris/push-receiver`) @ `590d6d9` (2026-09-24). Base: https://github.com/Eneris/push-receiver/blob/590d6d95f92193f7a320ba556208b3f948f52ddc/
-- `M6/` = tsightler/ring-mqtt `dev` branch @ `996be5b` ("Release v6.0.0", 2026-10-19). Base: https://github.com/tsightler/ring-mqtt/blob/996be5b73537d845f9176eef6efcf5ed055be85e/
+
+- `T/` = dgreif/ring (ring-client-api) @ `925a3aa` (2026-10-22). Base: <https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/>
+- `K/` = KoenZomers/RingApi @ `452e1b7` (2024-11-02). Base: <https://github.com/KoenZomers/RingApi/blob/452e1b788b7785f62d53713ff2094b65f43a2da8/>
+- `V/` = rsperry79/VideoForensics @ `7508a00` (pushed 2026-10-23). Base: <https://github.com/rsperry79/VideoForensics/blob/7508a00cac4556a305e853558c36fa59481f9dea/>
+- `R/` = HandyS11/RustPlusApi @ `f61d403` (pushed 2026-10-22). Base: <https://github.com/HandyS11/RustPlusApi/blob/f61d403280c656addd103a09238e270e867cdc7e/>
+- `E/` = ekalchev/push-notificator-csharp @ `b63de60` (2022-07-26). Base: <https://github.com/ekalchev/push-notificator-csharp/blob/b63de60d475a0f05dc868dff5a96fef127d8d097/>
+- `PR/` = Eneris/push-receiver (`@eneris/push-receiver`) @ `590d6d9` (2026-09-24). Base: <https://github.com/Eneris/push-receiver/blob/590d6d95f92193f7a320ba556208b3f948f52ddc/>
+- `M6/` = tsightler/ring-mqtt `dev` branch @ `996be5b` ("Release v6.0.0", 2026-10-19). Base: <https://github.com/tsightler/ring-mqtt/blob/996be5b73537d845f9176eef6efcf5ed055be85e/>
 
 All line counts (LOC) below are raw `wc -l` counts, comments and blank lines included, with test files excluded.
 
@@ -18,7 +19,9 @@ All line counts (LOC) below are raw `wc -l` counts, comments and blank lines inc
 ## 1. Which C#/.NET Ring libraries exist, and what do they support?
 
 ### Takeaway
+
 No maintained, packaged C# Ring library covers what this project needs.
+
 - **KoenZomers.Ring.Api**, the only real NuGet package, is stale (last release 2024-10-23). It is broken by the 2026 auth 406 errors (issue #37, open and unanswered). It is REST-only: doorbells, chimes, history, recordings and snapshots. It has no Alarm websocket, push, modes or device control. Its license is **EPL-2.0** on NuGet, even though the README shows an MIT badge.
 - **rsperry79/VideoForensics** has the most complete C# Ring client: MIT, net10.0, REST plus Alarm websocket plus modes, lights, intercom and live-view signalling. But it is embedded in an application, is two months old with 0 stars, its own comments label much of it "inferred" or "best-effort", it has **no FCM push receiver**, and its provenance is unclear.
 - Everything else is a downloader app or dead.
@@ -26,6 +29,7 @@ No maintained, packaged C# Ring library covers what this project needs.
 ### Cited Findings
 
 **KoenZomers.Ring.Api (NuGet `KoenZomers.Ring.Api`)**
+
 - NuGet versions and dates: 0.5.1 (2023-07-03), 0.5.2/0.5.3 (2023), 0.5.4 (2024-04-05), 1.0.0 (2024-10-23) is the latest. 26,373 total downloads. — [NuGet KoenZomers.Ring.Api](https://www.nuget.org/packages/KoenZomers.Ring.Api/1.0.0); NuGet search API (`azuresearch-usnc.nuget.org/query?q=ring`)
 - **License: NuGet declares `EPL-2.0` for 0.5.2 through 1.0.0**, via `<PackageLicenseExpression> EPL-2.0</PackageLicenseExpression>`. The README shows an MIT badge that links to `LICENSE.md`, but **no LICENSE file exists** in the repo at HEAD or in its history. The GitHub API reports `license: null`. — [K/Api/Api.csproj L20](https://github.com/KoenZomers/RingApi/blob/452e1b788b7785f62d53713ff2094b65f43a2da8/Api/Api.csproj#L20); [NuGet 1.0.0 license page](https://www.nuget.org/packages/KoenZomers.Ring.Api/1.0.0/license); [K/README.md](https://github.com/KoenZomers/RingApi/blob/452e1b788b7785f62d53713ff2094b65f43a2da8/README.md); [GitHub repo API](https://api.github.com/repos/KoenZomers/RingApi). This corrects the earlier note, which called the license "unclear (MIT badge; no license in GitHub API)".
 - Activity: 43 stars, 20 forks, last push 2024-11-02, which was the .NET 8 upgrade PR #36 by a contributor. — [KoenZomers/RingApi](https://github.com/KoenZomers/RingApi); [commits](https://github.com/KoenZomers/RingApi/commits/master)
@@ -50,9 +54,10 @@ No maintained, packaged C# Ring library covers what this project needs.
 - Companion apps: KoenZomers/RingSnapshotDownload and RingRecordingDownload are **Apache-2.0** and were last pushed 2025-04-01. — [RingSnapshotDownload](https://github.com/KoenZomers/RingSnapshotDownload); [RingRecordingDownload](https://github.com/KoenZomers/RingRecordingDownload)
 
 **rsperry79/VideoForensics (Ring provider; not a NuGet library)**
+
 - An app that "aggregates video recordings and device information from multiple camera and doorbell providers (Ring, Wyze, Uniview)". It was created 2026-08-27, last pushed 2026-10-23, and has 0 stars and 0 forks. The GitHub API license is `NOASSERTION`, but the repo `LICENSE` is MIT ("applies only to this repository's own source code"; Syncfusion UI components are proprietary). — [rsperry79/VideoForensics](https://github.com/rsperry79/VideoForensics); [V/LICENSE](https://github.com/rsperry79/VideoForensics/blob/7508a00cac4556a305e853558c36fa59481f9dea/LICENSE)
 - Provenance is unclear:
-  - `CREDITS.md` says the repo "originated as a fork and derivative of the open-source Ring.Api project (https://github.com/Ring/Ring.Api)", licensed MIT. **That GitHub repo returns 404.**
+  - `CREDITS.md` says the repo "originated as a fork and derivative of the open-source Ring.Api project (<https://github.com/Ring/Ring.Api>)", licensed MIT. **That GitHub repo returns 404.**
   - The repo also ships `KoenZomers.RingApi.snk` (KoenZomers' strong-name key) and a `Session.cs`/`HttpUtility.cs` structure that mirrors KoenZomers, whose package is EPL-2.0.
   - — [V/CREDITS.md L29-L33](https://github.com/rsperry79/VideoForensics/blob/7508a00cac4556a305e853558c36fa59481f9dea/CREDITS.md); `gh api repos/Ring/Ring.Api` → 404; [V/ repo root listing](https://github.com/rsperry79/VideoForensics/tree/7508a00cac4556a305e853558c36fa59481f9dea)
 - Target framework is **`net10.0`**. — [V/src/providers/ring/core/src/VideoForensics.Providers.Ring.Core.csproj](https://github.com/rsperry79/VideoForensics/blob/7508a00cac4556a305e853558c36fa59481f9dea/src/providers/ring/core/src/VideoForensics.Providers.Ring.Core.csproj)
@@ -63,6 +68,7 @@ No maintained, packaged C# Ring library covers what this project needs.
 - Size of `src/providers/ring` (non-test `.cs`): about 27.0k LOC in total. That splits into core 6,473, common 4,968 (entities), provider 8,739 (app-side sync services), utils 1,751, snapshots 2,130, video 2,028, auth 665 and forensics 234. There are about 28.6k LOC of tests. — local `wc -l` at `7508a00`
 
 **Other C# code found (GitHub code search for `oauth.ring.com` / `ring_official_android` in C#)**
+
 - `mmckechney/RingVideos`: MIT, 35 stars, last push 2026-07-15, "Console app downloader for Ring videos". Its `Api/Session.cs` appears to be a copy of KoenZomers. — [mmckechney/RingVideos](https://github.com/mmckechney/RingVideos)
 - `hsakoh/RingTools`: MIT, 0 stars, last push 2024-03-08, Azure Functions host (`RingFunctionAppHost/Logics/RingSession.cs`). — [hsakoh/RingTools](https://github.com/hsakoh/RingTools)
 - `goshorty00-ai/atlas-os` (`SmartHome/RingProvider.cs`): no license, 2026-07. — [goshorty00-ai/atlas-os](https://github.com/goshorty00-ai/atlas-os)
@@ -89,12 +95,14 @@ No maintained, packaged C# Ring library covers what this project needs.
 | Push notifications (FCM) | **No.** An open user question asks about this ([#30](https://github.com/KoenZomers/RingApi/issues/30)) | **No receiver.** `RegisterPushReceiver(token)` is unconfirmed and subscribe returns 422 (see above) |
 
 ### Inferences
+
 - **Option (a) as "take a dependency" is not available.**
   - KoenZomers lacks most of the required surface: no Alarm, push, modes or control. It fails on 2026 auth. Its EPL-2.0 license means copying or porting its source into an MIT repo would bring EPL file-level obligations; using it as an unmodified binary NuGet dependency is generally compatible.
   - VideoForensics is the best C# **reference** for REST/websocket shapes on net10.0. It is not a dependable upstream: it is a single-author app, it is unpackaged, its comments flag much of the code as unverified, and its lineage traces to EPL code under a misattributed credit.
 - In practice, "(a)" collapses into "(b) own C# client, possibly seeded from VideoForensics or KoenZomers code". The license caveat applies to that seeding.
 
 ### Gaps
+
 - I did not run VideoForensics or KoenZomers against a live Ring account, so I don't know whether VideoForensics' websocket and alarm commands actually work.
 - I could not establish whether VideoForensics' Ring code is derived from KoenZomers source (EPL-2.0) or written independently. The snk file and file layout suggest derivation, but that is not proof.
 - KoenZomers' versions before 0.5.2 show no license expression on NuGet. Whether those were MIT was not checked.
@@ -104,9 +112,11 @@ No maintained, packaged C# Ring library covers what this project needs.
 ## 2. What ring-client-api implements that a C# port would have to reproduce, and how big it is
 
 ### Takeaway
+
 Excluding streaming, ring-client-api is about **4.6k TS LOC**. About 1.27k of that is the type catalog (`ring-types.ts`) and about 3.4k is logic: REST/auth 641, location/websocket 634, camera 719, API/push glue 526, plus devices, chime and intercom. The push stack it depends on, `@eneris/push-receiver`, is a separate package of about **1.7k hand-written TS plus 0.6k lines of .proto definitions**. It does GCM checkin, GCM register3, Firebase Installations, a web-push FCM registration with ECDH keys, the MCS socket, and draft-03 web-push (aesgcm) decryption. A C# port of the non-video scope is therefore roughly 6-9k C# LOC including types and push. My estimate is that push is the riskiest third.
 
 ### Cited Findings
+
 - `ring-client-api` 14.3.0 is MIT, ESM (`"type": "module"`). Repo `main` declares `engines.node: ^22.19.0 || ^24 || ^26`. Runtime dependencies: `@eneris/push-receiver` 4.4.0, `@homebridge/camera-utils`, `colors`, `debug`, `json-bigint`, `rxjs`, `systeminformation`, `undici`, `uuid` and `werift`. — [T/package.json](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/package.json)
 - LOC per file (non-test TS, local `wc -l` at `925a3aa`), 5,552 in total:
 
@@ -142,11 +152,12 @@ Excluding streaming, ring-client-api is about **4.6k TS LOC**. About 1.27k of th
   - Generated: `protos.js` 7,934 (not hand-maintained).
   - — local `wc -l` at `590d6d9`; [PR/src](https://github.com/Eneris/push-receiver/tree/590d6d95f92193f7a320ba556208b3f948f52ddc/src)
   - **Registration flow (new install):** `createKeys()` → `registerGCM()`, which calls `android.clients.google.com/checkin` and `/c2dm/register3` → `registerFCM(gcm, keys)`, which calls `firebaseinstallations.googleapis.com/v1/` and then `fcmregistrations.googleapis.com/v1/` with `web: {auth, p256dh, …}` keys. For saved credentials it does a checkin, then refreshes the Firebase Installation token, which "is only valid for 7 days". — [PR/src/client.ts L157-L178](https://github.com/Eneris/push-receiver/blob/590d6d95f92193f7a320ba556208b3f948f52ddc/src/client.ts#L157-L178); [PR/src/gcm.ts L10-L11](https://github.com/Eneris/push-receiver/blob/590d6d95f92193f7a320ba556208b3f948f52ddc/src/gcm.ts#L10-L11); [PR/src/fcm.ts L6-L8, L30-L80, L117-L130](https://github.com/Eneris/push-receiver/blob/590d6d95f92193f7a320ba556208b3f948f52ddc/src/fcm.ts#L6-L8)
-  - **Payloads are encrypted.** `decrypt.ts` implements "https://tools.ietf.org/html/draft-ietf-webpush-encryption-03": it reads the `crypto-key` (`dh=`) and `encryption` (`salt=`) app-data headers and decrypts with `http_ece`. — [PR/src/utils/decrypt.ts L1-L58](https://github.com/Eneris/push-receiver/blob/590d6d95f92193f7a320ba556208b3f948f52ddc/src/utils/decrypt.ts)
+  - **Payloads are encrypted.** `decrypt.ts` implements "<https://tools.ietf.org/html/draft-ietf-webpush-encryption-03>": it reads the `crypto-key` (`dh=`) and `encryption` (`salt=`) app-data headers and decrypts with `http_ece`. — [PR/src/utils/decrypt.ts L1-L58](https://github.com/Eneris/push-receiver/blob/590d6d95f92193f7a320ba556208b3f948f52ddc/src/utils/decrypt.ts)
   - Recent maintenance (Sept 2026) touched FIS token refresh, spec-compliant FIDs, retry propagation and "fix(parser): loop instead of recurse to avoid stack overflow". — [Eneris/push-receiver commits](https://github.com/Eneris/push-receiver/commits/master)
   - Upstream origin: a fork of `MatthieuLemoine/push-receiver` (MIT, 220 stars, 38 open issues, pushed 2026-02-07). — [MatthieuLemoine/push-receiver](https://github.com/MatthieuLemoine/push-receiver); [Eneris/push-receiver](https://github.com/Eneris/push-receiver)
 
 ### Inferences
+
 - **Effort estimate for a C# port of the non-video scope** (my estimate, not sourced). It assumes a developer fluent in .NET who reads the MIT TypeScript as the spec. It excludes video and includes testing against a real Ring account and Alarm. It assumes C# is about 1.2-1.5× the TS size because of DTOs and System.Text.Json converters:
   - Auth, 2FA, rotation and hardware_id: about 0.6-1k C# LOC, roughly 1-1.5 weeks.
   - REST endpoints and DTOs: about 2-3k LOC, roughly 1.5-2 weeks. The type catalog dominates the line count.
@@ -157,6 +168,7 @@ Excluding streaming, ring-client-api is about **4.6k TS LOC**. About 1.27k of th
 - **Shared state:** the wrapped refresh token, which carries the hardware_id plus push credentials, is a de facto state format. A C# port must define its own persisted credential bundle with the same semantics: the Ring refresh token, the hardware_id, and the FCM/GCM credentials plus ECDH keys plus persistent IDs.
 
 ### Gaps
+
 - LOC counts are raw line counts, not logical LOC (no cloc/SLOC tool run).
 - I did not measure how much of `ring-camera.ts` (719 lines) is streaming glue versus REST. Part of it would drop out of a non-video port.
 
@@ -165,6 +177,7 @@ Excluding streaming, ring-client-api is about **4.6k TS LOC**. About 1.27k of th
 ## 3. .NET building blocks: socket.io, raw websocket, and FCM receiving (MCS / checkin / register). Is push the hardest part?
 
 ### Takeaway
+
 - **The websocket is easy.** Ring dropped socket.io in 2025, so .NET's built-in `ClientWebSocket` is enough. VideoForensics shows this working on net10.0. SocketIOClient exists but isn't needed.
 - **FCM receiving is the hardest part.** There is **no .NET port of `push-receiver`'s full web-push flow**. The parts exist only in pieces:
   - **RustPlusApi.Fcm and RustPlusApi.Fcm.Registration** (MIT, net10.0, active October 2026): a C# MCS socket, Android checkin, register3 and Firebase Installations. They have **no web-push `fcmregistrations` registration and no ECE decryption**, because the Rust+ app uses an Android-style registration.
@@ -172,6 +185,7 @@ Excluding streaming, ring-client-api is about **4.6k TS LOC**. About 1.27k of th
 - Combining the two and adding the `fcmregistrations` step is feasible, but the result would be new, untested code. It also sits exactly where Ring and Google broke things in 2026.
 
 ### Cited Findings
+
 - **Socket.io is not needed:** ring-client-api 14.0.0 replaced socket.io with plain websockets (see §2). — [T/CHANGELOG.md](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/CHANGELOG.md)
   - For reference, NuGet `SocketIOClient` 4.0.5 has about 3.03M downloads. It comes from `doghappy/socket.io-client-csharp` (MIT, 797 stars, pushed 2026-07-24). — NuGet search API (`packageid:SocketIOClient`); [doghappy/socket.io-client-csharp](https://github.com/doghappy/socket.io-client-csharp)
 - **Plain `ClientWebSocket` works:** a C# implementation of the Ring alarm socket over `ClientWebSocket` exists in VideoForensics (net10.0). — [V/.../Sockets/ClientWebSocketTransport.cs](https://github.com/rsperry79/VideoForensics/blob/7508a00cac4556a305e853558c36fa59481f9dea/src/providers/ring/core/src/Sockets/ClientWebSocketTransport.cs); [V/.../Session.Alarm.cs L67](https://github.com/rsperry79/VideoForensics/blob/7508a00cac4556a305e853558c36fa59481f9dea/src/providers/ring/core/src/Session.Alarm.cs#L67)
@@ -187,7 +201,7 @@ Excluding streaming, ring-client-api is about **4.6k TS LOC**. About 1.27k of th
   - `dreamstation625/FCM-Forward`: a .NET 8 transparent mtalk forwarder, **GPL-3.0**.
   - VK/Jodel token tools.
   - None is a reusable FCM receiver library. — [GitHub code search "mtalk.google.com language:C#"](https://github.com/search?q=mtalk.google.com+language%3AC%23&type=code); [lexaiko/WinGCore](https://github.com/lexaiko/WinGCore); [dreamstation625/FCM-Forward](https://github.com/dreamstation625/FCM-Forward)
-- **No Ring push receiver in C#.** NuGet searches for "fcm receiver", "push receiver", "mcs gcm", "http_ece", "webpush decrypt" and "aesgcm ece" found no FCM *receiving* or ECE-decrypt package. Hits were server-side senders (`FirebaseNet`, `CorePush`, `Google.Apis.FirebaseCloudMessaging.v1`) or unrelated packages. — NuGet search API, 2026-10-24
+- **No Ring push receiver in C#.** NuGet searches for "fcm receiver", "push receiver", "mcs gcm", "http_ece", "webpush decrypt" and "aesgcm ece" found no FCM _receiving_ or ECE-decrypt package. Hits were server-side senders (`FirebaseNet`, `CorePush`, `Google.Apis.FirebaseCloudMessaging.v1`) or unrelated packages. — NuGet search API, 2026-10-24
 - **Python has a maintained equivalent.** sdb9696/firebase-messaging (MIT, pushed 2026-06-10) is used by python-ring-doorbell. — [sdb9696/firebase-messaging](https://github.com/sdb9696/firebase-messaging)
 - **Push breaks in 2026 were in exactly this layer:**
   - [dgreif/ring #1709](https://github.com/dgreif/ring/issues/1709), "Error: Public key is not valid for specified curve", opened 2026-02-07. A user diagnosis on 2026-10-21: "FCM changed the `crypto-key` header to `dh=KEY; p256ecdsa=SIG`. `@eneris/push-receiver` 4.3.0 strips `dh=` with `slice(3)`, which leaves the suffix on the key, so every push fails with `ERR_CRYPTO_ECDH_INVALID_PUBLIC_KEY`. 4.3.1 parses the header params".
@@ -195,6 +209,7 @@ Excluding streaming, ring-client-api is about **4.6k TS LOC**. About 1.27k of th
   - [#1826](https://github.com/dgreif/ring/issues/1826) (2026-09-07) reports `PHONE_REGISTRATION_ERROR` at register3. Users later called it transient and self-healing (user claims, unverified).
 
 ### Inferences
+
 - **Push is the hardest part of a pure-C# design.** A workable C# push stack would combine:
   - RustPlusApi.Fcm's MCS socket, checkin and register3 plus FIS code (MIT);
   - a new `fcmregistrations` web-push registration step;
@@ -207,6 +222,7 @@ Excluding streaming, ring-client-api is about **4.6k TS LOC**. About 1.27k of th
   - This trades a small amount of cross-process state for keeping the hardest part in the ecosystem that maintains it. The same wording appears in §5.
 
 ### Gaps
+
 - **Not tested:** whether Ring delivers pushes to an **Android-style, unencrypted** FCM registration (RustPlusApi-style, with no web-push keys). Ring's Firebase `appId` is an Android app ID, and Rust+ uses that kind of registration. If it works, RustPlusApi.Fcm could be used almost as-is. Nobody has published a test.
 - I found no .NET port of `push-receiver` or `firebase-messaging` that includes the `fcmregistrations` plus ECE decrypt path. Absence of evidence is limited to GitHub and NuGet searches.
 - I did not verify that ekalchev's decryptor is correct for current FCM header formats such as `dh=…; p256ecdsa=…`.
@@ -216,11 +232,14 @@ Excluding streaming, ring-client-api is about **4.6k TS LOC**. About 1.27k of th
 ## 4. Current state and maintenance of ring-client-api and ring-mqtt v6; reusable parts and licenses
 
 ### Takeaway
+
 **ring-client-api is maintained but releases slowly.**
+
 - The latest npm release is **14.3.0 (2026-02-08)**. The published package still pins `@eneris/push-receiver` **4.3.0**, which has the 2026 decryption bug. The fixes (push-receiver 4.4.0, a non-JSON 406 handling fix, and newer Node engines) sit unreleased on `main`.
 - PKCE (#1750) and the v3 APIs (#1749) are unmerged.
 
 **ring-mqtt is moving away from upstream ring-client-api.**
+
 - tsightler's npm fork `@tsightler/ring-client-api` **15.0.0-beta.2 (2026-08-27)** contains the OAuth v2/PKCE and v3 code.
 - ring-mqtt **v6.0.0** (committed on `dev` 2026-10-19, **not tagged or released**) replaces the upstream library with an embedded MIT client of about 3.25k LOC in `lib/ring-client/`, which has PKCE and v3 support.
 - Its Go component `ringstream` is a video-only WebRTC-to-RTSP gateway. It is not a Ring API sidecar.
@@ -228,7 +247,9 @@ Excluding streaming, ring-client-api is about **4.6k TS LOC**. About 1.27k of th
 All of these are MIT.
 
 ### Cited Findings
+
 **ring-client-api releases and requirements**
+
 - npm release history: 13.0.0 2024-08-04; 13.1.0 2024-08-13; 13.2.0 2024-11-21; 13.2.1 2024-12-07; 14.0.0 2025-05-11; 14.0.1 2025-05-14; 14.1.0 2025-09-27; 14.2.0 2025-11-11; **14.3.0 2026-02-08 (latest)**. Package `modified` 2026-02-08. — [npm registry ring-client-api](https://registry.npmjs.org/ring-client-api)
 - Published 14.3.0 declares `@eneris/push-receiver: 4.3.0` and `engines.node: ^20 || ^22 || ^24`. Repo `main` has 4.4.0 and `^22.19.0 || ^24 || ^26`. — [npm ring-client-api 14.3.0 manifest](https://registry.npmjs.org/ring-client-api/14.3.0); [T/package.json](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/package.json)
 - push-receiver releases: 4.3.0 2024-10-29; **4.3.1 2026-02-27**; 4.4.0 2026-09-23. — [npm registry @eneris/push-receiver](https://registry.npmjs.org/@eneris/push-receiver)
@@ -245,10 +266,12 @@ All of these are MIT.
 - Open PRs from the earlier notes: [#1750 OAuth 2.0 + PKCE](https://github.com/dgreif/ring/pull/1750) (open since 2026-05-25), [#1749 v3 endpoints](https://github.com/dgreif/ring/pull/1749) (open), and [#1704 refresh-failure handling](https://github.com/dgreif/ring/pull/1704) (open). The #1818 non-JSON-406 fix is merged but unreleased.
 
 **Forks on npm**
+
 - `@tsightler/ring-client-api`: 14.3.1-beta.0 (2026-03-08), 14.3.1-beta.1 (2026-05-05), 15.0.0-beta.0/1/2 (2026-08-26/27). Latest is **15.0.0-beta.2**, with `engines.node ^20 || ^22 || ^24` and push-receiver **4.3.1**. I verified the 15.0.0-beta.2 tarball: `lib/rest-client.js` contains `oauth/v2`/`code_challenge` (PKCE) and `device_info/v3`/`evm/v3`. — [npm @tsightler/ring-client-api](https://registry.npmjs.org/@tsightler%2fring-client-api); tarball `ring-client-api-15.0.0-beta.2.tgz` inspected locally
 - `@thoughtminers/ring-client-api` 14.3.2 (2026-03-06), described as a "Security-hardened fork of ring-client-api". Not examined further. — [npm search "ring-client-api"](https://registry.npmjs.org/-/v1/search?text=ring-client-api)
 
 **ring-mqtt**
+
 - Latest GitHub release is **v5.9.3 (2026-03-09)**. Earlier releases: v5.9.2 2025-12-12, v5.9.1 2025-12-04, v5.8.1 2025-05-11. **There is no v6 tag or release** as of 2026-10-24. — [ring-mqtt releases](https://github.com/tsightler/ring-mqtt/releases); GitHub tags API
 - v6 `package.json`: `ring-mqtt` 6.0.0, **MIT**, `"type": "module"`. Dependencies include `@eneris/push-receiver` 4.4.0, `undici`, `ws`, `express`, `mqtt`, `rxjs`, `json-bigint`, `write-file-atomic` and `ffmpeg-for-homebridge`. **There is no `ring-client-api` dependency.** — [M6/package.json](https://github.com/tsightler/ring-mqtt/blob/996be5b73537d845f9176eef6efcf5ed055be85e/package.json); [M6/LICENSE](https://github.com/tsightler/ring-mqtt/blob/996be5b73537d845f9176eef6efcf5ed055be85e/LICENSE)
 - Embedded client `lib/ring-client/`: 3,251 JS LOC. `rest-client.js` is 932, `ring-camera.js` 565, `api.js` 516, `location.js` 500, `ring-types.js` 208, plus chime, intercom, device and util. — local `wc -l` at `996be5b`; [M6/lib/ring-client](https://github.com/tsightler/ring-mqtt/tree/996be5b73537d845f9176eef6efcf5ed055be85e/lib/ring-client)
@@ -264,6 +287,7 @@ All of these are MIT.
 - ring-mqtt "supports only Linux platforms and will not run properly on Windows!" — [ring-mqtt wiki](https://github.com/tsightler/ring-mqtt/wiki) (from earlier note `existing_bridges_and_mcp_servers.md`)
 
 ### Inferences
+
 - **For a Node sidecar, use a patched base, not npm `ring-client-api@14.3.0` as published.** Choices:
   1. upstream 14.3.0 plus npm `overrides` forcing `@eneris/push-receiver@4.4.0`, the #1709 workaround;
   2. `@tsightler/ring-client-api@15.0.0-beta.2`, which has PKCE and v3 but is a beta, single-maintainer fork;
@@ -272,6 +296,7 @@ All of these are MIT.
 - **Not reusable:** ringstream is out of scope (video) and is not a reusable Ring sidecar. The reusable non-video asset is `lib/ring-client/`.
 
 ### Gaps
+
 - I did not see a published v6 Docker image or release date. Treat the v6 client as pre-release.
 - I found no statement from dgreif on when the next ring-client-api release will ship, or whether #1749/#1750 will be merged.
 - The Node 26 incompatibility reported in #1715 (earlier note) is unverified.
@@ -281,13 +306,16 @@ All of these are MIT.
 ## 5. Polyglot option: minimal Node sidecar shape, cost of two runtimes, and existing REST/WS wrappers
 
 ### Takeaway
+
 A minimal sidecar is a small Node process that owns Ring auth state (the refresh token plus push credentials) and exposes a narrow internal API to the .NET 10 core:
+
 - request/response for REST-style operations;
 - a server-push stream (SSE or WebSocket) for normalized alarm and ding/motion events.
 
 I found **no existing, reusable project that exposes ring-client-api as a generic REST/WebSocket service**. ring-mqtt, which exposes it over MQTT, is the closest. Two runtimes in one deployment have a working precedent in ring-mqtt's single image supervised by s6-overlay, and Azure Container Apps supports sidecar containers that share network and lifecycle. The costs are real but bounded: a second dependency tree, an internal API contract to maintain, image size, and supervision.
 
 ### Cited Findings
+
 - GitHub repo searches for "ring-client-api rest api", "ring-client-api express", "ring-client-api http server", "ring alarm rest api" and "ring api server docker" returned **no relevant projects**. An npm search for `ring-client-api` returned only the library and forks (`@tsightler`, `@thoughtminers`, `@koush` 2022, `ring-client-api-lw` 2023). — GitHub search API and npm search API, 2026-10-24
 - The closest existing wrappers (from the earlier note):
   - ring-mqtt (MQTT plus HA discovery, MIT);
@@ -314,6 +342,7 @@ I found **no existing, reusable project that exposes ring-client-api as a generi
   - — [dgreif wiki: Refresh-Tokens](https://github.com/dgreif/ring/wiki/Refresh-Tokens); [dgreif/ring #1860](https://github.com/dgreif/ring/issues/1860)
 
 ### Inferences
+
 - **Minimal sidecar shape (my design sketch, not sourced):**
   - Node 24 LTS, ESM, about 300-800 TS LOC on top of the chosen Ring client.
   - Endpoints: `GET /locations`, `GET /devices`, `GET /alarm/{loc}`, `POST /alarm/{loc}/mode {mode, bypass[]}` (returns the confirmed read-back state, with a timeout), `POST /camera/{id}/light|siren`, `GET /camera/{id}/snapshot` (JPEG), `GET /history`, plus an SSE or WebSocket `/events` stream of normalized events: ding, motion, alarm mode, alarm state, sensor fault, battery and connectivity.
@@ -335,6 +364,7 @@ I found **no existing, reusable project that exposes ring-client-api as a generi
   - It is a tradeoff, not clearly better or worse. It makes sense if the goal is a mostly-C# Ring client in which only push is delegated.
 
 ### Gaps
+
 - I did not check Azure App Service sidecar support or ACA pricing. A sibling note in this folder, `azure_hosting_and_ring_egress.md`, covers Azure compute options for an always-on .NET 10 MCP server, C# MCP SDK guidance on Azure, durable storage, and the key risk of Ring/Cloudflare blocking cloud and datacenter egress IPs. That egress risk applies equally to (b) and (c).
 - I have no measured memory or CPU numbers for a Node ring-client-api process plus a .NET 10 MCP host.
 - I did not check .NET Aspire's Node/JavaScript app hosting for local dev orchestration.
@@ -344,14 +374,18 @@ I found **no existing, reusable project that exposes ring-client-api as a generi
 ## 6. Which option best fits a solo maintainer facing roughly annual Ring breaking changes?
 
 ### Takeaway
+
 Inference: **the best fit is (c), a thin Node sidecar for all Ring access**, built on a patched or pinned Ring JS client, behind a Ring-agnostic interface in the .NET 10 core. A port to C# can be done later, one piece at a time (strangler pattern), if the sidecar becomes a burden. Push (FCM) would be the last piece moved, or never.
+
 - **(b), an own C# client,** is viable only if a single runtime is a hard requirement. It costs about 5-9 person-weeks up front and makes the maintainer the first responder for every break. The push layer is the riskiest part.
 - **(a), an existing C# library,** is not a real option in 2026.
 
-Breaks have arrived more than once a year. Upstream JS was slow to *release* fixes but quick to *produce* them. The polyglot design lets you pick up those fixes by changing dependencies rather than porting code.
+Breaks have arrived more than once a year. Upstream JS was slow to _release_ fixes but quick to _produce_ them. The polyglot design lets you pick up those fixes by changing dependencies rather than porting code.
 
 ### Cited Findings
+
 **Ring-side breaking changes, 2023-2026 (evidence for "about annual or faster")**
+
 - 2023-07: the client_id had to switch from Windows to Android to "restore the service" (KoenZomers 0.5.1.0). — [K/README.md](https://github.com/KoenZomers/RingApi/blob/452e1b788b7785f62d53713ff2094b65f43a2da8/README.md)
 - 2024-04: a 406 caused by missing headers (KoenZomers 0.5.4.0). — same source
 - 2024-09: `client_id` became required on the initial token request, which broke all prior python-ring-doorbell versions (PR #446). — [python-ring-doorbell PR #446](https://github.com/python-ring-doorbell/python-ring-doorbell/pull/446)
@@ -362,6 +396,7 @@ Breaks have arrived more than once a year. Upstream JS was slow to *release* fix
 - 2026: the v3 discovery and events APIs became required for shared accounts and newer devices (PR #1749; ring-mqtt v6 changelog). — [PR #1749](https://github.com/dgreif/ring/pull/1749); [M6/docs/CHANGELOG.md](https://github.com/tsightler/ring-mqtt/blob/996be5b73537d845f9176eef6efcf5ed055be85e/docs/CHANGELOG.md)
 
 **Licenses**
+
 - ring-client-api: MIT. — [T/package.json](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/package.json)
 - push-receiver: MIT. — [PR/package.json](https://github.com/Eneris/push-receiver/blob/590d6d95f92193f7a320ba556208b3f948f52ddc/package.json)
 - ring-mqtt v6: MIT. — [M6/LICENSE](https://github.com/tsightler/ring-mqtt/blob/996be5b73537d845f9176eef6efcf5ed055be85e/LICENSE)
@@ -373,6 +408,7 @@ Breaks have arrived more than once a year. Upstream JS was slow to *release* fix
 - FCM-Forward: **GPL-3.0**. — [dreamstation625/FCM-Forward](https://github.com/dreamstation625/FCM-Forward)
 
 ### Inferences
+
 **Comparison (effort and risk are my estimates; facts are cited above):**
 
 | | (a) Existing C#/.NET library | (b) Own C# Ring client (port) | (c) Polyglot: Node sidecar + .NET 10 core |
@@ -401,6 +437,7 @@ Breaks have arrived more than once a year. Upstream JS was slow to *release* fix
 - **Wildcard:** the official Ring Partner API (2026; see `official_ring_developer_platform.md` and `official_ring_api_recheck.md`) could eventually replace the unofficial access path for some features. If it does, a Ring-agnostic core interface pays off in every option.
 
 ### Gaps
+
 - Effort and LOC estimates for (b) and (c) are my own. They are not benchmarked against a real implementation.
 - I found no data on how quickly dgreif will release pending fixes, or on tsightler's long-term plans for the npm fork versus the v6 embedded client.
 - I did not test whether Ring treats a C#/.NET HTTP client differently at the Cloudflare WAF (TLS fingerprint, header order) from Node's `undici`. This could make (b) more fragile than (c) under 2026-style WAF filtering, but that is speculative.

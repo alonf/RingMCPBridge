@@ -3,6 +3,7 @@
 Research date: 2026-10-24.
 
 This note covers only what is new relative to `research_notes/Ring MCP bridge research/realtime_events_and_video.md` (written 2026-10-23). That earlier note already covers:
+
 - the SIP-to-WebRTC history;
 - the signalsocket ticket and the `wss://api.prod.signalling.ring.devices.a2z.com` flow, `activate_session`, and the 5 s ping;
 - `SimpleWebRtcSession`;
@@ -34,7 +35,9 @@ The official Ring developer API's live view is covered by another researcher. It
 ## 1. How unofficial Ring live view works today (2026): signaling, codecs, limits, keepalive, E2EE, plan
 
 ### Takeaway
+
 All community clients use one protocol: Ring's cloud-relayed WebRTC "live_view" service. The flow is:
+
 1. Fetch a short-lived ticket by REST (`clap/ticket/request/signalsocket`).
 2. Open a JSON websocket to Ring's signaling host and send `live_view` with an SDP offer.
 3. Trickle ICE, receive the SDP answer, then send `activate_session` and pings every 5 s.
@@ -44,13 +47,16 @@ Media is H.264 by default, with H.265 negotiable on newer models since ring-mqtt
 As of October 2026 the protocol has been reimplemented independently three times: TypeScript (werift, ring-client-api), Go (pion, go2rtc since v1.9.13 on 2025-12-14), and Go again (ringstream in ring-mqtt 6.0.0, 2026-10-20). That makes it well understood and portable.
 
 Limits:
+
 - Sessions end after about 10 min.
 - Motion events stop while a session is live.
 - With a plan (the user has Multi), every live view is also recorded as an `on_demand` event.
 - No per-camera concurrency limit is documented.
 
 ### Cited Findings
+
 **Signaling and session protocol**
+
 - The flow has four steps, per the earlier note's sources ([webrtc-connection.ts](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/streaming/webrtc-connection.ts); [ring-camera.ts L419-429](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/ring-camera.ts#L419-L429)):
   1. `POST .../api/v1/clap/ticket/request/signalsocket` returns `{ticket}`.
   2. Connect to `wss://api.prod.signalling.ring.devices.a2z.com/ws?api_version=4.0&auth_type=ring_solutions&client_id=ring_site-{uuid}&token={ticket}`.
@@ -70,6 +76,7 @@ Limits:
 - ringstream (Go, ring-mqtt 6.0.0) waits up to 30 s for Ring's SDP answer before giving up ("timed out waiting for answer from Ring"). — [ringstream/main.go L268-276](https://github.com/tsightler/ring-mqtt/blob/996be5b73537d845f9176eef6efcf5ed055be85e/ringstream/main.go#L268-L276)
 
 **Codecs**
+
 - ring-client-api offers `audio/opus` and `video/H264`, and uses RTCP PLI for keyframes. — [peer-connection.ts L15-131](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/streaming/peer-connection.ts)
 - go2rtc's Ring producer exposes `opus` audio and `H264` video. — [client.go L175-190](https://github.com/AlexxIT/go2rtc/blob/c245815e75e2a5fd60b4290f12bfc04e55a984d3/pkg/ring/client.go#L175-L190)
 - ringstream:
@@ -88,11 +95,13 @@ Limits:
 - ringstream transcodes "Audio packets (G.711 μ-law from Ring)" to AAC. ring-client-api says Ring answers "opus or pcmu". So a bridge must handle both. — [ring-mqtt wiki: Video Streaming](https://github.com/tsightler/ring-mqtt/wiki/Video-Streaming); [streaming-session.ts](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/streaming/streaming-session.ts)
 
 **Stream start-up behavior (relevant to frame grabs)**
+
 - "Ring hands over a backlog when a session opens — several seconds of it on a doorbell. … ringstream drains the backlog and re-anchors on the **newest** complete keyframe, so playback starts near the live edge instead of seconds in the past." — [ringstream README §2](https://github.com/tsightler/ring-mqtt/blob/996be5b73537d845f9176eef6efcf5ed055be85e/ringstream/README.md)
 - Ring "only sends [SPS/PPS/VPS] in-band alongside each keyframe". "A Picture Loss Indication is sent to Ring at startup (and retried) so the first keyframe arrives promptly rather than on Ring's ~2-second cadence." — [ringstream README §1, §4](https://github.com/tsightler/ring-mqtt/blob/996be5b73537d845f9176eef6efcf5ed055be85e/ringstream/README.md)
 - Loss handling matters over the cloud relay: NACK/RTX recovery, an adaptive reorder buffer of 50–400 ms, and resync-to-keyframe on unrecoverable loss. — [ringstream README §6-8](https://github.com/tsightler/ring-mqtt/blob/996be5b73537d845f9176eef6efcf5ed055be85e/ringstream/README.md)
 
 **Session duration, concurrency, side effects**
+
 - ~10 min cap:
   - "Ring enforces a time limit on active live streams and terminates them, typically after approximately 10 minutes, although sometimes significantly less and sometimes a little more." — [ring-mqtt FAQ](https://github.com/tsightler/ring-mqtt/wiki/Frequently-Asked-Questions-(FAQ))
   - A Best Buy Q&A answer attributed to Ring staff says Live View "will automatically turn off after 10 minutes". This comes from a search-result summary, not a fetched page. — [Best Buy Q&A](https://www.bestbuy.com/site/questions/ring-indoor-1080p-security-camera-1st-gen-black/6375685/question/72eda12d-e936-3b5d-a84f-dfd1c06b8581)
@@ -112,6 +121,7 @@ Limits:
 - Mode gating: since ring-client-api 14.3.0 (2026-02-08), `startLiveCall` throws if `settings.live_view_disabled === true` (Modes). — [ring-camera.ts L432-442](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/ring-camera.ts#L432-L442)
 
 **Plan and E2EE**
+
 - Plan:
   - Live View itself does not require Ring Protect, per a Ring community page and a Ring staff community reply. Both come from search-result summaries, not fetched pages. — [Ring Community: Live View](https://community.ring.com/t/live-view-for-ring-video-doorbells-and-security-cameras/132513); [Ring Community: No Live View without Ring Protect](https://community.ring.com/t/no-live-view-without-ring-protect/31070)
   - Recording of live views needs a plan, and the user has Ring Multi. — [ring-mqtt FAQ](https://github.com/tsightler/ring-mqtt/wiki/Frequently-Asked-Questions-(FAQ))
@@ -122,6 +132,7 @@ Limits:
 - Official API: Ring's official developer platform also exposes a WebRTC live view. It is covered by the other researcher and not analysed here.
 
 ### Inferences
+
 - The protocol has stayed stable through 2025–2026 across three independent implementations. Ticket, websocket, offer/answer, trickle ICE, `activate_session`, and the 5 s ping are identical in TypeScript and both Go codebases. Porting the signaling half to C# (ClientWebSocket + HttpClient) is low risk. The hard part is the WebRTC media stack, not the signaling (see §4).
 - Every agent-initiated live view has three side effects on this user's Multi plan:
   - it creates an `on_demand` recording visible in the Ring app timeline;
@@ -132,6 +143,7 @@ Limits:
 - For H.265-capable models, offering only H.264 keeps the "Compatible" path. Ring then transcodes server-side (`stream_info.transcoding_reason: codec_mismatch`). That is simplest for a frame-grab pipeline.
 
 ### Gaps
+
 - No primary Ring document states the live-view cap. "~10 minutes" is community observation plus a Ring-staff Q&A snippet. `live_session.max_duration` in pushes was not observed.
 - No documented per-camera or per-account concurrent-session limit, and no documented behavior when the Ring app and the bridge view the same camera at once.
 - Which of the user's models negotiate H.265 (e.g., Battery Doorbell 2K Plus) is unverified. No source lists HEVC-capable models.
@@ -142,11 +154,13 @@ Limits:
 ## 2. Snapshot freshness and how to get a genuinely fresh image; time-to-first-frame
 
 ### Takeaway
+
 Wired cameras (Floodlight Cam Wired, Floodlight Cam Plus Wired) can produce an on-demand snapshot via `app-snaps.ring.com/snapshots/next/{id}?extras=force`. The image is roughly current: no more than about 10 s old.
 
 The Outdoor/Stick Up Cam comes in battery, plug-in and solar variants, so its class depends on the variant the user has and must be read from `power_mode`/battery fields. This is unverified for the user's unit.
 
 Battery cameras (Video Doorbell 4 and Battery Doorbell 2K Plus when on battery) differ:
+
 - Their snapshot timestamp refreshes only about every 10 min.
 - They cannot snapshot while recording or streaming.
 - Forcing a snapshot costs battery.
@@ -156,7 +170,9 @@ During motion they also cannot snapshot. The best image is then the push notific
 No community project grabs a frame from a live stream by default to get a "current" battery-cam image. The generic tool that does this is go2rtc's `/api/frame.jpeg`: start the stream, wait for a keyframe, transcode it to JPEG with ffmpeg, then stop. It works with Ring sources. No published time-to-first-frame measurements exist.
 
 ### Cited Findings
+
 **Freshness rules in code and wiki**
+
 - ring-client-api:
   - Snapshot lifetime is 10 s for normal cameras.
   - With `avoidSnapshotBatteryDrain` it is 600 s for battery cameras, because "battery cams only refresh timestamp every 10 minutes".
@@ -184,6 +200,7 @@ No community project grabs a frame from a live stream by default to get a "curre
   - For comparison, ring-client-api adds `extras=force` and `after-ms` to request a fresh image. — [ring-camera.ts L620-652](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/ring-camera.ts#L620-L652)
 
 **Frame-from-stream mechanisms**
+
 - go2rtc `GET /api/frame.jpeg?src=<stream>` — [go2rtc internal/mjpeg/mjpeg.go L27, L39-100](https://github.com/AlexxIT/go2rtc/blob/c245815e75e2a5fd60b4290f12bfc04e55a984d3/internal/mjpeg/mjpeg.go#L39-L100):
   - adds a keyframe consumer to the stream, which starts the producer;
   - takes the first keyframe ("init and first frame");
@@ -198,6 +215,7 @@ No community project grabs a frame from a live stream by default to get a "curre
   - A single-frame grab would use the same `streamVideo` with ffmpeg `-frames:v 1` output. That is inference: no example ships it.
 
 **Time-to-first-frame evidence (qualitative only)**
+
 - Start-up steps, each adding latency:
   1. ticket REST call;
   2. websocket and offer/answer, where ringstream allows up to 30 s for the answer — [main.go L268-276](https://github.com/tsightler/ring-mqtt/blob/996be5b73537d845f9176eef6efcf5ed055be85e/ringstream/main.go#L268-L276);
@@ -207,6 +225,7 @@ No community project grabs a frame from a live stream by default to get a "curre
 - Low-power devices "can take significantly longer to wake … and … cannot take a snapshot at all when they are recording/live streaming"; high-power devices respond "in a few milliseconds". — [ring-mqtt FAQ](https://github.com/tsightler/ring-mqtt/wiki/Frequently-Asked-Questions-(FAQ))
 
 ### Inferences
+
 - `get_current_image(camera)` should branch on power mode:
   - **Wired** (Floodlights, and the Stick Up Cam if it is the plug-in variant): use `snapshots/next/{id}?extras=force&after-ms=<now>`. It needs no stream, so there is no `on_demand` recording and no motion blinding. Return the image with its Ring timestamp.
   - **Battery** (both doorbells):
@@ -218,6 +237,7 @@ No community project grabs a frame from a live stream by default to get a "curre
 - Expected time-to-first-frame is a few seconds on wired cameras and longer on battery doorbells, because of the wake-up. This is inferred from the start-up steps above, not measured. The bridge should report measured latency per camera in tool results and logs so the design can be tuned.
 
 ### Gaps
+
 - No published or measured time-to-first-frame figures for Ring WebRTC sessions (wired or battery) were found. This needs a spike measurement on the user's cameras.
 - The exact battery-camera snapshot refresh cadence on 2025–2026 firmware is unverified. The "every 10 minutes" comes from a ring-client-api code comment, and `lite_24x7.frequency_secs` is user-configurable. No Ring documentation was found.
 - Whether `snapshots/next?extras=force` actually wakes a battery camera to take a new image, and its battery cost, is not documented. Community code simply avoids it.
@@ -227,7 +247,9 @@ No community project grabs a frame from a live stream by default to get a "curre
 ## 3. Battery-camera cost of live view and frame grabs; how ring-mqtt, Scrypted and Homebridge protect batteries
 
 ### Takeaway
+
 No source gives quantitative battery cost per live view. All three mature integrations treat live view on battery cameras as expensive and protect batteries the same way:
+
 - never keep a persistent stream or prebuffer;
 - never use interval snapshots on battery cameras by default;
 - fall back to cached or notification images;
@@ -236,6 +258,7 @@ No source gives quantitative battery cost per live view. All three mature integr
 Scrypted auto-stops sessions after 2 min unless refreshed.
 
 ### Cited Findings
+
 - Scrypted Ring README: "Do not enable prebuffer on Ring cameras and doorbells. The persistent live stream will cause motion event delivery to stop functioning. The persistent live stream will drain the battery faster than it can charge. The persistent live stream will also count against ISP bandwidth limits." — [scrypted plugins/ring/README.md](https://github.com/koush/scrypted/blob/78320e94ad977a77fa2bb201346b98630b8b1d47/plugins/ring/README.md)
 - Scrypted's `STREAM_TIMEOUT = 120000` (2 min). `resetStreamTimeout()` stops the session unless the consumer refreshes it (`refreshAt: Date.now() + STREAM_TIMEOUT`). — [scrypted camera.ts L16, L232-261, L433](https://github.com/koush/scrypted/blob/78320e94ad977a77fa2bb201346b98630b8b1d47/plugins/ring/src/camera.ts#L232-L261)
 - ring-mqtt:
@@ -250,6 +273,7 @@ Scrypted auto-stops sessions after 2 min unless refreshed.
 - The Battery Doorbell 2K Plus and Video Doorbell 4 qualify as "operatingOnBattery" (battery present and `power_mode !== 'wired'`) unless hard-wired with power mode set to wired. — [ring-camera.ts L127-129](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/ring-camera.ts#L127-L129)
 
 ### Inferences
+
 - Bridge battery guardrails for the two doorbells, consistent with the community consensus:
   1. Per-camera cooldown on fresh live frames, e.g., at most 1 per N minutes, configurable.
   2. Hard cap on live-session length (e.g., 60–120 s for agents, mirroring Scrypted's 2 min refresh model), with an explicit renew call.
@@ -260,6 +284,7 @@ Scrypted auto-stops sessions after 2 min unless refreshed.
 - If a doorbell is hard-wired (`power_mode: wired`), ring-client-api treats it as wired for snapshot rules. The bridge should read `power_mode` rather than infer from the model name.
 
 ### Gaps
+
 - No quantitative battery cost per live-view minute or per forced snapshot was found from Ring or the community.
 - Whether a quick live-view "peek" (under 10 s) costs much less than a long view, given that the wake/connect cost dominates, is unmeasured.
 
@@ -268,11 +293,13 @@ Scrypted auto-stops sessions after 2 min unless refreshed.
 ## 4. Implementation options in .NET vs. sidecars (SIPSorcery, FFmpeg, go2rtc, Scrypted, ringstream, ring-client-api)
 
 ### Takeaway
+
 **Licensing blocker for this user.** SIPSorcery is the only mature managed .NET WebRTC stack with H.264/H.265 depacketisers, DTLS-SRTP and ICE. Its license carries an "Additional Use Restriction", present since at least 2025-05-18: use, modification or distribution "inside Israel and the Occupied Territories is not permitted". The user's Ring account is in Israel. That the user, home and deployment are also in Israel is my inference. If so, SIPSorcery should be treated as unusable. This is a factual reading of the license text, not legal advice. The `SIPSorceryMedia.FFmpeg` package is separately LGPL-2.1, but it depends on SIPSorcery anyway.
 
 The only other managed option found is tryAGI.WebRTC (MIT, .NET 10). It is "Experimental 0.x" and "not … a security-audited general WebRTC stack".
 
 Recommended shape: a .NET 10 MCP bridge that owns Ring auth and signaling tickets, plus a small media sidecar written in Go (pion). There are two reusable MIT-licensed choices:
+
 - **ringstream** (ring-mqtt 6.0.0) is already designed to be handed a signaling ticket by the process that owns the Ring session. It publishes RTSP.
 - **go2rtc** (Ring source since v1.9.13, 2025-12-14) gives `frame.jpeg`, MP4, HLS, WebRTC and RTSP out of the box. But it needs the Ring refresh token itself and does not persist rotated tokens. That conflicts with a .NET process that also uses the account.
 
@@ -281,7 +308,9 @@ A Node sidecar running ring-client-api + ffmpeg is the most battle-tested path. 
 Frame decoding in all variants is easiest via the ffmpeg CLI. From .NET that means FFMpegCore (MIT, pipe support).
 
 ### Cited Findings
+
 **SIPSorcery (C#)**
+
 - License restriction — [sipsorcery LICENSE.md L18-31](https://github.com/sipsorcery-org/sipsorcery/blob/caa180d767c75668c9856419821df43c58db3f19/LICENSE.md):
   - Section 2, "Additional Use Restriction": "This software **must not be used** to further the apartheid policies of the state of Israel. Use, modification, or distribution **inside** Israel and the Occupied Territories is not permitted until the demands of the Boycott, Divestment and Sanctions (BDS) movement have been met …"
   - "In any instance where the BSD 3-Clause License conflicts with the above restriction, the above restriction shall be interpreted as superior".
@@ -296,6 +325,7 @@ Frame decoding in all variants is easiest via the ffmpeg CLI. From .NET that mea
   - DTLS-SRTP classes exist (2020 commit "Added header blocks to DTLS SRTP classes") — [GitHub API commits](https://api.github.com/repos/sipsorcery-org/sipsorcery/commits?path=LICENSE.md)
 
 **Other .NET options**
+
 - tryAGI.WebRTC 0.2.9 — [NuGet tryAGI.WebRTC](https://www.nuget.org/packages/tryAGI.WebRTC):
   - updated 2026-10-19; "WebRTC transport for .NET 10, authored from standards and licensed under MIT"
   - ICE: UDP checks, trickle, consent, but no mDNS or ICE restart
@@ -312,6 +342,7 @@ Frame decoding in all variants is easiest via the ffmpeg CLI. From .NET that mea
   - Source: [FFMpegCore GitHub](https://github.com/rosenbjerg/FFMpegCore)
 
 **go2rtc as a Ring sidecar**
+
 - Ring source added in v1.9.13 by @seydx: "supports Ring cameras with two-way audio". Config is `ring:?device_id=XXX&refresh_token=XXX`, plus `&snapshot` for snapshot-only mode. Accounts can also be added via WebUI with email/password/2FA. — [go2rtc internal/ring/README.md](https://github.com/AlexxIT/go2rtc/blob/c245815e75e2a5fd60b4290f12bfc04e55a984d3/internal/ring/README.md); [internal/ring/ring.go](https://github.com/AlexxIT/go2rtc/blob/c245815e75e2a5fd60b4290f12bfc04e55a984d3/internal/ring/ring.go)
   - The code also requires `camera_id` ("ring: wrong query" if `refresh_token`, `device_id` or `camera_id` is missing). — [client.go L33-39](https://github.com/AlexxIT/go2rtc/blob/c245815e75e2a5fd60b4290f12bfc04e55a984d3/pkg/ring/client.go#L33-L39)
 - Releases: v1.9.13 published 2025-12-14; v1.9.14 (latest) 2026-01-19. — [GitHub releases API](https://api.github.com/repos/AlexxIT/go2rtc/releases); [v1.9.13](https://github.com/AlexxIT/go2rtc/releases/tag/v1.9.13)
@@ -325,6 +356,7 @@ Frame decoding in all variants is easiest via the ffmpeg CLI. From .NET that mea
 - ring-mqtt is listed among go2rtc integrations, and ring-mqtt 5.x used werift + go2rtc. — [go2rtc README L506](https://github.com/AlexxIT/go2rtc/blob/c245815e75e2a5fd60b4290f12bfc04e55a984d3/README.md); [ring-mqtt CHANGELOG v5.9.3](https://github.com/tsightler/ring-mqtt/blob/0a34496f4d583e663e1fa7136f6d4602c208e57f/docs/CHANGELOG.md)
 
 **ringstream (Go, ring-mqtt 6.0.0, MIT) — ticket-handoff design**
+
 - Design: "ring-mqtt holds the authenticated Ring session, so it stays the only thing that can mint a signaling ticket; this carries the request to it and the camera list back." — [ringstream/control.go L13-17](https://github.com/tsightler/ring-mqtt/blob/996be5b73537d845f9176eef6efcf5ed055be85e/ringstream/control.go#L13-L17)
 - Flags — [session.go L121-138](https://github.com/tsightler/ring-mqtt/blob/996be5b73537d845f9176eef6efcf5ed055be85e/ringstream/session.go#L121-L138):
   - `-daemon` with `-control-url ws://127.0.0.1:51883/ringstream`
@@ -336,14 +368,17 @@ Frame decoding in all variants is easiest via the ffmpeg CLI. From .NET that mea
 - Maturity: v6.0.0 exists as a commit on `dev` dated 2026-10-20, with no tag yet. — [ring-mqtt dev commits](https://github.com/tsightler/ring-mqtt/commits/dev)
 
 **Node sidecar (ring-client-api)**
+
 - ring-client-api is MIT licensed and uses werift 0.24.4 for WebRTC. — [package.json L76](https://github.com/dgreif/ring/blob/925a3aa29a8b2ac8aa491d0eb045e520db079b33/packages/ring-client-api/package.json)
 - It provides `streamVideo`, `recordToFile`, `startLiveCall`, return audio, and HLS examples (§2).
 - It is the most actively maintained Node base: 14.3.0 released 2026-02-08, with commits through 2026-10-22. — [npm](https://registry.npmjs.org/ring-client-api)
 
 **Scrypted**
+
 - The Scrypted Ring plugin depends on a fork, `@koush/ring-client-api` (`file:../../external/ring-client-api`), plus `@scrypted/prebuffer-mixin`, `@scrypted/snapshot` and `@scrypted/webrtc`. It is a full home-automation server, not a lightweight sidecar. — [scrypted plugins/ring/package.json](https://github.com/koush/scrypted/blob/78320e94ad977a77fa2bb201346b98630b8b1d47/plugins/ring/package.json)
 
 ### Inferences
+
 **Effort and risk comparison** (inference based on the evidence above)
 
 | Option | Effort | Risk / notes |
@@ -363,6 +398,7 @@ Frame decoding in all variants is easiest via the ffmpeg CLI. From .NET that mea
 - Ship an LGPL ffmpeg build, or document GPL implications, if ffmpeg is redistributed. This is a standard FFmpeg licensing concern and was not researched here.
 
 ### Gaps
+
 - tryAGI.WebRTC has no evidence of interoperating with Ring or AWS-KVS-style WebRTC endpoints. A spike is required.
 - No maintained .NET libwebrtc (native) wrapper was found. Microsoft's MixedReality-WebRTC status was not re-verified in this pass.
 - ringstream's control-socket message schema beyond `ticket_request`/`ticket`/`cameras` was not fully read.
@@ -374,13 +410,16 @@ Frame decoding in all variants is easiest via the ffmpeg CLI. From .NET that mea
 ## 5. Delivering live video and frames to MCP clients
 
 ### Takeaway
+
 MCP has no video content type. The 2026-07-28 spec's `ContentBlock` is text, image, audio, `resource_link`, or embedded resource. Claude's vision input accepts only JPEG/PNG/GIF/WebP, and animated GIFs use the first frame only.
 
 For agent consumption, use:
+
 - (a) one fresh JPEG for most questions, as the default;
 - (b) a burst of a few downscaled JPEGs when motion or sequence matters.
 
 For human viewing, use:
+
 - (c) a short MP4 as a `resource_link` or embedded blob;
 - (e) an MCP Apps viewer, which renders in claude.ai web, ChatGPT, VS Code and Goose.
 
@@ -389,7 +428,9 @@ The official ext-apps `video-resource-server` example plays an MP4 delivered as 
 A "pseudo-live" App can poll an app-only `get_live_frame` tool through `tools/call`, which keeps all media inside the authenticated MCP channel. Real HLS or WebRTC streams (d) need declared CSP origins plus a publicly reachable, authenticated endpoint. That is the weakest option for privacy.
 
 ### Cited Findings
+
 **MCP content model (spec 2026-07-28)**
+
 - `export type ContentBlock = TextContent | ImageContent | AudioContent | ResourceLink | EmbeddedResource;` — [schema/2026-07-28/schema.ts L2305-2306](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/dae694f61a31f7a3ec2af3aff709e11f70f61e48/schema/2026-07-28/schema.ts#L2305-L2306)
 - Tool results may contain image (`data` base64 + `mimeType`), audio, `resource_link` ("a URI that can be subscribed to or fetched by the client"), and embedded resources. All support `annotations` (audience, priority). — [server/tools.mdx L405-475](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/dae694f61a31f7a3ec2af3aff709e11f70f61e48/docs/specification/2026-07-28/server/tools.mdx#L405-L475)
 - 2026-07-28 changes relevant to live sessions — [changelog.mdx](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/dae694f61a31f7a3ec2af3aff709e11f70f61e48/docs/specification/2026-07-28/changelog.mdx):
@@ -399,6 +440,7 @@ A "pseudo-live" App can poll an app-only `get_live_frame` tool through `tools/ca
 - The spec index describes MCP Apps as "Interactive UI elements (charts, forms, video players) rendered inline within conversations". — [2026-07-28/index.mdx L86-87](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/dae694f61a31f7a3ec2af3aff709e11f70f61e48/docs/specification/2026-07-28/index.mdx)
 
 **MCP Apps (SEP-1865, "Stable (2026-01-26)")**
+
 - Basics: UI is served as `ui://` resources with MIME `text/html;profile=mcp-app` and rendered in sandboxed iframes. — [ext-apps specification/2026-01-26/apps.mdx L1-12, L268-270](https://github.com/modelcontextprotocol/ext-apps/blob/266a9e3b70dbd4a4f0546dda95da2a2c1a8be4b7/specification/2026-01-26/apps.mdx)
 - Default CSP when none is declared: `connect-src 'none'`, `media-src 'self' data:`, `img-src 'self' data:`. "Host MAY further restrict but MUST NOT allow undeclared domains". — [apps.mdx L272-286](https://github.com/modelcontextprotocol/ext-apps/blob/266a9e3b70dbd4a4f0546dda95da2a2c1a8be4b7/specification/2026-01-26/apps.mdx)
 - Declarable CSP fields — [apps.mdx L110-160](https://github.com/modelcontextprotocol/ext-apps/blob/266a9e3b70dbd4a4f0546dda95da2a2c1a8be4b7/specification/2026-01-26/apps.mdx):
@@ -417,6 +459,7 @@ A "pseudo-live" App can poll an app-only `get_live_frame` tool through `tools/ca
 - "Remote hosts like Claude.ai cannot reach `localhost`". Testing a local server requires a public tunnel such as cloudflared. — [ext-apps docs/testing-mcp-apps.md L78](https://github.com/modelcontextprotocol/ext-apps/blob/266a9e3b70dbd4a4f0546dda95da2a2c1a8be4b7/docs/testing-mcp-apps.md)
 
 **Which clients render what (as of 2026-10)**
+
 - ext-apps README: UIs "render inline in Claude, ChatGPT and any other compliant chat client". Linked host docs: ChatGPT, Claude, VS Code (blog 2026-01-26), Goose. — [ext-apps README L10, L86-89](https://github.com/modelcontextprotocol/ext-apps/blob/266a9e3b70dbd4a4f0546dda95da2a2c1a8be4b7/README.md)
 - Claude connectors doc, "Where connectors work" — [Claude docs: Get started with connectors](https://claude.com/docs/connectors/overview):
   - "claude.ai on the web: remote connectors, including MCP Apps that display interactive content in the conversation"
@@ -432,6 +475,7 @@ A "pseudo-live" App can poll an app-only `get_live_frame` tool through `tools/ca
   - no media/video-specific capability statement; no page date
 
 **Image cost for agents (Claude)** — all from [Claude docs: Vision](https://platform.claude.com/docs/en/build-with-claude/vision):
+
 - Formula: "An image … costs `⌈width / 28⌉ × ⌈height / 28⌉` visual tokens".
 - Tiers:
   - High-resolution (Claude 4.7 and later): max long edge 2,576 px, max 4,784 visual tokens.
@@ -447,6 +491,7 @@ A "pseudo-live" App can poll an app-only `get_live_frame` tool through `tools/ca
 - People identification: "Claude cannot be used to name people in images and refuses to do so".
 
 ### Inferences
+
 **Option comparison for this bridge.** Token counts are computed from the documented formula. Clip sizes are illustrative.
 
 | Option | Agent can "see" it? | Human can see it? | Cost | Privacy | Verdict |
@@ -469,6 +514,7 @@ A "pseudo-live" App can poll an app-only `get_live_frame` tool through `tools/ca
 - Deployment consequence: a home-only deployment, a local stdio server with no tunnel, gets an App viewer on Claude only if Claude Desktop renders MCP Apps for local servers. The sources conflict on this point (see Gaps). Without it, local-only users get (a) and (b) image blocks but no live viewer. VS Code and Goose are local alternatives listed by ext-apps.
 
 ### Gaps
+
 - **App-initiated polling limits (blocks the v1 viewer).** No source was found on whether claude.ai or ChatGPT throttle, rate-limit or approval-prompt app-initiated `tools/call` requests. The recommended v1 viewer polls `get_live_frame` at 1–2 fps. If hosts throttle these calls or require per-call approval, that viewer will not work and the MP4-blob pattern (v2) becomes the fallback.
 - **Claude Desktop + local server + MCP Apps.** The connectors doc lists MCP Apps only for claude.ai web, while the ext-apps quickstart says Views render in Claude Desktop. Whether Desktop renders Apps from a local (stdio/MCPB) server is unresolved, and it decides whether a home-only deployment can have a viewer at all.
 - No primary documentation was found on how Claude Desktop, Claude Code or ChatGPT render `resource_link` pointing to `video/mp4`, or embedded video resources outside an App.
@@ -481,11 +527,13 @@ A "pseudo-live" App can poll an app-only `get_live_frame` tool through `tools/ca
 ## 6. Privacy and security of exposing live streams and frames
 
 ### Takeaway
+
 A live camera feed of the home is the most sensitive capability in the bridge. The safest design keeps Ring media inside the authenticated MCP channel: image blocks, embedded resources, and app-only tools. It does not publish URLs. Any local media server (go2rtc, ringstream RTSP) must bind to localhost with auth, because the defaults are open.
 
 Every live view is also visible to the household as a Ring `on_demand` recording, which is useful as an audit trail. Agent-triggered live view should require explicit user consent and be rate-limited.
 
 ### Cited Findings
+
 - go2rtc defaults: HTTP API `listen: ":1984"` on all interfaces, `username: ""` (no Basic auth), and `local_auth` false by default. It can bind `127.0.0.1:1984` or a unix socket, and `allow_paths` can restrict endpoints, e.g. only `/api/frame.jpeg`. — [go2rtc internal/api/README.md](https://github.com/AlexxIT/go2rtc/blob/c245815e75e2a5fd60b4290f12bfc04e55a984d3/internal/api/README.md); [go2rtc README L462-480](https://github.com/AlexxIT/go2rtc/blob/c245815e75e2a5fd60b4290f12bfc04e55a984d3/README.md)
 - go2rtc's `/api/ring` accepts `email`, `password` and `code`, or a `refresh_token`, as URL query parameters to list devices. — [internal/ring/ring.go](https://github.com/AlexxIT/go2rtc/blob/c245815e75e2a5fd60b4290f12bfc04e55a984d3/internal/ring/ring.go)
 - ringstream RTSP: `-rtsp-user`/`-rtsp-pass`, where "empty disables authentication"; it listens on `:8554` by default. — [ringstream/session.go L123-125](https://github.com/tsightler/ring-mqtt/blob/996be5b73537d845f9176eef6efcf5ed055be85e/ringstream/session.go#L123-L125)
@@ -502,7 +550,9 @@ Every live view is also visible to the household as a Ring `on_demand` recording
 - MCP 2026-07-28 tightens OAuth: `iss` validation (RFC 9207), issuer-bound client credentials, and `application_type` in DCR. — [changelog.mdx minor changes 7-9](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/dae694f61a31f7a3ec2af3aff709e11f70f61e48/docs/specification/2026-07-28/changelog.mdx)
 
 ### Inferences
+
 **Recommended controls**
+
 1. Bind all media sidecars (go2rtc/ringstream) to `127.0.0.1` or a unix socket, with credentials. Only the .NET bridge talks to them.
 2. Expose no raw stream URLs to the model. If an App needs a stream, mint per-session, short-TTL (e.g., ≤ 2 min), single-viewer signed tokens bound to the stream handle. Restrict CORS to the host's App origin (`*.claudemcpcontent.com` for Claude). Revoke on `stop_live_view`.
 3. Gate `start_live_view` and `fresh=true` frame grabs:
@@ -515,6 +565,7 @@ Every live view is also visible to the household as a Ring `on_demand` recording
 7. In-channel delivery does not remove internet exposure on claude.ai. Remote hosts can't reach localhost, so a claude.ai deployment requires the MCP server itself to be internet-reachable, e.g., via a tunnel. The protection then rests on the MCP endpoint's OAuth (2026-07-28 rules: `iss` validation, issuer-bound credentials), not on network locality. Treat the tunnel endpoint as a high-value target: strong OAuth, a short token lifetime, and no unauthenticated health or debug routes that leak frames.
 
 ### Gaps
+
 - No Ring policy statement was found on third-party live viewing or notification of live-view sessions to other household members. The ToS/legal side is covered in `legal_tos_privacy_risk.md` from the earlier pass.
 - Host-side retention of tool-result images (claude.ai, ChatGPT transcripts) was not researched in detail.
 - Israeli privacy-law implications of recording or AI-processing public-facing camera footage (passers-by) were not researched.
