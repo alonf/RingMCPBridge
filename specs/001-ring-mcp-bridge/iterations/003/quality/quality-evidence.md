@@ -99,3 +99,15 @@ The local coverage run used SQLite, disposable SQL Server and Azurite services, 
 The media regression reproduced a grant issued for a pending clip. It now checks that a pending writer issues no ticket, and checks the exact stored bytes, duration and frame count if two encodings compete. A media-only requester received the same refusal for existing and missing event IDs. A receiver needed its own camera approval and item grant to download. Seven missing clips returned a retryable availability error and the next valid request succeeded under the same hourly limit. Owner browser playback and receiver downloads have separate audit operations. [Staging and missing-clip audit](../../../../../bridge/test/host/recorded-capture.test.ts) · [Paired camera playback and quota](../../../../../bridge/test/host/paired-camera.test.ts) · [Separate receiver](../../../../../bridge/test/scenarios/event-handoff-scenario.ts)
 
 The V02 field checks are blocked in 003 and carried to the [004 seed](../../../iteration-004-seed.md). The owner will schedule the real ChatGPT and Claude recovery check. Production remains in monitored use on the previously deployed revision.
+
+## December 1 rework for the two findings from Claude's partial review
+
+| Finding | Failing regression commit | Fix commit | Observed result |
+| --- | --- | --- | --- |
+| Live frames without a complete clip | `779028b` | `0eda3ad` | With a seven-clip hourly allowance, seven failed streams consumed the seven slots. Two further requests returned `RATE_LIMITED` without starting another stream. Confirmed pre-stream failures returned their reservations. The existing recorded-event test also retained its refund. |
+| Ring session opening and battery accounting | `fa0f4c3` | `9e13315` | Ring refusing to open a session released the battery reservation. A failure after Ring opened the session retained it, and the next attempt hit the battery guard. |
+| Clip and key-frame transfer size | `5579b83` | `8f4717c` | The connector sent a 33,554,432-byte reply with eight frames and the core received the exact bytes. At 33,554,433 bytes the core schema refused the reply. The connector returned `MEDIA_TOO_LARGE` for both live and recorded sources, with the corresponding capture-start flag. |
+
+At product commit `9e13315`, the local coverage suite passed all 125 suites (1,924 tests passed, 28 skipped) with SQL Server, SQLite, Azurite and the schema baseline from `aa1bcdf`. Coverage was 94.48% of lines and 87.09% of branches. All 150 browser checks passed. Type checking, lint, formatting and dependency boundaries passed. The two-reader dispatch test measured p95 of 12.6 ms across 24 events, within the 500 ms ceiling.
+
+The [next-round brief](rework-review-scope.md) includes the settings forms and their tests, delivery lookup failures, the per-client stream bound, failed clip quotas and the combined transfer size. Independent review of these changes is pending.
