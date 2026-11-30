@@ -22,6 +22,7 @@ export function registerMediaTool(
   limits: Record<"photo" | "clip" | "requests", ReadLimit>,
   logger: Logger,
   clock: Clock,
+  requesterCanRead: boolean,
   browserPlayback?: (uri: string) => string | undefined,
 ) {
   if (media.supportsDirect)
@@ -89,6 +90,7 @@ export function registerMediaTool(
               capture.name,
               clientId,
               signal,
+              requesterCanRead,
               () => {
                 transfer.dispatched = true;
               },
@@ -112,8 +114,10 @@ export function registerMediaTool(
                   message: "The camera could not provide this capture.",
                   retryable:
                     result.code === "RATE_LIMITED" ||
+                    result.code === "MEDIA_PENDING" ||
                     result.code === "RING_UNAVAILABLE" ||
                     result.code === "HOME_OFFLINE",
+                  ...(result.code === "MEDIA_PENDING" && { retry_after_s: 2 }),
                   ...("cachedAt" in result &&
                     result.cachedAt !== undefined && {
                       details: { cached_as_of: formatUtc(result.cachedAt) },
@@ -229,9 +233,15 @@ export function registerMediaTool(
       ]);
       const transfer = { started: false };
       try {
-        const result = await media.share(input.data, clientId, signal, () => {
-          transfer.started = true;
-        });
+        const result = await media.share(
+          input.data,
+          clientId,
+          signal,
+          requesterCanRead,
+          () => {
+            transfer.started = true;
+          },
+        );
         if (!result) {
           allowance.release();
           return errorResult(

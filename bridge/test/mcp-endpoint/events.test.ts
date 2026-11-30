@@ -2,6 +2,7 @@
 // type in both protocol eras, a subscription verified and answered, the refusals mapped to the
 // guide's errors (-32015 for a callback that fails verification), a client without the read scope
 // refused before any method runs, and nothing served without Delivery.
+import { createHmac } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import { serve } from "@hono/node-server";
 import { ProtocolError } from "@modelcontextprotocol/client";
@@ -262,6 +263,7 @@ async function onTheWire(
   era: ProtocolEra,
   method: string,
   token = "good",
+  methodParams?: Record<string, unknown>,
 ): Promise<{ status: number; answer: WireAnswer }> {
   const legacy = era === "legacy";
   const initialize = {
@@ -285,7 +287,9 @@ async function onTheWire(
       jsonrpc: "2.0",
       id: 1,
       method,
-      ...(legacy && method !== "initialize" ? {} : { params }),
+      ...(legacy && method !== "initialize" && !methodParams
+        ? {}
+        : { params: { ...params, ...methodParams } }),
     }),
   });
   const text = await response.text();
@@ -645,6 +649,77 @@ describe("MCP Events on the endpoint", () => {
 
     expect(status).toBe(HTTP_FORBIDDEN);
     expect(harness.sent).toHaveLength(0);
+  });
+
+  it.each(ERAS)(
+    "denies a valid subscribe without household read scope before attempting a callback (%s)",
+    async (era) => {
+      const harness = await start();
+      const sub = subscription();
+      const result = await onTheWire(
+        harness.url,
+        era,
+        sub.method,
+        "no-read",
+        sub.params,
+      );
+      expect(result.status).toBe(HTTP_FORBIDDEN);
+      expect(harness.sent).toEqual([]);
+    },
+  );
+
+  it("delivers signed events until the MCP client unsubscribes", async () => {
+    const harness = await start();
+    const { client } = await harness.connect("legacy");
+    const answer = await client.request(subscription(), ANY);
+    await client.request(subscription("https://" + HOST + "/control"), ANY);
+    const publish = (id: string, seq: number) => {
+      harness.delivery.eventStored({
+        event: {
+          event_id: id,
+          location_id: STANDARD_LOCATION_ID,
+          kind: "alarm.triggered",
+          priority: "HIGH",
+          summary: "Test alarm",
+          occurred_at: START,
+          stored_at: START,
+          received_at: START,
+          late: false,
+          seq,
+        },
+        epoch: 1,
+      });
+    };
+    const calls = (id: string) =>
+      harness.sent.filter((r) => r.headers["webhook-id"] === id);
+    publish("before-unsubscribe", 1);
+    await expect.poll(() => calls("before-unsubscribe").length).toBe(2);
+    await client.request(
+      { method: "events/unsubscribe", params: { id: answer.id } },
+      ANY,
+    );
+    publish("after-unsubscribe", 2);
+    await expect
+      .poll(() =>
+        calls("after-unsubscribe").map((r) => new URL(r.url).pathname),
+      )
+      .toEqual(["/control"]);
+    for (const r of [
+      ...calls("before-unsubscribe"),
+      ...calls("after-unsubscribe"),
+    ]) {
+      const signed = [
+        r.headers["webhook-id"],
+        r.headers["webhook-timestamp"],
+        r.body,
+      ].join(".");
+      expect(r.headers["webhook-signature"]).toBe(
+        "v1," +
+          createHmac("sha256", Buffer.from(SECRET.slice(6), "base64"))
+            .update(signed)
+            .digest("base64"),
+      );
+    }
   });
 
   it("ends a subscription, and ends it again without complaint", async () => {

@@ -52,6 +52,21 @@ function item(row: SqlRow): MediaItem {
     expiresAt: Number(row.expires_at),
   };
 }
+function cacheKey(
+  key: Omit<EventMediaKey, "capturedAt">,
+  representation?: string,
+) {
+  const parts = [
+    key.householdId,
+    key.cameraId,
+    key.eventId,
+    key.kind,
+    key.hasSound,
+  ];
+  if (representation) parts.push(representation);
+  return createHash("sha256").update(JSON.stringify(parts)).digest("hex");
+}
+
 async function* checkedChunks(content: MediaContent, signal: AbortSignal) {
   const body = content.body;
   const iterator =
@@ -114,11 +129,12 @@ export class EventMedia {
     key: EventMediaKey,
     load: (signal: AbortSignal) => Promise<MediaContent>,
     signal: AbortSignal,
+    representation?: string,
   ): Promise<MediaItem> {
     // The request owns its wait. Once claimed, the core owns the upload.
     const claimSignal = AbortSignal.any([signal, this.#shutdown.signal]);
     claimSignal.throwIfAborted();
-    const work = this.claimAndStage(key, load, claimSignal);
+    const work = this.claimAndStage(key, load, claimSignal, representation);
     this.#staging.add(work);
     const tracked = work.finally(() => {
       this.#staging.delete(work);
@@ -135,6 +151,7 @@ export class EventMedia {
     key: EventMediaKey,
     load: (signal: AbortSignal) => Promise<MediaContent>,
     signal: AbortSignal,
+    representation?: string,
   ): Promise<MediaItem> {
     const { householdId, cameraId, eventId, kind, hasSound, capturedAt } = key;
     if (
@@ -155,9 +172,7 @@ export class EventMedia {
       );
     if (kind === "frame" && hasSound)
       throw new RangeError("A frame cannot contain audio.");
-    const cacheKey = createHash("sha256")
-      .update(JSON.stringify([householdId, cameraId, eventId, kind, hasSound]))
-      .digest("hex");
+    const identity = cacheKey(key, representation);
     const id = randomUUID();
     const row = await this.#store.transaction(async (tx) => {
       await tx.run(
@@ -167,7 +182,7 @@ export class EventMedia {
           onConflict: "ignore",
           values: {
             media_id: id,
-            cache_key: cacheKey,
+            cache_key: identity,
             location_id: householdId,
             device_id: cameraId,
             event_id: eventId,
@@ -186,7 +201,7 @@ export class EventMedia {
       return tx.get(
         {
           sql: "SELECT * FROM media WHERE cache_key=@key",
-          params: { key: cacheKey },
+          params: { key: identity },
         },
         signal,
       );
@@ -272,13 +287,9 @@ export class EventMedia {
   ): Promise<MediaItem | undefined> {
     const row = await this.#store.get(
       {
-        sql: "SELECT * FROM media WHERE location_id=@home AND device_id=@camera AND event_id=@event AND kind=@kind AND has_sound=@sound AND status IN ('pending','ready') AND expires_at>@now",
+        sql: "SELECT * FROM media WHERE cache_key=@key AND status IN ('pending','ready') AND expires_at>@now",
         params: {
-          home: key.householdId,
-          camera: key.cameraId,
-          event: key.eventId,
-          kind: key.kind,
-          sound: Number(key.hasSound),
+          key: cacheKey(key),
           now: this.#clock.now(),
         },
       },

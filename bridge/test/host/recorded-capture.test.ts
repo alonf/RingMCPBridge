@@ -109,7 +109,7 @@ async function rig(clip?: string) {
     hasSound: false,
   };
   const capture = () =>
-    handoff.direct({ event_id: "event" }, "get_clip", "one", signal);
+    handoff.direct({ event_id: "event" }, "get_clip", "one", signal, true);
   return { media, db, key, capture };
 }
 it("waits for an existing event clip claim before granting access", async () => {
@@ -163,7 +163,7 @@ it("returns the exact bytes described by the capture when a different representa
   if (result.status !== "ready") throw new Error("Missing clip");
   expect(result.data.media_id).not.toBe(winner.id);
   expect(await media.read(result.data.media_id, 0, 1, signal)).toEqual(
-    Buffer.from("a"),
+    Uint8Array.of(97),
   );
   expect((await media.find(key, signal))?.id).toBe(winner.id);
   expect(await capture()).toMatchObject({

@@ -20,6 +20,7 @@
             "RING_UNAVAILABLE",
             "RING_REJECTED",
             "BATTERY_GUARD",
+            "MEDIA_PENDING",
             "SNAPSHOT_BLOCKED",
             "CONFIRMATION_INVALID",
             "ACTION_DISABLED",

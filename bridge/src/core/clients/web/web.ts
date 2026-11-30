@@ -265,6 +265,7 @@ export class Web {
       ADMIN_PATHS.signOut,
       ADMIN_PATHS.theme,
       MEDIA_SETTINGS,
+      "/admin/event-rule",
       DELETE_MEDIA,
     ]) {
       app.use(
@@ -382,15 +383,32 @@ export class Web {
     );
     const rule = parsed.success && parsed.data?.[0];
     if (!rule) return context.text("Invalid event rule.", 400);
-    const result = await media.changeRule(
-      rule,
-      action === "inherit",
-      revision,
-      AbortSignal.timeout(MANAGER_TIMEOUT_MS),
-    );
-    this.#sessions.tell(checked.session.id, {
-      kind: result === "stale" ? "media_save_stale" : "media_saved",
-    });
+    try {
+      const result = await media.changeRule(
+        rule,
+        action === "inherit",
+        revision,
+        AbortSignal.timeout(MANAGER_TIMEOUT_MS),
+      );
+      this.#sessions.tell(checked.session.id, {
+        kind: result === "stale" ? "media_save_stale" : "media_saved",
+      });
+    } catch (error) {
+      if (error instanceof MediaDenied) return context.text(error.message, 400);
+      if (!(
+        error instanceof MediaSettingsUnavailable ||
+        error instanceof QueryLayerError ||
+        isTimeout(error)
+      ))
+        throw error;
+      this.#logger.error("web_event_rule_save_failed", { location_id }, error);
+      this.#sessions.tell(checked.session.id, {
+        kind:
+          error instanceof MediaSettingsUnavailable
+            ? "media_save_unavailable"
+            : "media_save_unknown",
+      });
+    }
     return context.redirect(ADMIN_PATH + "#cameras", HTTP_SEE_OTHER);
   }
   async #cameraChange(context: WebContext): Promise<Response> {

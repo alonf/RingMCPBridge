@@ -1,6 +1,6 @@
 import { rulesRevision } from "../../access/settings/index.ts";
 import type { EventRule } from "../../../utilities/config/index.ts";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { DirectRead } from "../../../connector/clients/core-link/messages/index.ts";
 import type { DirectResult } from "../../clients/connector-link/messages/index.ts";
 import { readFile } from "node:fs/promises";
@@ -55,6 +55,7 @@ const denialReasons = {
   item_unavailable: "The event media item is no longer available.",
   item_grant_invalid: "The item grant expired or no longer matches.",
   recorded_sound_disabled: "Recorded sound is disabled for this camera.",
+  requester_missing_read: "Requester lacks household read access.",
   household_unknown: "Household is unknown.",
   camera_unknown: "Camera is unknown.",
   device_not_camera: "Device is not a camera or doorbell.",
@@ -270,12 +271,13 @@ export class MediaHandoff {
     tool: CaptureTool,
     client: string,
     requestSignal: AbortSignal,
+    requesterCanRead: boolean,
     onDispatch?: () => void,
   ) {
     const signal = AbortSignal.any([requestSignal, this.deps.lifetime.signal]);
     signal.throwIfAborted();
     return this.deps.lifetime.track(
-      this.capture(input, tool, client, signal, onDispatch),
+      this.capture(input, tool, client, signal, requesterCanRead, onDispatch),
     );
   }
   private async capture(
@@ -283,9 +285,24 @@ export class MediaHandoff {
     tool: CaptureTool,
     client: string,
     signal: AbortSignal,
+    requesterCanRead: boolean,
     onDispatch?: () => void,
   ) {
     const deps = this.deps;
+    if (input.event_id && !requesterCanRead) {
+      await deps.tickets.audit(
+        {
+          event_id: input.event_id,
+          requester: client,
+          receiver: client,
+          operation: "share",
+          outcome: "denied",
+          denialReason: "requester_missing_read",
+        },
+        signal,
+      );
+      throw denied("requester_missing_read");
+    }
     const event = input.event_id
       ? await deps.locateEvent?.(input.event_id, signal)
       : undefined;
@@ -298,24 +315,26 @@ export class MediaHandoff {
       return { status: "unavailable", code: "NOT_FOUND" } as const;
     const home = camera.location_id,
       device = camera.device_id;
+    const auditFailure = (outcome: "denied" | "incomplete", reason: string) =>
+      deps.tickets.audit(
+        {
+          location_id: home,
+          device_id: device,
+          requester: client,
+          receiver: client,
+          ...(input.event_id && { event_id: input.event_id }),
+          operation: "share",
+          outcome,
+          denialReason: reason,
+        },
+        AbortSignal.timeout(30_000),
+      );
     const captureAccess = async () => {
       try {
         return await this.access(home, device, client, signal);
       } catch (error) {
-        if (error instanceof MediaDenied)
-          await deps.tickets.audit(
-            {
-              location_id: home,
-              device_id: device,
-              requester: client,
-              receiver: client,
-              ...(input.event_id && { event_id: input.event_id }),
-              operation: "share",
-              outcome: "denied",
-              ...(error.reason && { denialReason: error.reason }),
-            },
-            AbortSignal.timeout(30000),
-          );
+        if (error instanceof MediaDenied && error.reason)
+          await auditFailure("denied", error.reason);
         throw error;
       }
     };
@@ -368,31 +387,65 @@ export class MediaHandoff {
       if (
         current.policy.generation !== access.policy.generation ||
         current.approval !== access.approval
-      )
+      ) {
+        await auditFailure("denied", "approval_changed");
         throw denied("approval_changed");
+      }
     };
     await verify();
-    if (
-      (result.hasSound && !access.policy.sound) ||
-      (tool === "get_clip" && !result.clip)
-    )
+    if (result.hasSound && !access.policy.sound) {
+      await auditFailure("denied", "recorded_sound_disabled");
       throw denied("recorded_sound_disabled");
+    }
+    if (
+      tool === "get_clip" &&
+      (!result.clip || result.duration === undefined)
+    ) {
+      await auditFailure("incomplete", "clip_unavailable");
+      return {
+        status: "unavailable",
+        code: "RING_UNAVAILABLE",
+        captureStarted: false,
+      } as const;
+    }
+    let capturedAt = result.capturedAt;
     const captureId = input.event_id ?? randomUUID();
     let uri: string | undefined, itemId: string | undefined;
     if (result.clip && tool === "get_clip") {
       const bytes = Buffer.from(result.clip, "base64");
-      const item = await deps.media.stage(
-        {
-          householdId: home,
-          cameraId: device,
-          eventId: captureId,
-          kind: "clip",
-          capturedAt: result.capturedAt,
-          hasSound: !!result.hasSound,
-        },
-        () => Promise.resolve({ length: bytes.length, body: [bytes] }),
-        signal,
-      );
+      const key = {
+        householdId: home,
+        cameraId: device,
+        eventId: captureId,
+        kind: "clip" as const,
+        capturedAt: result.capturedAt,
+        hasSound: !!result.hasSound,
+      };
+      const writer = { started: false };
+      const load = () => {
+        writer.started = true;
+        return Promise.resolve({ length: bytes.length, body: [bytes] });
+      };
+      let item = await deps.media.stage(key, load, signal);
+      if (!writer.started && item.status === "ready") {
+        // A second producer may have encoded the exact event differently. Keep
+        // its original item and stage these bytes under their own stable identity.
+        const stored =
+          item.length === bytes.length
+            ? await deps.media.read(item.id, 0, item.length, signal)
+            : undefined;
+        if (!stored || !bytes.equals(stored)) {
+          const digest = createHash("sha256").update(bytes).digest("hex");
+          item = await deps.media.stage(key, load, signal, digest);
+        }
+      }
+      if (item.status !== "ready")
+        return {
+          status: "unavailable",
+          code: "MEDIA_PENDING",
+          captureStarted: false,
+        } as const;
+      capturedAt = item.capturedAt;
       await verify();
       const ticket = await deps.tickets.issue(
         item.id,
@@ -424,7 +477,7 @@ export class MediaHandoff {
       status: "ready",
       frames: result.frames,
       zone: access.zone,
-      capturedAt: result.capturedAt,
+      capturedAt,
       source: result.source,
       data: {
         device_id: device,
@@ -485,37 +538,44 @@ export class MediaHandoff {
     input: ShareRequest,
     requester: string,
     requestSignal: AbortSignal,
+    requesterCanRead: boolean,
     onStageStarted: () => void,
   ) {
     const { lifetime } = this.deps;
     const signal = AbortSignal.any([requestSignal, lifetime.signal]);
     signal.throwIfAborted();
     return lifetime.track(
-      this.shareApproved(input, requester, signal, onStageStarted).catch(
-        async (error: unknown) => {
-          if (error instanceof MediaDenied)
-            await this.deps.tickets.audit(
-              {
-                ...input,
-                receiver: input.receiver_id,
-                requester,
-                operation: "share",
-                outcome: "denied",
-                ...(error.reason && { denialReason: error.reason }),
-              },
-              AbortSignal.timeout(30_000),
-            );
-          throw error;
-        },
-      ),
+      this.shareApproved(
+        input,
+        requester,
+        signal,
+        requesterCanRead,
+        onStageStarted,
+      ).catch(async (error: unknown) => {
+        if (error instanceof MediaDenied)
+          await this.deps.tickets.audit(
+            {
+              ...input,
+              receiver: input.receiver_id,
+              requester,
+              operation: "share",
+              outcome: "denied",
+              ...(error.reason && { denialReason: error.reason }),
+            },
+            AbortSignal.timeout(30_000),
+          );
+        throw error;
+      }),
     );
   }
   private async shareApproved(
     input: ShareRequest,
     requester: string,
     signal: AbortSignal,
+    requesterCanRead: boolean,
     onStageStarted: () => void,
   ) {
+    if (!requesterCanRead) throw denied("requester_missing_read");
     const { location_id, device_id, event_id, receiver_id } = input;
     const access = await this.access(
       location_id,
@@ -684,6 +744,7 @@ export class MediaHandoff {
     outcome: "allowed" | "denied" | "incomplete" | "range_rejected",
     signal: AbortSignal,
     knownItem?: MediaItem,
+    operation: "fetch" | "owner_playback" = "fetch",
   ) {
     const item =
       knownItem ?? (await this.deps.media.auditIdentity(itemId, signal));
@@ -694,7 +755,7 @@ export class MediaHandoff {
         item: itemId,
         receiver,
         requester: receiver,
-        operation: "fetch",
+        operation,
         outcome,
         location_id: item.householdId,
         device_id: item.cameraId,
@@ -711,6 +772,7 @@ export class MediaHandoff {
     length: number,
     signal: AbortSignal,
     firstChunk = true,
+    operation: "fetch" | "owner_playback" = "fetch",
   ) {
     const bytes = await this.deps.media.read(item.id, start, length, signal);
     if (!bytes) throw denied("item_unavailable");
@@ -718,7 +780,14 @@ export class MediaHandoff {
     // item's retention and deletion state on every subsequent read.
     if (firstChunk) {
       await this.authorize(item.id, receiver, grant, signal);
-      await this.auditFetch(item.id, receiver, "allowed", signal, item);
+      await this.auditFetch(
+        item.id,
+        receiver,
+        "allowed",
+        signal,
+        item,
+        operation,
+      );
     }
     return bytes;
   }

@@ -290,11 +290,20 @@ export async function startCoreService(
   );
   const readItem =
     media &&
-    ((request: Request) =>
+    ((request: Request, operation: "fetch" | "owner_playback" = "fetch") =>
       downloads.track(
-        mediaDownload(request, media, issuer, downloadLimit, logger, downloads),
+        mediaDownload(
+          request,
+          media,
+          issuer,
+          downloadLimit,
+          logger,
+          downloads,
+          operation,
+        ),
       ));
-  const download = readItem && getRequestListener(readItem);
+  const download =
+    readItem && getRequestListener((request) => readItem(request));
   const mcp = new McpEndpoint(
     {
       resource: `${publicUrl}${MCP_PATH}`,
@@ -331,7 +340,7 @@ export async function startCoreService(
         playClip: async (id: string, request: Request) => {
           const itemRequest = browserPlayback.request(id, request);
           return itemRequest
-            ? readItem(itemRequest)
+            ? readItem(itemRequest, "owner_playback")
             : new Response(null, { status: 403 });
         },
       }),

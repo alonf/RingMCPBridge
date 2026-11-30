@@ -99,6 +99,8 @@ Ordinary sign-in at `/mcp` requests only `read`. Use the opt-in URL `https://<co
 
 The owner page shows **Effective access** for each receiving service on the selected camera. Expand **Recent denied media handoffs** to compare the UTC timestamp, source IDs and receiver with the request. An older row may have no recorded reason. A denied share from the signed-in requester means its token passed the tool's media-scope check.
 
+To request an event handoff, the signed-in requester needs both media scope and read access to the source household. The receiving service needs media scope, its own current credential and owner approval for that household and camera. A receiver can download its granted item with a media-only token. Owner browser playback is recorded separately from a receiver download.
+
 To check ChatGPT image delivery, call `test_media_image` on the approved household and camera. It returns a synthetic JPEG with three colored shapes and reads no camera footage. Then call `share_event_media` for a fresh recorded photo with ChatGPT itself as the approved receiver. For photos up to 1 MiB the MCP reply includes image content. Larger photos, clips and shares addressed to another receiver use the authenticated item URL. A browser opening the URL on its own does not supply the receiving service's credential.
 
 ### Direct camera reads, event preferences and battery reports

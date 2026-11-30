@@ -126,6 +126,7 @@ it("serves single ranges, reports unsatisfiable requests and requires a current 
       "range_rejected",
       expect.any(AbortSignal),
       item,
+      "fetch",
     );
   }
   media.auditFetch.mockClear();
@@ -137,6 +138,8 @@ it("serves single ranges, reports unsatisfiable requests and requires a current 
     "",
     "denied",
     expect.any(AbortSignal),
+    undefined,
+    "fetch",
   );
   const invalid = await mediaDownload(new Request(url), media, tokens, {
     take: () => ({ allowed: false, retryAfterS: 3600 }),
@@ -201,6 +204,7 @@ it("serves single ranges, reports unsatisfiable requests and requires a current 
     "denied",
     expect.any(AbortSignal),
     item,
+    "fetch",
   );
   expect(logger.error).toHaveBeenCalledWith(
     "media_download_failed",
@@ -256,6 +260,7 @@ it("reads a large download on demand and stops at cancellation", async () => {
     "incomplete",
     expect.any(AbortSignal),
     large,
+    "fetch",
   );
 });
 
@@ -295,6 +300,7 @@ it("audits a disconnect racing the last storage read exactly once with a live si
     "incomplete",
     expect.objectContaining({ aborted: false }),
     large,
+    "fetch",
   );
 });
 
@@ -334,6 +340,7 @@ it.each(["denied", "storage", "short", "timeout"] as const)(
       failure === "denied" ? "denied" : "incomplete",
       expect.any(AbortSignal),
       large,
+      "fetch",
     );
     expect(logger.error).toHaveBeenCalledWith(
       "media_download_failed",

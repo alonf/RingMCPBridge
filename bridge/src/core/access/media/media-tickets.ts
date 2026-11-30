@@ -92,7 +92,7 @@ export class MediaTickets {
       item?: string;
       receiver: string;
       requester: string;
-      operation: "share" | "fetch" | "test_image";
+      operation: "share" | "fetch" | "owner_playback" | "test_image";
       outcome: "allowed" | "denied" | "incomplete" | "range_rejected";
       location_id?: string;
       device_id?: string;

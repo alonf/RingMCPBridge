@@ -354,6 +354,34 @@ describe("Delivery: subscribing", () => {
 });
 
 describe("Delivery: pushing events", () => {
+  it("rejects an oversized outbound event without exposing its payload or delaying the next callback", async () => {
+    const test = await harness();
+    await test.subscribe("/hook");
+    const summary = "private-size-fixture".repeat(16000);
+    test.delivery.eventStored({
+      event: stored({ event_id: "too-large", summary }),
+      epoch: 1,
+    });
+    await expect
+      .poll(() =>
+        test.lines.some(
+          (line) =>
+            line.includes("delivery_event_not_sendable") &&
+            line.includes("too-large"),
+        ),
+      )
+      .toBe(true);
+    test.delivery.eventStored({
+      event: stored({ event_id: "normal" }),
+      epoch: 1,
+    });
+    await expect
+      .poll(() =>
+        test.eventsTo("/hook").map((request) => request.headers["webhook-id"]),
+      )
+      .toEqual(["normal"]);
+    expect(test.lines.join(" ")).not.toContain("private-size-fixture");
+  });
   it("pushes a HIGH event to the callback, signed, with the contract's event and the device's name", async () => {
     const test = await harness();
     await test.subscribe("/hook");

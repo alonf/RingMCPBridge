@@ -28,6 +28,7 @@ export async function mediaDownload(
   limit: Pick<ReadLimit, "take">,
   logger?: Pick<Logger, "error">,
   lifetime?: DownloadLifetime,
+  operation: "fetch" | "owner_playback" = "fetch",
 ) {
   const headers = new Headers({
     "cache-control": "private, no-store",
@@ -75,6 +76,8 @@ export async function mediaDownload(
             "",
             "denied",
             AbortSignal.timeout(READ_TIMEOUT_MS),
+            undefined,
+            operation,
           )
           .catch((error: unknown) =>
             logger?.error("media_audit_failed", { request_id: itemId }, error),
@@ -93,6 +96,8 @@ export async function mediaDownload(
         receiver,
         "denied",
         AbortSignal.timeout(READ_TIMEOUT_MS),
+        undefined,
+        operation,
       );
       return empty(404);
     }
@@ -108,6 +113,7 @@ export async function mediaDownload(
         "range_rejected",
         AbortSignal.timeout(READ_TIMEOUT_MS),
         item,
+        operation,
       );
       headers.set("content-range", "bytes */" + String(item.length));
       return empty(416);
@@ -126,6 +132,7 @@ export async function mediaDownload(
         size,
         chunkSignal,
         offset === range.start,
+        operation,
       );
       if (chunk.byteLength !== size) throw new Error("Incomplete media range.");
       return chunk;
@@ -155,6 +162,7 @@ export async function mediaDownload(
           outcome,
           AbortSignal.timeout(READ_TIMEOUT_MS),
           item,
+          operation,
         )
         .catch((error: unknown) =>
           logger?.error("media_audit_failed", { request_id: itemId }, error),
@@ -232,6 +240,7 @@ export async function mediaDownload(
           "denied",
           AbortSignal.timeout(READ_TIMEOUT_MS),
           authorizedItem,
+          operation,
         );
       } catch (auditError) {
         logger?.error("media_audit_failed", { request_id: itemId }, auditError);

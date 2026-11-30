@@ -396,6 +396,23 @@ describe("the event path, home to core", () => {
 
   it("loses nothing while the link is down for a minute: every event arrives, in order", async () => {
     const test = await rig();
+    const read = (client: string, cursor?: string) =>
+      test.core.inquiry.getEvents(
+        { kind: "doorbell.ding", ...(cursor && { cursor }) },
+        client,
+        never(),
+      );
+    const first = (await read("reader-one")).data.next_cursor;
+    test.push.press(test.doorbellId, "7400000000000000010", test.clock.now());
+    await driveUntil(
+      test.clock,
+      async () => (await test.events()).length === 1,
+    );
+    await driveUntil(test.clock, async () => (await backlog(test)) === 0);
+    const second = (await read("reader-two")).data.next_cursor;
+    expect(first).toBeTruthy();
+    expect(second).toBeTruthy();
+    expect(second).not.toEqual(first);
     test.link.down = true;
     test.pairs.at(-1)?.drop();
     await driveUntil(test.clock, () => !test.home.linkUp());
@@ -410,21 +427,25 @@ describe("the event path, home to core", () => {
       await driveFor(test.clock, 5_000);
     }
     await driveFor(test.clock, DOWN_MS - 15_000);
-    expect(await test.events()).toHaveLength(0);
+    expect(await test.events()).toHaveLength(1);
     expect(await backlog(test)).toBe(3);
 
     test.link.down = false;
     await driveUntil(
       test.clock,
-      async () => (await test.events()).length === 3,
+      async () => (await test.events()).length === 4,
     );
     await driveUntil(test.clock, async () => (await backlog(test)) === 0);
-    expect((await test.events()).map((row) => [row.event_id, row.seq])).toEqual(
-      [
-        [`${ids[0] ?? ""}-d`, 1],
-        [`${ids[1] ?? ""}-d`, 2],
-        [`${ids[2] ?? ""}-d`, 3],
-      ],
-    );
+    const replay = ids.map((id) => id + "-d");
+    for (const [client, cursor, expected] of [
+      ["reader-one", first, ["7400000000000000010-d", ...replay]],
+      ["reader-two", second, replay],
+    ] as const) {
+      const page = await read(client, cursor);
+      expect(page.data.events.map((event) => event.event_id)).toEqual(expected);
+      expect((await read(client, page.data.next_cursor)).data.events).toEqual(
+        [],
+      );
+    }
   });
 });

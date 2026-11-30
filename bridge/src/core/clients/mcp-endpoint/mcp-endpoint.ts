@@ -474,6 +474,7 @@ export class McpEndpoint {
         },
         this.#logger,
         this.#dependencies.clock,
+        canRead,
         (uri) => this.#dependencies.browserPlayback?.(uri, auth.token),
       );
     if (canRead && events !== undefined) {
