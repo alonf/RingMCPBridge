@@ -113,6 +113,7 @@ export async function inScratch<T>(work: (folder: string) => Promise<T>) {
 async function record(
   camera: RingClientCamera,
   start: <T>(fn: () => Promise<T>) => Promise<T>,
+  onOpenRejected: () => void,
   out: string,
   seconds: number,
   sound: boolean,
@@ -122,7 +123,13 @@ async function record(
   if (!open) throw new Error("Camera cannot stream.");
   let waiting = true;
   const call = await start(async () => {
-    const session = await open();
+    let session: Awaited<ReturnType<typeof open>>;
+    try {
+      session = await open();
+    } catch (error) {
+      onOpenRejected();
+      throw error;
+    }
     if (!waiting || signal.aborted) {
       session.stop();
       throw new Error("Capture was cancelled before Ring answered.");
@@ -339,6 +346,9 @@ export class DirectCapture {
         await record(
           camera,
           start,
+          () => {
+            capture.started = false;
+          },
           out,
           seconds,
           req.operation === "clip" && req.sound,
@@ -375,12 +385,12 @@ export class DirectCapture {
     } catch (error) {
       signal.throwIfAborted();
       if (error instanceof RingAdapterError && error.httpStatus === 403) {
-        capture.started = false;
+        if (req.operation === "frame") capture.started = false;
         return {
           status: "unavailable",
           code:
             req.operation === "frame" ? "SNAPSHOT_BLOCKED" : "RING_REJECTED",
-          captureStarted: false,
+          captureStarted: capture.started,
         };
       }
       return {
