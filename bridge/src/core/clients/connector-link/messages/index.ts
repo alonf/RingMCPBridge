@@ -15,6 +15,9 @@ export {
   mediaHeader,
   mediaReply,
   MEDIA_CHUNK_BYTES,
+  MAX_MEDIA_TRANSFER_BYTES,
+  fitsDirectMediaReply,
+  capturedFromCamera,
 } from "./media-reply.ts";
 
 /** The frame type names, and each message's schema and type. */

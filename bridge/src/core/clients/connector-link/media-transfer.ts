@@ -10,6 +10,7 @@ import {
   mediaHeader,
   mediaReply,
   MEDIA_CHUNK_BYTES,
+  MAX_MEDIA_TRANSFER_BYTES,
 } from "./messages/index.ts";
 
 type Result = Awaited<ReturnType<EventMediaSource>>;
@@ -52,7 +53,7 @@ export class MediaTransfer {
       limit:
         !("read" in key) && key.kind === "frame"
           ? 8 * 1024 * 1024
-          : 32 * 1024 * 1024,
+          : MAX_MEDIA_TRANSFER_BYTES,
       offset: 0,
       ...wait,
     };

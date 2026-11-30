@@ -81,6 +81,7 @@ The catalog includes `CONNECTOR_BUSY` for transfer contention, the thirteen of I
 | `RING_UNAVAILABLE` | Ring is down, slow or blocking the bridge (for example a 406); the circuit is open | yes, with backoff | `not_done` | 003 | IA §Error codes, OR §Failure modes row 3 |
 | `RING_REJECTED` | Ring answered but refused the command | no; fix the cause and prepare again | `not_done` | 003 | IA D8, IA §Rules surfaced 4 |
 | `BATTERY_GUARD` | a fresh frame or live session on a battery camera over its hourly cap | no; use the cached frame | - | 003 | IA §Error codes, FR-019, SC-008 |
+| `MEDIA_TOO_LARGE` | The encoded direct capture, including key frames and metadata, exceeds 32 MiB | no | - | 003 | Direct camera tools |
 | `CONNECTOR_BUSY` | An active media transfer holds the home connector slot | yes, after `retry_after_s` | - | 003 | Recorded media, direct capture and Ring history |
 | `SNAPSHOT_BLOCKED` | Ring refuses snapshots (motion detection off, or recording) | later | - | 003 | IA §Error codes |
 | `CONFIRMATION_INVALID` | the confirmation expired, was already used, belongs to another client or user, or its plan changed | no; prepare again | `not_done` | 003 | IA §Error codes, IA §Rules surfaced 2, FR-025 |

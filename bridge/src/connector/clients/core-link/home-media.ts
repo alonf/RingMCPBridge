@@ -3,7 +3,12 @@ import type {
   LinkConnection,
   LinkFrame,
 } from "../../../utilities/link-transport/index.ts";
-import { MEDIA_CHUNK_BYTES } from "../../../core/clients/connector-link/messages/index.ts";
+import {
+  MEDIA_CHUNK_BYTES,
+  MAX_MEDIA_TRANSFER_BYTES,
+  fitsDirectMediaReply,
+  capturedFromCamera,
+} from "../../../core/clients/connector-link/messages/index.ts";
 import {
   directRequest,
   type DirectRead,
@@ -63,8 +68,16 @@ export class HomeMedia {
       const direct = this.direct;
       this.start(requestId, async (signal) => {
         const result = await direct(read, signal);
-        const bytes = Buffer.from(JSON.stringify(result));
-        if (bytes.length > 32 * 1024 * 1024)
+        const reply: DirectResult =
+          result.status === "media" && !fitsDirectMediaReply(result)
+            ? {
+                status: "unavailable",
+                code: "MEDIA_TOO_LARGE",
+                captureStarted: capturedFromCamera(result),
+              }
+            : result;
+        const bytes = Buffer.from(JSON.stringify(reply));
+        if (bytes.length > MAX_MEDIA_TRANSFER_BYTES)
           throw new Error("Direct response too large.");
         return this.sendBytes(
           requestId,

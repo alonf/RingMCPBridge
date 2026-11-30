@@ -2,7 +2,10 @@ import { rulesRevision } from "../../access/settings/index.ts";
 import type { EventRule } from "../../../utilities/config/index.ts";
 import { createHash, randomUUID } from "node:crypto";
 import type { DirectRead } from "../../../connector/clients/core-link/messages/index.ts";
-import type { DirectResult } from "../../clients/connector-link/messages/index.ts";
+import {
+  capturedFromCamera,
+  type DirectResult,
+} from "../../clients/connector-link/messages/index.ts";
 import { readFile } from "node:fs/promises";
 import { MediaRepresentationUnavailable } from "../../access/media/index.ts";
 import type {
@@ -393,8 +396,7 @@ export class MediaHandoff {
       }
     };
     await verify();
-    const captureStarted =
-      result.source === "live" || result.source === "forced";
+    const captureStarted = capturedFromCamera(result);
     if (result.hasSound && !access.policy.sound) {
       await auditFailure("denied", "recorded_sound_disabled");
       throw denied("recorded_sound_disabled");

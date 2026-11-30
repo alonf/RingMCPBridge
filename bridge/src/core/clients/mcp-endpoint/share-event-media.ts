@@ -111,7 +111,10 @@ export function registerMediaTool(
               return errorResult(
                 {
                   code: result.code,
-                  message: "The camera could not provide this capture.",
+                  message:
+                    result.code === "MEDIA_TOO_LARGE"
+                      ? "The capture and its key frames exceed the 32 MiB transfer limit."
+                      : "The camera could not provide this capture.",
                   retryable:
                     result.code === "RATE_LIMITED" ||
                     result.code === "MEDIA_PENDING" ||
