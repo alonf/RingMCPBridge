@@ -492,6 +492,14 @@ it("commits one signed detection in the paired household and forgets its private
   if (!playback) throw new Error("Missing browser playback link");
   const session = await browserOwnerSession(core, playback);
   await checkClipBytes(playback, session, clip);
+  const ownerRow = await store.get(
+    {
+      sql: "SELECT receiver_id FROM media_access_log WHERE media_id=@item AND operation='owner_playback' AND outcome='allowed'",
+      params: { item: directItem.media_id },
+    },
+    signal,
+  );
+  expect(ownerRow?.receiver_id).toBe(OTHER_AGENT.client_id);
   if (!sample && process.env.RING_TEST_BROWSER_PLAYBACK === "1")
     await playInChromium(playback, session, true);
   expect(await fetchAs(core.url, directItem.uri, mediaToken)).toMatchObject({

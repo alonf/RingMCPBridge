@@ -281,6 +281,22 @@ export async function verifyEventHandoff(
     location_id: reported.location_id,
     device_id: reported.device.id,
   };
+  for (const candidate of [reported.event_id, "missing-event"]) {
+    const denied = await mediaClient.client.callTool({
+      name: "share_event_media",
+      arguments: {
+        ...source,
+        kind: "photo",
+        event_id: candidate,
+        receiver_id: receiver,
+      },
+    });
+    expect(denied.structuredContent).toMatchObject({
+      error: { code: "ACTION_DISABLED" },
+    });
+    expect(denied.structuredContent).not.toHaveProperty("data");
+    expect(denied.content.every((block) => block.type === "text")).toBe(true);
+  }
   const share = (kind: string, eventId = reported.event_id) =>
     agent.client.callTool({
       name: "share_event_media",

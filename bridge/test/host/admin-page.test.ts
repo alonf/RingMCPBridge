@@ -222,6 +222,34 @@ describe("the admin page end to end", () => {
       expect(shown).toContain(
         "Blocked by the deployment policy for shared households",
       );
+      const rule = (extra: Record<string, string>) =>
+        fetch(core.url + "/admin/event-rule", {
+          method: "POST",
+          redirect: "manual",
+          headers: { cookie: owner, origin: core.url },
+          body: new URLSearchParams({
+            form_token: field(shown, "form_token"),
+            location_id: "unknown",
+            source: "alarm",
+            kind: "",
+            action: "push",
+            revision: "0".repeat(64),
+            ...extra,
+          }),
+        });
+      expect((await rule({ padding: "a".repeat(4100) })).status).toBe(413);
+      expect((await rule({})).status).toBe(400);
+      const lookupFailure = vi
+        .spyOn(core.running.core.state, "location")
+        .mockRejectedValueOnce(
+          new QueryLayerError("store_down", "Unavailable."),
+        );
+      try {
+        expect((await rule({ location_id: "shared" })).status).toBe(303);
+        expect(await page(core, owner)).toContain("could not confirm");
+      } finally {
+        lookupFailure.mockRestore();
+      }
       const fields = {
         form_token: field(shown, "form_token"),
         camera_form: "settings",
