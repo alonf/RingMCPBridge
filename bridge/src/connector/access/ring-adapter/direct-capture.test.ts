@@ -93,6 +93,65 @@ it("uses a timestamped snapshot, honors age, and holds the hourly slot across co
   });
 }, 20000);
 
+it("returns a failed ring session reservation and charges a failure after the session opens", async () => {
+  let canOpen = false;
+  let attempts = 0;
+  const camera: RingClientCamera = {
+    id: 1,
+    name: "Test",
+    isDoorbot: false,
+    hasBattery: true,
+    batteryLevel: 80,
+    hasLowBattery: false,
+    isOffline: false,
+    updateData: () => undefined,
+    getEvents: () => Promise.resolve({ events: [] }),
+    onNewNotification: { subscribe: () => ({ unsubscribe: () => undefined }) },
+    startLiveCall: () => {
+      attempts++;
+      if (!canOpen)
+        return Promise.reject(ringFailure({ response: { status: 503 } }));
+      return Promise.resolve({
+        onCallEnded: { subscribe: () => ({ unsubscribe: () => undefined }) },
+        startTranscoding: () =>
+          Promise.reject(ringFailure({ response: { status: 403 } })),
+        stop: () => undefined,
+      });
+    },
+  };
+  const capture = new DirectCapture(
+    {
+      directCamera: () => Promise.resolve(camera),
+      directCall: (_signal, work) => work(),
+    },
+    "ffmpeg",
+    () => now,
+  );
+  const request = {
+    ...base,
+    operation: "clip" as const,
+    seconds: 1,
+    sound: false,
+  };
+  try {
+    expect(await capture.capture(request, signal)).toMatchObject({
+      code: "RING_UNAVAILABLE",
+      captureStarted: false,
+    });
+    canOpen = true;
+    expect(await capture.capture(request, signal)).toMatchObject({
+      code: "RING_REJECTED",
+      captureStarted: true,
+    });
+    expect(await capture.capture(request, signal)).toMatchObject({
+      code: "BATTERY_GUARD",
+    });
+    expect(attempts).toBe(2);
+  } finally {
+    capture.close();
+  }
+});
+
 it("samples five finite frames and detects recorded sound using the system FFmpeg", async () => {
   await inScratch(async (folder) => {
     const path = join(folder, "clip.mp4");
