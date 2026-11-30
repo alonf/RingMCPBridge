@@ -90,6 +90,7 @@ export async function startTestCore(
     readonly owner?: boolean;
     readonly readsPerHour?: number;
     readonly framesPerHour?: number;
+    readonly clipsPerHour?: number;
     readonly agents?: readonly object[];
     readonly file?: string;
     readonly port?: number;
@@ -114,6 +115,9 @@ export async function startTestCore(
     BRIDGE_ENTRA_TENANT_ID: standIn.tenantId,
     BRIDGE_ENTRA_CLIENT_ID: standIn.clientId,
     BRIDGE_AGENTS: JSON.stringify(options.agents ?? [AGENT]),
+    ...(options.clipsPerHour && {
+      BRIDGE_CLIPS_PER_HOUR: String(options.clipsPerHour),
+    }),
     ...(options.framesPerHour && {
       BRIDGE_FRAMES_PER_HOUR: String(options.framesPerHour),
     }),

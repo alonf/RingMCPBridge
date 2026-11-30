@@ -77,6 +77,7 @@ it("commits one signed detection in the paired household and forgets its private
     store,
     mediaObjects,
     framesPerHour: 3,
+    clipsPerHour: 7,
     agents: [{ ...OTHER_AGENT, scopes: ["read", "media"] }, receiver],
   });
   const sample = process.env.RING_PILOT_EVENT_DIRECTORY;
@@ -138,6 +139,7 @@ it("commits one signed detection in the paired household and forgets its private
     deviceId: "shared-camera",
     locationId: "shared-home",
   };
+  let missingClip = false;
   let household = pair.ringHouseholdId,
     lookups = 0;
   const dataDir = await linkTestHome(
@@ -178,7 +180,7 @@ it("commits one signed detection in the paired household and forgets its private
             capturedAt: time + 1000,
             duration: 1,
             hasSound: false,
-            clip: silent.toString("base64"),
+            ...(missingClip ? {} : { clip: silent.toString("base64") }),
             frames: [{ jpeg: photo.toString("base64"), offset_ms: 0 }],
           });
         return Promise.resolve(
@@ -487,6 +489,21 @@ it("commits one signed detection in the paired household and forgets its private
     receiver.redirect_uris[0],
     "media",
   );
+  const receiverClient = await connectOverHttp(endpoint, {
+    accessToken: receiverToken,
+  });
+  cleanups.push(() => receiverClient.close());
+  for (const eventIdToRead of ["no-such-recording", id]) {
+    const response = await receiverClient.client.callTool({
+      name: "get_clip",
+      arguments: { event_id: eventIdToRead },
+    });
+    expect(response.structuredContent).toMatchObject({
+      error: { code: "ACTION_DISABLED" },
+    });
+    expect(response.structuredContent).not.toHaveProperty("data");
+    expect(response.content.every((block) => block.type === "text")).toBe(true);
+  }
   const directItem = clipTool.reply.parse(directClip.structuredContent).data;
   const playback = directItem.browser_playback_url;
   if (!playback) throw new Error("Missing browser playback link");
@@ -603,6 +620,20 @@ it("commits one signed detection in the paired household and forgets its private
       })
     ).status,
   ).toBe(403);
+  missingClip = true;
+  for (let attempt = 0; attempt < 7; attempt++) {
+    const unavailable = await client.client.callTool({
+      name: "get_clip",
+      arguments: { device_id: pair.deviceId, seconds: 1 },
+    });
+    expect(unavailable.structuredContent).toMatchObject({
+      error: { code: "RING_UNAVAILABLE", retryable: true },
+    });
+    expect(unavailable.content.every((block) => block.type === "text")).toBe(
+      true,
+    );
+  }
+  missingClip = false;
   const liveReply = await client.client.callTool({
     name: "get_clip",
     arguments: { device_id: pair.deviceId, seconds: 1 },
