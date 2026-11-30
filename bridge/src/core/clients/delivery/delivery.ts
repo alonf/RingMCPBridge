@@ -552,7 +552,38 @@ export class Delivery {
   ): Promise<void> {
     const signal = this.#stopping.signal;
     for (let attempt = 1; attempt <= RETRY_DELAYS_MS.length + 1; attempt += 1) {
-      const current = await this.#stillReceiving(subscription, event, attempt);
+      const outcome = await this.#deliverAttempt(
+        subscription,
+        event,
+        fallback,
+        body,
+        attempt,
+      );
+      if (outcome !== "retry") {
+        if (outcome === "gone") {
+          await this.#options.subscriptions
+            .forget(subscription.sub_id, signal)
+            .catch(() => undefined);
+        }
+        return;
+      }
+      const wait = RETRY_DELAYS_MS[attempt - 1];
+      if (wait === undefined || signal.aborted) return;
+      await this.#options.clock.sleep(wait, signal).catch(() => undefined);
+    }
+  }
+
+  async #deliverAttempt(
+    subscription: WebhookSubscription,
+    event: StoredEvent,
+    fallback: boolean,
+    body: string,
+    attempt: number,
+  ) {
+    const signal = this.#stopping.signal;
+    let current;
+    try {
+      current = await this.#stillReceiving(subscription, event, attempt);
       if (
         current === undefined ||
         (this.#options.clientWants &&
@@ -563,23 +594,19 @@ export class Delivery {
             signal,
           )))
       ) {
-        return;
+        return "done";
       }
-      const outcome = await this.#attempt(current, event, body, attempt);
-      if (outcome !== "retry") {
-        if (outcome === "gone") {
-          await this.#options.subscriptions
-            .forget(subscription.sub_id, signal)
-            .catch(() => undefined);
-        }
-        return;
-      }
-      const wait = RETRY_DELAYS_MS[attempt - 1];
-      if (wait === undefined || signal.aborted) {
-        return;
-      }
-      await this.#options.clock.sleep(wait, signal).catch(() => undefined);
+    } catch {
+      if (signal.aborted) return "done";
+      this.#logger.warn("delivery_webhook", {
+        event_id: event.event_id,
+        client_ref: clientRef(subscription.client_id),
+        attempt,
+        outcome: "lookup_failed",
+      });
+      return "retry";
     }
+    return this.#attempt(current, event, body, attempt);
   }
 
   // The subscription as it stands, when it has not ended or expired and its client may still

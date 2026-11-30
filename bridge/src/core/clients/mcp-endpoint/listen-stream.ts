@@ -3,6 +3,7 @@ import type { BridgeEvent } from "../../../contract/index.ts";
 
 export const EVENTS_URI = "ring://bridge/events";
 const MAX_STREAMS = 64;
+const MAX_STREAMS_PER_CLIENT = 16;
 const BUFFERED_FRAMES = 16;
 const KEEPALIVE_MS = 15_000;
 const SSE_HEADERS = {
@@ -49,7 +50,7 @@ export function legacyListen(listen: Listen, clock: Clock): Response {
  * exact bearer grant. A slow reader reconnects and recovers from its own event cursor. */
 export class ListenStreams {
   readonly #clock: Clock;
-  readonly #open = new Set<AbortController>();
+  readonly #open = new Map<AbortController, string>();
   #stopped = false;
 
   constructor(clock: Clock) {
@@ -57,7 +58,7 @@ export class ListenStreams {
   }
   stop(): void {
     this.#stopped = true;
-    for (const stream of this.#open) stream.abort();
+    for (const stream of this.#open.keys()) stream.abort();
   }
 
   open(
@@ -65,6 +66,7 @@ export class ListenStreams {
     request: Request,
     expiresAt: number,
     authorized: () => Promise<boolean>,
+    clientId: string,
   ): Response {
     const reader: ReadableStreamDefaultReader<Uint8Array> | undefined =
       response.body?.getReader();
@@ -72,13 +74,18 @@ export class ListenStreams {
     let refusal: number | undefined;
     if (this.#stopped || request.signal.aborted) refusal = 503;
     else if (this.#clock.now() >= expiresAt) refusal = 401;
-    else if (this.#open.size >= MAX_STREAMS) refusal = 429;
+    else if (
+      this.#open.size >= MAX_STREAMS ||
+      [...this.#open.values()].filter((id) => id === clientId).length >=
+        MAX_STREAMS_PER_CLIENT
+    )
+      refusal = 429;
     if (refusal) {
       void reader.cancel().catch(() => undefined);
       return new Response(null, { status: refusal });
     }
     const session = new AbortController();
-    this.#open.add(session);
+    this.#open.set(session, clientId);
     const disconnect = () => {
       session.abort();
     };

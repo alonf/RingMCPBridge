@@ -38,6 +38,7 @@ describe("live stream limits", () => {
       new Request("https://bridge.test/mcp"),
       1000,
       () => Promise.resolve(true),
+      "client",
     );
     const read = stream.body?.getReader().read();
     await clock.advance(1000);
@@ -65,6 +66,7 @@ describe("live stream limits", () => {
       new Request("https://bridge.test/mcp"),
       1000,
       () => check,
+      "client",
     );
     await expect.poll(() => cancelled).toBe(true);
     release(true);

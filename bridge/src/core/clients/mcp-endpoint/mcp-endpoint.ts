@@ -338,6 +338,9 @@ export class McpEndpoint {
           grant.expiresAt * 1000 > this.#dependencies.clock.now()
         );
       },
+      typeof authInfo.extra?.listedClientId === "string"
+        ? authInfo.extra.listedClientId
+        : authInfo.clientId,
     );
   }
 
