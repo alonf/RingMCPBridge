@@ -46,3 +46,7 @@ All 97 observed delivery attempts returned HTTP 200. This measures acceptance by
 I recommend deferring the client-specific claim until an owner-scheduled restart test. The owner can instead require verification before sign-off. To verify it, establish an independent checkpoint for each real client, record event IDs across an authorized restart, and observe whether each client resumes without a prompt or a supplied cursor. Compare what each client recovered against the retained event log and count missing and duplicate IDs separately. A manual pull can confirm retained history only. The owner has not yet chosen a disposition.
 
 T049 still needs user-visible timing. The alert fired and resolved by SMS, while T056 still needs confirmed alert email delivery. T061 still needs the seven-day unattended run, the clock comparison and the actual month-end bill. The iteration quality matrix also lists its mechanical scans as pending. These gaps remain open for the review decision. [Iteration plan](plan.md) · [Quality gate matrix](quality/quality-evidence.md#gate-matrix)
+
+### Owner disposition · 2026-11-30T21:27:22.086Z
+
+Production remains in monitored use until the corrections are deployed with owner approval. Findings 1–6 and the attribution portion of 9 require rework in 003. V02 stays blocked here with its open acceptance carried to 004. Alon will schedule the real-client catch-up test. [Owner decision](../../../../.squad/decisions.md#iteration-003-release-rework-decision) · [Iteration 004 seed](../../iteration-004-seed.md)

@@ -467,3 +467,42 @@
 - **Launch Mode**: (none)
 - **Agent Response Snippet**: (none)
 - **Reason**: No persisted authorization matched tasks -> before-implement.
+
+## Iteration 003 release rework decision
+
+Alon, 2026-11-30T21:27:22.086Z
+
+> From the Specrew reviewer session, pasted by Alon. These are my decisions.
+>
+> 1. Findings. Fix in iteration 003: 1 (clip staging race), 2 (event-rule form limit and errors), 3 (wrong
+>    denial, missing audit entry, quota charge), 4 (silently discarded delivery on a failed lookup), 5 (per-
+>    client stream bound), 6 (by the policy in item 2), and the attribution half of 9 (owner playback told
+>    apart from a receiver download). Defer to iteration 004: 7 (measure first), 8 (establish the valid
+>    destinations first), and the quota-separation half of 9. Write each deferral into the 004 seed with its
+>    condition.
+>
+> 2. T067 policy: the middle option. The requester needs read access to the household; the receiver needs my
+>    approval for that camera. Test both refusals: a requester without household read access is refused and
+>    learns nothing about the item, neither that it exists nor its capture time; a receiver without camera
+>    approval cannot download.
+>
+> 3. V02 field checks move to iteration 004 as open field acceptance, each with its original pass condition.
+>    V02 stays blocked in 003 with that destination recorded. Start now what only needs time: record the start
+>    of the seven-day soak, and record November's actual Azure charges when the invoice closes, with the days
+>    in service.
+>
+> 4. V01: write the four tests as you listed them, and rerun and cite the signature tests.
+>
+> 5. Before you start, tell me the size of this rework in hours.
+>
+> 6. Order: record these decisions with my words and the time. Then each fix test-first, the failing test
+>    committed before its fix. Full test run, secret scan, then push the feature branch; I allow pushes of
+>    001-ring-mcp-bridge for this rework until the sign-off. No push to main, no pull request, and NO
+>    deployment to production without my word.
+>
+> 7. Then a fresh review round on the changed code. If its preflight fails, stop and send me the full output.
+>    Only after a review that covers the fixes does the sign-off sync resume.
+>
+> 8. Correct any record that still says the bridge is ready for normal use. Until the fixes are deployed it is
+>    in monitored use, and the catch-up test with the real ChatGPT and Claude clients stays open for me to
+>    schedule.
