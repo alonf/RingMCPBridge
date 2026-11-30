@@ -139,7 +139,8 @@ it("commits one signed detection in the paired household and forgets its private
     deviceId: "shared-camera",
     locationId: "shared-home",
   };
-  let missingClip = false;
+  let clipFailure: "before-stream" | "after-stream" | undefined;
+  let failedStreams = 0;
   let household = pair.ringHouseholdId,
     lookups = 0;
   const dataDir = await linkTestHome(
@@ -173,16 +174,26 @@ it("commits one signed detection in the paired household and forgets its private
     undefined,
     {
       directRead: (req) => {
-        if (req.operation === "clip")
+        if (req.operation === "clip") {
+          if (clipFailure === "before-stream")
+            return Promise.resolve({
+              status: "unavailable",
+              code: "RING_UNAVAILABLE",
+              captureStarted: false,
+            });
+          if (clipFailure === "after-stream") failedStreams++;
           return Promise.resolve({
             status: "media" as const,
             source: "live" as const,
             capturedAt: time + 1000,
             duration: 1,
             hasSound: false,
-            ...(missingClip ? {} : { clip: silent.toString("base64") }),
+            ...(clipFailure === "after-stream"
+              ? {}
+              : { clip: silent.toString("base64") }),
             frames: [{ jpeg: photo.toString("base64"), offset_ms: 0 }],
           });
+        }
         return Promise.resolve(
           req.operation === "history"
             ? { status: "history", entries: [] }
@@ -620,7 +631,7 @@ it("commits one signed detection in the paired household and forgets its private
       })
     ).status,
   ).toBe(403);
-  missingClip = true;
+  clipFailure = "before-stream";
   for (let attempt = 0; attempt < 7; attempt++) {
     const unavailable = await client.client.callTool({
       name: "get_clip",
@@ -633,7 +644,26 @@ it("commits one signed detection in the paired household and forgets its private
       true,
     );
   }
-  missingClip = false;
+  clipFailure = "after-stream";
+  const requestClip = {
+    name: "get_clip",
+    arguments: { device_id: pair.deviceId, seconds: 1 },
+  };
+  for (let attempt = 0; attempt < 7; attempt++) {
+    const partial = await receiverClient.client.callTool(requestClip);
+    expect(partial.structuredContent).toMatchObject({
+      error: { code: "RING_UNAVAILABLE" },
+    });
+    expect(partial.content.every((block) => block.type === "text")).toBe(true);
+  }
+  for (let retry = 0; retry < 2; retry++) {
+    const limited = await receiverClient.client.callTool(requestClip);
+    expect(limited.structuredContent).toMatchObject({
+      error: { code: "RATE_LIMITED" },
+    });
+  }
+  expect(failedStreams).toBe(7);
+  clipFailure = undefined;
   const liveReply = await client.client.callTool({
     name: "get_clip",
     arguments: { device_id: pair.deviceId, seconds: 1 },
