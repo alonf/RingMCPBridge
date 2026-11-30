@@ -393,6 +393,8 @@ export class MediaHandoff {
       }
     };
     await verify();
+    const captureStarted =
+      result.source === "live" || result.source === "forced";
     if (result.hasSound && !access.policy.sound) {
       await auditFailure("denied", "recorded_sound_disabled");
       throw denied("recorded_sound_disabled");
@@ -405,7 +407,7 @@ export class MediaHandoff {
       return {
         status: "unavailable",
         code: "RING_UNAVAILABLE",
-        captureStarted: false,
+        captureStarted,
       } as const;
     }
     let capturedAt = result.capturedAt;
@@ -443,7 +445,7 @@ export class MediaHandoff {
         return {
           status: "unavailable",
           code: "MEDIA_PENDING",
-          captureStarted: false,
+          captureStarted,
         } as const;
       capturedAt = item.capturedAt;
       await verify();
