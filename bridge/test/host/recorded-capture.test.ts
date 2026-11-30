@@ -146,7 +146,7 @@ it("waits for an existing event clip claim before granting access", async () => 
     data: { duration_s: 1 },
   });
 });
-it("omits capture-specific metadata when a different representation won the claim", async () => {
+it("returns the exact bytes described by the capture when a different representation won the event claim", async () => {
   const { media, key, capture } = await rig("YQ==");
   const winner = await media.stage(
     { ...key, capturedAt: key.capturedAt - 2000 },
@@ -156,12 +156,19 @@ it("omits capture-specific metadata when a different representation won the clai
   const result = await capture();
   expect(result).toMatchObject({
     status: "ready",
-    capturedAt: winner.capturedAt,
-    frames: [],
-    data: { media_id: winner.id, key_frame_count: 0 },
+    capturedAt: key.capturedAt,
+    frames: [{ jpeg: "YQ==", offset_ms: 0 }],
+    data: { key_frame_count: 1, duration_s: 1 },
   });
-  if (result.status === "ready")
-    expect(result.data).not.toHaveProperty("duration_s");
+  if (result.status !== "ready") throw new Error("Missing clip");
+  expect(result.data.media_id).not.toBe(winner.id);
+  expect(await media.read(result.data.media_id, 0, 1, signal)).toEqual(
+    Buffer.from("a"),
+  );
+  expect((await media.find(key, signal))?.id).toBe(winner.id);
+  expect(await capture()).toMatchObject({
+    data: { media_id: result.data.media_id },
+  });
 });
 it("reports and audits a missing recorded clip without charging a fresh capture", async () => {
   const { db, capture } = await rig();
