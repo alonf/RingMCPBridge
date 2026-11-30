@@ -22,7 +22,6 @@
 | RV | FR-018, FR-020, FR-030, FR-034, FR-035 | needs-work | Claude completed a risk-based release review. It reported six minor findings and three notes. Its controller record does not authorize approval of this snapshot. |
 | RW | FR-018, FR-020, FR-030, FR-042 | needs-work | The delivery fix passed its regression and deployed smoke checks. The owner recorded dispositions for all nine findings. The fixes await independent review on the changed code. |
 
-<!-- SPECREW-REVIEW-EVIDENCE: run-20261129-215545829-f2733da9 -->
 
 ## Gap Ledger
 
