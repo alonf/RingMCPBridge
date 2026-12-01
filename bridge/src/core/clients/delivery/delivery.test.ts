@@ -106,7 +106,10 @@ afterEach(async () => {
 
 async function harness(
   options: Partial<
-    Pick<DeliveryOptions, "pushedFrom" | "clientAllowed" | "clientWants">
+    Pick<
+      DeliveryOptions,
+      "pushedFrom" | "deviceLabel" | "clientAllowed" | "clientWants"
+    >
   > = {},
 ): Promise<Harness> {
   const clock = new FakeClock(START);
@@ -560,6 +563,104 @@ describe("Delivery: pushing events", () => {
       expect(test.eventsTo("/one")).toHaveLength(1);
       expect(test.eventsTo("/two")).toHaveLength(1);
       expect(stream).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each(["recover", "withdraw"] as const)(
+    "rechecks household and device label before fan-out (%s)",
+    async (outcome) => {
+      const label = vi
+        .fn<DeliveryOptions["deviceLabel"]>()
+        .mockRejectedValueOnce(new Error("state unavailable"))
+        .mockResolvedValue({ name: DOOR_NAME });
+      const test = await harness({ deviceLabel: label });
+      await test.subscribe("/hook");
+      const hint = vi.fn();
+      test.delivery.listen(hint);
+      const event = stored();
+      test.delivery.eventStored({ event, epoch: 1 });
+      await settle();
+      expect(label).toHaveBeenCalledTimes(1);
+      expect(hint).not.toHaveBeenCalled();
+      expect(test.eventsTo("/hook")).toHaveLength(0);
+      if (outcome === "withdraw") test.owned.clear();
+      await test.clock.advance(RETRY_DELAYS_MS[0] ?? 0);
+      await settle();
+      if (outcome === "withdraw") {
+        expect(test.eventsTo("/hook")).toHaveLength(0);
+        expect(hint).not.toHaveBeenCalled();
+        expect(label).toHaveBeenCalledTimes(1);
+      } else {
+        expect(label).toHaveBeenCalledTimes(2);
+        expect(hint).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({
+            event_id: event.event_id,
+            device: { id: event.device_id, name: DOOR_NAME },
+          }),
+        );
+        const callbacks = test.eventsTo("/hook");
+        expect(callbacks).toHaveLength(1);
+        expect(callbacks[0]?.headers["webhook-id"]).toBe(event.event_id);
+        expect(JSON.parse(callbacks[0]?.body ?? "{}")).toMatchObject({
+          data: { device: { name: DOOR_NAME } },
+        });
+      }
+    },
+  );
+
+  it.each([
+    "recover",
+    "filtered",
+    "household withdrawn",
+    "revoked",
+    "disconnected",
+    "reconnected",
+    "exhausted",
+  ] as const)(
+    "retries a failed stream preference independently (%s)",
+    async (outcome) => {
+      let attempts = 0;
+      const test = await harness({
+        clientWants: (id) => {
+          if (id !== "slow") return Promise.resolve(true);
+          attempts++;
+          if (attempts === 1 || outcome === "exhausted")
+            return Promise.reject(new Error("preference unavailable"));
+          return Promise.resolve(outcome !== "filtered");
+        },
+      });
+      await test.subscribe("/hook");
+      const slow = vi.fn();
+      const fast = vi.fn();
+      const disconnect = test.delivery.listen(slow, "slow");
+      test.delivery.listen(fast, "fast");
+      test.delivery.eventStored({ event: stored(), epoch: 1 });
+      await settle();
+      expect(attempts).toBe(1);
+      expect(slow).not.toHaveBeenCalled();
+      expect(fast).toHaveBeenCalledTimes(1);
+      expect(test.eventsTo("/hook")).toHaveLength(1);
+      if (outcome === "household withdrawn") test.owned.clear();
+      if (outcome === "revoked") test.disallowed.add("slow");
+      if (outcome === "disconnected" || outcome === "reconnected") disconnect();
+      if (outcome === "reconnected") test.delivery.listen(slow, "slow");
+      for (const wait of RETRY_DELAYS_MS) {
+        await test.clock.advance(wait);
+        await settle();
+      }
+      const expectedAttempts = {
+        recover: 2,
+        filtered: 2,
+        "household withdrawn": 1,
+        revoked: 1,
+        disconnected: 1,
+        reconnected: 1,
+        exhausted: RETRY_DELAYS_MS.length + 1,
+      };
+      expect(attempts).toBe(expectedAttempts[outcome]);
+      expect(slow).toHaveBeenCalledTimes(outcome === "recover" ? 1 : 0);
+      expect(fast).toHaveBeenCalledTimes(1);
+      expect(test.eventsTo("/hook")).toHaveLength(1);
     },
   );
 
