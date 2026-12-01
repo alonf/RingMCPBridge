@@ -201,7 +201,7 @@ export class Delivery {
   readonly #eventType: EventTypeDescription;
   readonly #listeners = new Map<
     (event: BridgeEvent) => void,
-    string | undefined
+    { readonly clientId: string | undefined }
   >();
 
   constructor(options: DeliveryOptions) {
@@ -283,9 +283,11 @@ export class Delivery {
     listener: (event: BridgeEvent) => void,
     clientId?: string,
   ): () => void {
-    this.#listeners.set(listener, clientId);
+    const registration = { clientId };
+    this.#listeners.set(listener, registration);
     return () => {
-      this.#listeners.delete(listener);
+      if (this.#listeners.get(listener) === registration)
+        this.#listeners.delete(listener);
     };
   }
 
@@ -433,32 +435,54 @@ export class Delivery {
         signal,
         sharedAtIngest,
       );
-    const allowed = await this.#retryLookup(event, "household", mayPush);
-    if (allowed === undefined) return;
-    if (!allowed) {
-      this.#logger.info("delivery_skipped", {
-        event_id: event.event_id,
-        location_id: event.location_id,
-        outcome: "location_not_pushed",
-      });
-      return;
-    }
-    const payload = await this.#payload(event, signal);
+    const context = await this.#retryLookup(
+      event,
+      "event_context",
+      async () => {
+        if (!(await mayPush())) {
+          this.#logger.info("delivery_skipped", {
+            event_id: event.event_id,
+            location_id: event.location_id,
+            outcome: "location_not_pushed",
+          });
+          return undefined;
+        }
+        const label =
+          event.device_id === undefined
+            ? undefined
+            : await this.#options.deviceLabel(event.device_id, signal);
+        return { label };
+      },
+    );
+    if (!context || signal.aborted) return;
+    const payload = this.#payload(event, context.label);
     if (!payload) return;
     // Start both paths independently and keep the event in flight until both finish.
     const streams = Promise.all(
-      Array.from(this.#listeners, async ([listener, id]) => {
+      Array.from(this.#listeners, async ([listener, registration]) => {
+        const { clientId } = registration;
+        const { clientWants } = this.#options;
+        const stillListening = () =>
+          this.#listeners.get(listener) === registration;
         try {
           const wanted =
-            id && this.#options.clientWants
-              ? await this.#options.clientWants(id, event, fallback, signal)
+            clientId && clientWants
+              ? await this.#retryLookup(
+                  event,
+                  "stream_preference",
+                  async (retrying) => {
+                    if (
+                      retrying &&
+                      (!stillListening() ||
+                        !(await mayPush()) ||
+                        !(await this.#options.clientAllowed(clientId, signal)))
+                    )
+                      return false;
+                    return clientWants(clientId, event, fallback, signal);
+                  },
+                )
               : fallback;
-          if (
-            wanted &&
-            !signal.aborted &&
-            this.#listeners.has(listener) &&
-            this.#listeners.get(listener) === id
-          ) {
+          if (wanted && !signal.aborted && stillListening()) {
             listener(payload.data);
           }
         } catch (error) {
@@ -505,7 +529,7 @@ export class Delivery {
   // Retry only the failed read. A retry never repeats a stream hint or a webhook send.
   async #retryLookup<T>(
     event: StoredEvent,
-    lookup: "household" | "subscriptions",
+    lookup: "event_context" | "stream_preference" | "subscriptions",
     read: (retrying: boolean) => Promise<T>,
   ): Promise<T | undefined> {
     const signal = this.#stopping.signal;
@@ -529,14 +553,10 @@ export class Delivery {
 
   // The event in the Public Contract's shape, inside the webhook body; `undefined` when it does
   // not fit the shape or the size limit, which is logged.
-  async #payload(
+  #payload(
     event: StoredEvent,
-    signal: AbortSignal,
-  ): Promise<{ data: BridgeEvent; body: string } | undefined> {
-    const label =
-      event.device_id === undefined
-        ? undefined
-        : await this.#options.deviceLabel(event.device_id, signal);
+    label: DeviceLabel | undefined,
+  ): { data: BridgeEvent; body: string } | undefined {
     const data: BridgeEvent = {
       event_id: event.event_id,
       seq: event.seq,
