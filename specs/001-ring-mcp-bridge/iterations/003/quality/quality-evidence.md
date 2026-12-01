@@ -134,3 +134,13 @@ Claude's partial review `run-20261201-193614802-0f704aac` found two lookups that
 | One listener's preference read throws | The healthy stream and the webhook received the event before the retry. The affected listener received one hint after recovery. Filtering, household withdrawal, client revocation, disconnect and replacement of the connection with the same callback and client ID each prevented a stale hint. Persistent failures stopped after five attempts. |
 
 At `3f164bc`, all 125 coverage suites passed (1,941 tests passed, 28 skipped) against SQLite, disposable SQL Server and Azurite, FFmpeg and the `3515531` schema baseline. Coverage was 94.61% of lines and 87.29% of branches. Local receive-to-webhook p95 was 9.2 ms over 24 events with two readers and a slow preference lookup (ceiling 500 ms). All 150 browser checks passed, as did type checking, ESLint, Prettier and dependency-boundary checks. The new changes await independent review. Production evidence continues to refer to `3b5afcf`.
+
+## Household permission on webhook retries
+
+Run `run-20261201-195837007-4125822c` found that a webhook about to retry could still send an event after its household stopped permitting pushes. On the reviewed revision `d72a0e6`, four new cases failed. The tests were committed at `c2afd17` before the fix in `037b68c`. All 57 delivery tests then passed. [Delivery regressions](../../../../../bridge/src/core/clients/delivery/delivery.test.ts)
+
+- When the owner's withdrawal followed a failed recipient lookup, the receiver got zero sends. A second receiver that had already accepted the event got it exactly once.
+- When the first permitted send timed out or returned 503, withdrawal stopped the next send. Later restoration of permission did not restart the cancelled delivery.
+- When the household check itself threw during a retry, the bridge withheld the send. The next successful check used the original shared household and event kind, and the receiver was sent the original event ID.
+
+At `037b68c`, all 125 coverage suites passed (1,945 tests passed, 28 skipped) with SQLite, disposable SQL Server and Azurite, FFmpeg and the `d72a0e6` schema baseline. Coverage was 94.61% of lines and 87.30% of branches. Local receive-to-webhook p95 was 16.3 ms over 24 events with two readers and a slow preference lookup (500 ms ceiling). All 150 browser checks passed, along with type checking, ESLint, Prettier and dependency-boundary checks.

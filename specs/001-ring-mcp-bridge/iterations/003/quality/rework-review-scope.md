@@ -1,10 +1,11 @@
 # Iteration 003 release rework review scope
 
-Round four (`run-20261201-193614802-0f704aac`) ended with an incomplete verdict. It reported a device-label failure affecting all receivers and a preference failure affecting one stream listener. It left the settings area and several test files unread. Start with the named inspection targets below. For each row in the table, record which files were read and any scope still outstanding.
+The first round after the allowance reset (`run-20261201-195837007-4125822c`) inspected all five production paths and verified the previous device-label and stream-preference fixes. It reported a missing household permission check on individual webhook retries and left seven test files without a full inspection.
 
-1. Inspect the settings implementation and both settings-page tests. Then inspect both stream tests, paired-camera, recorded-capture, direct-capture, direct-media-size and media-transfer tests using the exact paths in the table.
-2. Trace recorded `get_clip(event_id)` through a pending source, a thrown frame-extraction failure after dispatch and a successful retrieval. Compare quota use with a failed live clip after the camera started streaming.
-3. Inspect the device-label and stream-preference fixes alongside their delivery regressions. Check recovery, the five-attempt ceiling, household withdrawal, client revocation, filtering, disconnect and reconnect. Verify one hint per eligible listener and independent webhook delivery. Review the earlier subscription-list and receiver-level lookup cases in the same file.
+1. Start with the three unopened tests: `bridge/test/mcp-endpoint/events.test.ts`, `bridge/src/connector/access/ring-adapter/direct-capture.test.ts` and `bridge/src/core/clients/connector-link/media-transfer.test.ts`.
+2. Read the bodies of the four tests previously scanned by name: `bridge/src/core/clients/mcp-endpoint/listen-stream.test.ts`, `bridge/test/pages/admin-page.spec.ts`, `bridge/test/host/recorded-capture.test.ts` and `bridge/test/host/paired-camera.test.ts`.
+3. Inspect the webhook change and its new cases in `delivery.ts` and `delivery.test.ts`. Verify that an otherwise eligible webhook cannot receive another send for a withdrawn household after a recipient lookup failure, timeout or 503. Check that a failed household lookup uses the existing retry budget, and that successful reauthorization uses the original event's location, kind and sharing context.
+4. Record the files and behaviors actually inspected. The three advisory notes on persistent label lookup failures, battery-cap audit and the form size limit remain open.
 
 | Area | Production code and questions | Tests to inspect |
 | --- | --- | --- |
