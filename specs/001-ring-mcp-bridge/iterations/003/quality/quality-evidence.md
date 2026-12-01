@@ -111,3 +111,15 @@ The V02 field checks are blocked in 003 and carried to the [004 seed](../../../i
 At product commit `9e13315`, the local coverage suite passed all 125 suites (1,924 tests passed, 28 skipped) with SQL Server, SQLite, Azurite and the schema baseline from `aa1bcdf`. Coverage was 94.48% of lines and 87.09% of branches. All 150 browser checks passed. Type checking, lint, formatting and dependency boundaries passed. The two-reader dispatch test measured p95 of 12.6 ms across 24 events, within the 500 ms ceiling.
 
 The [next-round brief](rework-review-scope.md) includes the settings forms and their tests, delivery lookup failures, the per-client stream bound, failed clip quotas and the combined transfer size. Independent review of these changes is pending.
+
+## December 1 follow-up to round three
+
+Claude's partial review `run-20261201-114727343-1346bfc7` identified two defects and missing receiver retry tests. The regression commit `b55ce95` preceded the fix in `c53ad49`. Four assertions failed on the reviewed code. Both initial lookup recovery cases sent zero webhooks, a persistent failure stopped after one lookup, and the eighth pending recorded-clip request returned `RATE_LIMITED`.
+
+| Case | Observed after the fix |
+| --- | --- |
+| Recorded clip quota | The same authenticated test client made eight requests while the exact event clip was pending and eight with frame extraction forced to fail after dispatch. Each returned the corresponding availability error with no media. The next request retrieved the recording and its three key frames. The existing live-stream case still exhausted the seven-slot allowance. [Paired-camera test](../../../../../bridge/test/host/paired-camera.test.ts) |
+| Initial delivery lookups | A transient household or subscription-list error recovered with one webhook per receiver and one stream hint. A persistent household error stopped after five attempts. Withdrawing household push permission during the subscription-list backoff prevented the send. [Delivery tests](../../../../../bridge/src/core/clients/delivery/delivery.test.ts) |
+| Receiver eligibility during retry | One receiver's subscription and preference lookups failed in succession. The other receiver got the event once. The first receiver got it once after recovery or zero times if the subscription ended, access was revoked, or the preference changed during backoff. [Delivery tests](../../../../../bridge/src/core/clients/delivery/delivery.test.ts) |
+
+At product commit `c53ad49`, all 125 coverage suites passed with disposable SQL Server and Azurite, SQLite, FFmpeg and the schema baseline from `af4c37a`. There were 1,932 passing tests and 28 skips, with 94.60% line and 87.29% branch coverage. Delivery p95 was 6.1 ms over 24 events with two stream readers and a slow preference lookup (ceiling 500 ms). All 150 browser checks passed. Type checking, ESLint, Prettier and dependency-boundary checks passed. Real-client restart recovery remains open for owner scheduling.

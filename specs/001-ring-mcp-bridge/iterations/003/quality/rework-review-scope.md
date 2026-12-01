@@ -1,6 +1,10 @@
 # Iteration 003 release rework review scope
 
-The owner requested independent review of the five areas below on the next feature-branch revision. Claude's previous run, `run-20261130-232200151-01465c01`, was partial. Inspect the production paths and the tests together. Report each area examined, its findings, and any remaining coverage gap.
+Claude's December 1 round (`run-20261201-114727343-1346bfc7`) inspected all five production paths. It read the recorded-capture test and part of the delivery test. It reported two defects and a gap in delivery tests. Start the next round with the files that round left unread. For each row below, name the test files inspected and identify any scope still unreviewed.
+
+1. Read both settings-page test files, both stream-limit test files, paired-camera and direct-capture, and the direct-media-size and media-transfer tests named in the table.
+2. Trace recorded `get_clip(event_id)` through a pending source, a thrown frame-extraction failure after dispatch and a successful retrieval. Compare quota use with a failed live clip after the camera started streaming.
+3. Inspect the delivery regressions for both initial lookups and receiver-level failures. Check the retry ceiling, stream and webhook counts, recovery of each receiver, and withdrawal, unsubscribe or preference changes during backoff.
 
 | Area | Production code and questions | Tests to inspect |
 | --- | --- | --- |
