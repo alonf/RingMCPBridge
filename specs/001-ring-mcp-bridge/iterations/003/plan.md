@@ -2,7 +2,7 @@
 
 **Schema**: v1
 **Spec**: [../../spec.md](../../spec.md)
-**Status**: executing
+**Status**: reviewing
 **Capacity**: 42/42 story_points
 **Started**: 2026-11-23
 **Completed**:
@@ -29,19 +29,19 @@ The full feature-map slice is estimated at 49 points. This plan proposes 42 poin
 
 | Task | Title | Requirement | Story | Effort | Owner | Owner File Globs | Status | Agent | Actual | Verdict |
 | --- | --- | --- | --- | ---: | --- | --- | --- | --- | --- | --- |
-| M01 | Prove that the linked official API can identify a specific event JPEG and clip; run clip playback spike S7 | FR-014, FR-016, FR-018 | US3 | 3 | Implementer | bridge/dev/ring-pilot/** | in-progress | Codex | — | — |
+| M01 | Prove that the linked official API can identify a specific event JPEG and clip; run clip playback spike S7 | FR-014, FR-016, FR-018 | US3 | 3 | Implementer | bridge/dev/ring-pilot/** | done | Codex | — | — |
 | M02 | Stage event-matched media privately with capture metadata, concurrent-request deduplication, retention and delete-now | FR-014, FR-016, FR-018, FR-021, FR-037 | US3 | 5 | Implementer | bridge/src/core/**, infra/** | done | Codex | — | — |
-| M03 | Implement authenticated handoff, receiver registration lookup, item grants, revocation and media-access audit | FR-018, FR-020, FR-026, FR-030, FR-034, FR-035 | US3 | 5 | Implementer | bridge/src/core/**, bridge/src/contract/** | in-progress | Codex | — | — |
+| M03 | Implement authenticated handoff, receiver registration lookup, item grants, revocation and media-access audit | FR-018, FR-020, FR-026, FR-030, FR-034, FR-035 | US3 | 5 | Implementer | bridge/src/core/**, bridge/src/contract/** | done | Codex | — | — |
 | M04 | Build the approved household settings screen, camera permissions, sound setting and durable approval changes | FR-020, FR-036, FR-039 | US3, US8 | 3.5 | Implementer | bridge/src/core/** | done | Codex | — | — |
-| M05 | Deliver a real event JPEG and clip to a separate test receiver; verify withdrawal between reads | FR-016, FR-018, FR-020 | US3 | 2 | Implementer | bridge/test/** | in-progress | Codex | — | — |
+| M05 | Deliver a real event JPEG and clip to a separate test receiver; verify withdrawal between reads | FR-016, FR-018, FR-020 | US3 | 2 | Implementer | bridge/test/** | done | Codex | — | — |
 | M06 | Implement direct cached/fresh frame, bounded burst and finite clip capture with rate and battery guards | FR-016, FR-017, FR-018, FR-019, FR-026 | US3 | 4 | Implementer | bridge/src/connector/**, bridge/src/core/** | done | Codex | — | — |
 | F01 | Implement household sensor-type and individual-camera event rules, per-client opt-ins and policy precedence | FR-008, FR-009, FR-010, FR-011, FR-036 | US2, US8 | 3.5 | Implementer | bridge/src/core/** | done | Codex | — | — |
 | Q01 | Implement motion windows, active rooms, occupancy and paged device/household history, including existing control entries | FR-003, FR-004 | US1 | 3 | Implementer | bridge/src/core/** | done | Codex | — | — |
 | Q02 | Add per-crossing battery alerts, Ring low flag, threshold settings and periodic digest | FR-007, FR-010 | US1, US2 | 2 | Implementer | bridge/src/core/** | done | Codex | — | — |
-| V01 | Close delivery and cursor coverage gaps with end-to-end and interruption tests | FR-010, FR-011, FR-030, FR-042 | cross-cutting | 2 | Implementer | bridge/test/** | planned | — | — | — |
-| V02 | Collect T049, T056 and T061 field evidence with the owner | FR-010, FR-042, FR-043 | pilot | 2 | Implementer | specs/001-ring-mcp-bridge/iterations/003/** | planned | — | — | — |
-| RV | Independent hardening and review of access, media handling and delivery evidence | FR-018, FR-020, FR-030, FR-034, FR-035 | cross-cutting | 3 | Reviewer | — | planned | — | — | — |
-| RW | Correct findings and rerun the affected tests and pilot assertions | FR-018, FR-020, FR-030, FR-042 | cross-cutting | 4 | Implementer | — | planned | — | — | — |
+| V01 | Close delivery and cursor coverage gaps with end-to-end and interruption tests | FR-010, FR-011, FR-030, FR-042 | cross-cutting | 2 | Implementer | bridge/test/** | done | — | — | — |
+| V02 | Collect T049, T056 and T061 field evidence with the owner | FR-010, FR-042, FR-043 | pilot | 2 | Implementer | specs/001-ring-mcp-bridge/iterations/003/** | blocked | — | — | — |
+| RV | Independent hardening and review of access, media handling and delivery evidence | FR-018, FR-020, FR-030, FR-034, FR-035 | cross-cutting | 3 | Reviewer | — | done | — | — | — |
+| RW | Correct findings and rerun the affected tests and pilot assertions | FR-018, FR-020, FR-030, FR-042 | cross-cutting | 4 | Implementer | — | done | — | — | — |
 
 ## Effort Model
 

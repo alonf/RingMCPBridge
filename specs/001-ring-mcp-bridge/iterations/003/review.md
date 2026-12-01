@@ -1,8 +1,12 @@
 # Review: Iteration 003
 
 **Schema**: v1
-**Reviewed**: 2026-11-30
+**Reviewed**: 2026-12-02
 **Overall Verdict**: blocked
+
+The review campaign signed off on the exact tree at `63910a4` after the owner chose "stop the review here". Formal iteration sign-off is pending. The blocked verdict below concerns outstanding field acceptance carried to iteration 004.
+
+<!-- SPECREW-REVIEW-EVIDENCE: run-20261201-220423686-746c7589 -->
 
 ## Task Verdicts
 
@@ -19,18 +23,26 @@
 | Q02 | FR-007, FR-010 | pass | Fixed-clock tests exercised threshold crossings, recovery and the weekly LOW-priority digest. |
 | V01 | FR-010, FR-011, FR-030, FR-042 | pass | The two-reader outage and restart tests, outbound size guard, scope refusal, signatures and unsubscribe passed. Real-client automatic catch-up stays open for owner scheduling. |
 | V02 | FR-010, FR-042, FR-043 | blocked | T049 user-visible timing, T056 alert email delivery, and T061 soak, clock comparison and month-end cost still lack the required field evidence. |
-| RV | FR-018, FR-020, FR-030, FR-034, FR-035 | needs-work | Claude completed a risk-based release review. It reported six minor findings and three notes. Its controller record does not authorize approval of this snapshot. |
-| RW | FR-018, FR-020, FR-030, FR-042 | needs-work | The delivery fix passed its regression and deployed smoke checks. The owner recorded dispositions for all nine findings. The fixes await independent review on the changed code. |
+| RV | FR-018, FR-020, FR-030, FR-034, FR-035 | pass | Claude verified the webhook retry fix and read all seven outstanding test files. The owner accepted two nonblocking test gaps as follow-ups. |
+| RW | FR-018, FR-020, FR-030, FR-042 | pass | The test-first corrections were pushed and independently reviewed at `63910a4`. Production remains on `3b5afcf`. |
 
 
 ## Gap Ledger
+
+- **Follow-up** — Fill all 64 stream slots across multiple clients, verify HTTP 429 at capacity, and verify a slot is reusable after disconnect.
+- **Follow-up** — Verify end-to-end acceptance of a recorded clip and key frames at exactly 32 MiB.
+- **Open advisory notes** — Persistent device-label lookup failure can suppress a push, a battery-cap-only change lacks an audit entry, and a large camera-permissions form can exceed 4 KiB. The last round did not re-examine these notes.
 
 - **fixed-now** — Slow stream preference lookups previously delayed webhook dispatch. With two readers and one 750 ms lookup, local receive-to-webhook p95 fell from 767 ms to 6.2 ms and measured 8.0 ms on a repeat.
 - **fixed-now** — The live separate-receiver check now covers full JPEG and MP4 downloads and a byte-range read for the same owner-approved event.
 
 ## Notes
 
-### Release and independent review
+### Final independent review
+
+Claude completed run `run-20261201-220423686-746c7589` against `63910a4`. The controller governance check passed. The reviewed webhook retry checks the original household, event kind and sharing context before another send. A withdrawal stops that send, and a failed household check uses the existing five-attempt limit. The final regression run passed 1,945 tests with 28 skips. All 150 browser checks passed. Measured local receive-to-webhook p95 was 16.3 ms over 24 events. The production observations below belong to the earlier deployed release. [Rework and verification](quality/quality-evidence.md#household-permission-on-webhook-retries)
+
+### November release and independent review
 
 Azure and the home connector ran `3b5afcf`. Claude reviewed that release on November 29. It recorded no blocking or major findings. Its six minor findings concern concurrent clip staging, the admin event-rule form, the handling of a capture with no clip, per-subscription delivery failures, the global stream limit and the requesting service's authority. Its three notes cover LOW-event delivery cost, upstream download domains and browser playback attribution. The report specifies which components it examined. The controller recorded governance validation but did not run a product test suite as part of that review. [Independent report](../../../../.specrew/review/authority/campaigns/cmp-001-ring-mcp-bridge-i003/runs/run-20261129-215545829-f2733da9/report.md) · [Controller result](../../../../.specrew/review/authority/campaigns/cmp-001-ring-mcp-bridge-i003/runs/run-20261129-215545829-f2733da9/result.json)
 
