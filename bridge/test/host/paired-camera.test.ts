@@ -11,7 +11,8 @@ import { FileMediaObjects } from "../../src/core/access/media/index.ts";
 import { MediaPermissions } from "../../src/core/access/settings/index.ts";
 import { fetchAs } from "../scenarios/fetch-as-receiver.ts";
 import { join } from "node:path";
-import { afterEach, expect, it } from "vitest";
+import * as directCapture from "../../src/connector/access/ring-adapter/direct-capture.ts";
+import { afterEach, expect, it, vi } from "vitest";
 import { PilotLinks } from "../../src/connector/access/ring-partner/links.ts";
 import { partnerConfig } from "../../src/connector/access/ring-partner/index.ts";
 import { recordingEventId } from "../../src/connector/engines/normalize/index.ts";
@@ -128,7 +129,7 @@ it("commits one signed detection in the paired household and forgets its private
     "pipe:1",
   ]);
   const requested: string[] = [];
-  let recordedFailure: "pending" | "invalid-file" | undefined;
+  let recordingPending = false;
   const photoStarted = Promise.withResolvers<undefined>();
   const finishPhoto = Promise.withResolvers<undefined>();
   const signal = new AbortController().signal;
@@ -259,17 +260,8 @@ it("commits one signed detection in the paired household and forgets its private
           };
           expect(options.components).toEqual([{ component_id: "lens" }]);
           if (!image) expect(options.audio_options?.audio_enabled).toBe(true);
-          if (!image && recordedFailure === "pending")
+          if (!image && recordingPending)
             return Promise.resolve(new Response(null, { status: 425 }));
-          if (!image && recordedFailure === "invalid-file")
-            return Promise.resolve(
-              new Response("invalid MP4", {
-                headers: {
-                  "content-type": "video/mp4",
-                  "x-media-timestamp": String(time + 1),
-                },
-              }),
-            );
           requested.push(image ? "photo" : "clip");
           if (image) photoStarted.resolve(undefined);
           return (image ? finishPhoto.promise : Promise.resolve()).then(
@@ -487,11 +479,16 @@ it("commits one signed detection in the paired household and forgets its private
         .update(Buffer.from(frame.data, "base64"))
         .digest("hex"),
   ).toBe(createHash("sha256").update(photo).digest("hex"));
-  // Pending recordings and unreadable MP4s reach different failure paths after dispatch.
+  // Pending recordings and failed frame extraction reach different failure paths after dispatch.
   // Neither starts a camera stream. The same client can still retrieve the ready recording.
-  for (const failure of ["pending", "invalid-file"] as const) {
-    recordedFailure = failure;
+  const extractFrames = vi.spyOn(directCapture, "clipFrames");
+  for (const failure of ["pending", "extraction"] as const) {
+    recordingPending = failure === "pending";
     for (let attempt = 0; attempt < 8; attempt++) {
+      if (failure === "extraction")
+        extractFrames.mockRejectedValueOnce(
+          new Error("frame extraction failed"),
+        );
       const failed = await client.client.callTool({
         name: "get_clip",
         arguments: { event_id: id },
@@ -505,7 +502,9 @@ it("commits one signed detection in the paired household and forgets its private
       expect(failed.content.every((block) => block.type === "text")).toBe(true);
     }
   }
-  recordedFailure = undefined;
+  expect(extractFrames).toHaveBeenCalledTimes(8);
+  extractFrames.mockRestore();
+  const requestsBeforeSuccess = requested.length;
   const directClip = await client.client.callTool({
     name: "get_clip",
     arguments: { event_id: id },
@@ -641,7 +640,7 @@ it("commits one signed detection in the paired household and forgets its private
     });
     // The direct read already fetched the event clip. A silent and a sound-enabled
     // rendition have distinct storage identities.
-    expect(requested).toEqual(
+    expect(requested.slice(requestsBeforeSuccess)).toEqual(
       kind === "photo" || directItem.has_sound
         ? ["clip", "photo"]
         : ["clip", "photo", "clip"],

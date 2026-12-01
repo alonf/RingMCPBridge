@@ -83,6 +83,9 @@ export function registerMediaTool(
             ctx.mcpReq.signal,
             AbortSignal.timeout(58_000),
           ]);
+          // Dispatching an event-clip read never starts a camera stream.
+          const recordedClip =
+            capture.name === "get_clip" && args.event_id !== undefined;
           const transfer = { dispatched: false };
           try {
             const result = await media.direct(
@@ -105,7 +108,7 @@ export function registerMediaTool(
                       "NOT_FOUND",
                       "HOME_OFFLINE",
                     ].includes(result.code);
-              if (unused && slot.allowed) slot.release();
+              if ((recordedClip || unused) && slot.allowed) slot.release();
               if (result.code === "CONNECTOR_BUSY")
                 return errorResult(connectorBusy, clock);
               return errorResult(
@@ -177,7 +180,8 @@ export function registerMediaTool(
               ],
             };
           } catch (error) {
-            if (!transfer.dispatched && slot.allowed) slot.release();
+            if ((recordedClip || !transfer.dispatched) && slot.allowed)
+              slot.release();
             const code =
               error instanceof MediaDenied
                 ? "ACTION_DISABLED"

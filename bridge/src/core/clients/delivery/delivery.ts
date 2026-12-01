@@ -426,14 +426,16 @@ export class Delivery {
     fallback: boolean,
   ): Promise<void> {
     const signal = this.#stopping.signal;
-    if (
-      !(await this.#options.pushedFrom(
+    const mayPush = () =>
+      this.#options.pushedFrom(
         event.location_id,
         event.kind,
         signal,
         sharedAtIngest,
-      ))
-    ) {
+      );
+    const allowed = await this.#retryLookup(event, "household", mayPush);
+    if (allowed === undefined) return;
+    if (!allowed) {
       this.#logger.info("delivery_skipped", {
         event_id: event.event_id,
         location_id: event.location_id,
@@ -469,7 +471,7 @@ export class Delivery {
       }),
     );
     try {
-      await this.#deliverWebhooks(event, payload.body, fallback);
+      await this.#deliverWebhooks(event, payload.body, fallback, mayPush);
     } finally {
       await streams;
     }
@@ -479,16 +481,50 @@ export class Delivery {
     event: StoredEvent,
     body: string,
     fallback: boolean,
+    mayPush: () => Promise<boolean>,
   ): Promise<void> {
-    const subscriptions = await this.#options.subscriptions.active(
-      EVENT_TYPE,
-      this.#stopping.signal,
+    const subscriptions = await this.#retryLookup(
+      event,
+      "subscriptions",
+      async (retrying) => {
+        if (retrying && !(await mayPush())) return [];
+        return this.#options.subscriptions.active(
+          EVENT_TYPE,
+          this.#stopping.signal,
+        );
+      },
     );
+    if (subscriptions === undefined) return;
     await Promise.allSettled(
       subscriptions.map((subscription) =>
         this.#deliverTo(subscription, event, body, fallback),
       ),
     );
+  }
+
+  // Retry only the failed read. A retry never repeats a stream hint or a webhook send.
+  async #retryLookup<T>(
+    event: StoredEvent,
+    lookup: "household" | "subscriptions",
+    read: (retrying: boolean) => Promise<T>,
+  ): Promise<T | undefined> {
+    const signal = this.#stopping.signal;
+    for (let attempt = 0; ; attempt++) {
+      try {
+        signal.throwIfAborted();
+        return await read(attempt > 0);
+      } catch {
+        if (signal.aborted) return;
+        this.#logger.warn("delivery_lookup_failed", {
+          event_id: event.event_id,
+          kind: lookup,
+          attempt: attempt + 1,
+        });
+        const delay = RETRY_DELAYS_MS[attempt];
+        if (delay === undefined) return;
+        await this.#options.clock.sleep(delay, signal).catch(() => undefined);
+      }
+    }
   }
 
   // The event in the Public Contract's shape, inside the webhook body; `undefined` when it does
