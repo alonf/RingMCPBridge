@@ -3,7 +3,7 @@
 // the same event id and a fresh signature, 410 and 413, one subscription never holding another,
 // expiry, and a log of identifiers and the delay only.
 import { createHmac } from "node:crypto";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   DELIVERY_KEY_NAME,
   DeliveryKeySource,
@@ -32,6 +32,7 @@ import {
 import type {
   CallbackRequest,
   CallbackResponse,
+  DeliveryOptions,
   SubscribeRequest,
 } from "./index.ts";
 
@@ -82,6 +83,7 @@ class MemorySecrets implements CoreSecrets {
 interface Harness {
   readonly clock: FakeClock;
   readonly delivery: Delivery;
+  readonly subscriptions: SubscriptionsStore;
   readonly sent: CallbackRequest[];
   readonly lines: string[];
   /** How each callback, by its path, answers; `echo` unless a test says otherwise. */
@@ -103,7 +105,9 @@ afterEach(async () => {
 });
 
 async function harness(
-  lookup?: (id: string) => Promise<boolean>,
+  options: Partial<
+    Pick<DeliveryOptions, "pushedFrom" | "clientAllowed" | "clientWants">
+  > = {},
 ): Promise<Harness> {
   const clock = new FakeClock(START);
   const layer = openSqliteQueryLayer(":memory:", { clock });
@@ -113,12 +117,13 @@ async function harness(
   const answers = new Map<string, Answer>();
   const owned = new Set(["loc-1"]);
   const disallowed = new Set<string>();
+  const subscriptions = new SubscriptionsStore({
+    store: layer,
+    key: new DeliveryKeySource({ secrets: new MemorySecrets() }),
+    clock,
+  });
   const delivery = new Delivery({
-    subscriptions: new SubscriptionsStore({
-      store: layer,
-      key: new DeliveryKeySource({ secrets: new MemorySecrets() }),
-      clock,
-    }),
+    subscriptions,
     transport: (request, signal) => {
       sent.push(request);
       return (answers.get(request.url.pathname) ?? echo)(request, signal);
@@ -135,8 +140,8 @@ async function harness(
         owned.has(locationId) ||
           (locationId === "loc-shared" && kind === "alarm.triggered"),
       ),
-    clientAllowed:
-      lookup ?? ((clientId) => Promise.resolve(!disallowed.has(clientId))),
+    clientAllowed: (clientId) => Promise.resolve(!disallowed.has(clientId)),
+    ...options,
     clock,
     logger: new Logger({
       sink: (line) => lines.push(line),
@@ -151,6 +156,7 @@ async function harness(
   return {
     clock,
     delivery,
+    subscriptions,
     sent,
     lines,
     answers,
@@ -506,10 +512,12 @@ describe("Delivery: pushing events", () => {
 
   it("rechecks a failed client lookup without delaying another subscription", async () => {
     let fail = true;
-    const test = await harness((id) => {
-      if (id === "client-/one" && fail)
-        return Promise.reject(new Error("lookup unavailable"));
-      return Promise.resolve(true);
+    const test = await harness({
+      clientAllowed: (id) => {
+        if (id === "client-/one" && fail)
+          return Promise.reject(new Error("lookup unavailable"));
+        return Promise.resolve(true);
+      },
     });
     await test.subscribe("/one");
     await test.subscribe("/two");
@@ -524,6 +532,109 @@ describe("Delivery: pushing events", () => {
     await expect.poll(() => test.eventsTo("/one").length).toBe(1);
     expect(test.eventsTo("/two")).toHaveLength(1);
   });
+
+  it.each(["household", "subscriptions"] as const)(
+    "recovers from a transient %s lookup and delivers exactly once to both receivers",
+    async (lookup) => {
+      const pushed = vi
+        .fn<DeliveryOptions["pushedFrom"]>()
+        .mockResolvedValue(true);
+      const test = await harness({ pushedFrom: pushed });
+      await test.subscribe("/one");
+      await test.subscribe("/two");
+      if (lookup === "household")
+        pushed.mockRejectedValueOnce(new Error("unavailable"));
+      else
+        vi.spyOn(test.subscriptions, "active").mockRejectedValueOnce(
+          new Error("unavailable"),
+        );
+      const stream = vi.fn();
+      test.delivery.listen(stream);
+      test.delivery.eventStored({ event: stored(), epoch: 1 });
+      await settle();
+      expect(test.eventsTo("/one")).toHaveLength(0);
+      expect(test.eventsTo("/two")).toHaveLength(0);
+      expect(stream).toHaveBeenCalledTimes(lookup === "household" ? 0 : 1);
+      await test.clock.advance(RETRY_DELAYS_MS[0] ?? 0);
+      await settle();
+      expect(test.eventsTo("/one")).toHaveLength(1);
+      expect(test.eventsTo("/two")).toHaveLength(1);
+      expect(stream).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("respects a household withdrawal while retrying the subscription list", async () => {
+    const test = await harness();
+    await test.subscribe("/one");
+    const active = vi
+      .spyOn(test.subscriptions, "active")
+      .mockRejectedValueOnce(new Error("unavailable"));
+    test.delivery.eventStored({ event: stored(), epoch: 1 });
+    await settle();
+    expect(active).toHaveBeenCalledTimes(1);
+    test.owned.clear();
+    await test.clock.advance(RETRY_DELAYS_MS[0] ?? 0);
+    await settle();
+    expect(test.eventsTo("/one")).toHaveLength(0);
+  });
+
+  it("bounds persistent household lookup failures without sending", async () => {
+    const pushed = vi
+      .fn<DeliveryOptions["pushedFrom"]>()
+      .mockRejectedValue(new Error("unavailable"));
+    const test = await harness({ pushedFrom: pushed });
+    await test.subscribe("/hook");
+    test.delivery.eventStored({ event: stored(), epoch: 1 });
+    for (const wait of RETRY_DELAYS_MS) {
+      await settle();
+      await test.clock.advance(wait);
+    }
+    await settle();
+    await test.clock.advance(60_000);
+    expect(pushed).toHaveBeenCalledTimes(RETRY_DELAYS_MS.length + 1);
+    expect(test.eventsTo("/hook")).toHaveLength(0);
+  });
+
+  it.each(["recover", "ended", "revoked", "filtered"] as const)(
+    "rechecks receiver eligibility after a lookup failure (%s)",
+    async (outcome) => {
+      let wanted = true;
+      const wants = vi.fn<NonNullable<DeliveryOptions["clientWants"]>>((id) =>
+        Promise.resolve(id !== "client-/one" || wanted),
+      );
+      const test = await harness({ clientWants: wants });
+      const one = await test.subscribe("/one");
+      await test.subscribe("/two");
+      // Exercise both the subscription lookup and the preference lookup before recovery.
+      const readCurrent = test.subscriptions.current.bind(test.subscriptions);
+      let first = true;
+      vi.spyOn(test.subscriptions, "current").mockImplementation(
+        (id, signal) => {
+          if (id === one && first) {
+            first = false;
+            return Promise.reject(new Error("subscription lookup unavailable"));
+          }
+          return readCurrent(id, signal);
+        },
+      );
+      test.delivery.eventStored({ event: stored(), epoch: 1 });
+      await settle();
+      expect(test.eventsTo("/two")).toHaveLength(1);
+      expect(test.eventsTo("/one")).toHaveLength(0);
+      wants.mockRejectedValueOnce(new Error("preference lookup unavailable"));
+      await test.clock.advance(RETRY_DELAYS_MS[0] ?? 0);
+      await settle();
+      expect(test.eventsTo("/one")).toHaveLength(0);
+      if (outcome === "ended")
+        await test.delivery.unsubscribe("client-/one", one, never);
+      if (outcome === "revoked") test.disallowed.add("client-/one");
+      if (outcome === "filtered") wanted = false;
+      await test.clock.advance(RETRY_DELAYS_MS[1] ?? 0);
+      await settle();
+      expect(test.eventsTo("/one")).toHaveLength(outcome === "recover" ? 1 : 0);
+      expect(test.eventsTo("/two")).toHaveLength(1);
+    },
+  );
 
   it("gives up after its last retry", async () => {
     const test = await harness();

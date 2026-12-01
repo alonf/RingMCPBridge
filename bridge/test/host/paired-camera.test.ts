@@ -128,6 +128,7 @@ it("commits one signed detection in the paired household and forgets its private
     "pipe:1",
   ]);
   const requested: string[] = [];
+  let recordedFailure: "pending" | "invalid-file" | undefined;
   const photoStarted = Promise.withResolvers<undefined>();
   const finishPhoto = Promise.withResolvers<undefined>();
   const signal = new AbortController().signal;
@@ -258,6 +259,17 @@ it("commits one signed detection in the paired household and forgets its private
           };
           expect(options.components).toEqual([{ component_id: "lens" }]);
           if (!image) expect(options.audio_options?.audio_enabled).toBe(true);
+          if (!image && recordedFailure === "pending")
+            return Promise.resolve(new Response(null, { status: 425 }));
+          if (!image && recordedFailure === "invalid-file")
+            return Promise.resolve(
+              new Response("invalid MP4", {
+                headers: {
+                  "content-type": "video/mp4",
+                  "x-media-timestamp": String(time + 1),
+                },
+              }),
+            );
           requested.push(image ? "photo" : "clip");
           if (image) photoStarted.resolve(undefined);
           return (image ? finishPhoto.promise : Promise.resolve()).then(
@@ -475,6 +487,25 @@ it("commits one signed detection in the paired household and forgets its private
         .update(Buffer.from(frame.data, "base64"))
         .digest("hex"),
   ).toBe(createHash("sha256").update(photo).digest("hex"));
+  // Pending recordings and unreadable MP4s reach different failure paths after dispatch.
+  // Neither starts a camera stream. The same client can still retrieve the ready recording.
+  for (const failure of ["pending", "invalid-file"] as const) {
+    recordedFailure = failure;
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const failed = await client.client.callTool({
+        name: "get_clip",
+        arguments: { event_id: id },
+      });
+      expect(failed.structuredContent).toMatchObject({
+        error: {
+          code:
+            failure === "pending" ? "RING_UNAVAILABLE" : "BRIDGE_UNAVAILABLE",
+        },
+      });
+      expect(failed.content.every((block) => block.type === "text")).toBe(true);
+    }
+  }
+  recordedFailure = undefined;
   const directClip = await client.client.callTool({
     name: "get_clip",
     arguments: { event_id: id },
