@@ -696,7 +696,13 @@ describe("Delivery: pushing events", () => {
     expect(test.eventsTo("/hook")).toHaveLength(0);
   });
 
-  it.each(["recover", "ended", "revoked", "filtered"] as const)(
+  it.each([
+    "recover",
+    "ended",
+    "revoked",
+    "filtered",
+    "household withdrawn",
+  ] as const)(
     "rechecks receiver eligibility after a lookup failure (%s)",
     async (outcome) => {
       let wanted = true;
@@ -729,6 +735,7 @@ describe("Delivery: pushing events", () => {
       if (outcome === "ended")
         await test.delivery.unsubscribe("client-/one", one, never);
       if (outcome === "revoked") test.disallowed.add("client-/one");
+      if (outcome === "household withdrawn") test.owned.clear();
       if (outcome === "filtered") wanted = false;
       await test.clock.advance(RETRY_DELAYS_MS[1] ?? 0);
       await settle();
@@ -736,6 +743,63 @@ describe("Delivery: pushing events", () => {
       expect(test.eventsTo("/two")).toHaveLength(1);
     },
   );
+
+  it.each(["503", "timeout"] as const)(
+    "stops retrying a webhook after %s when household permission is withdrawn",
+    async (failure) => {
+      const test = await harness();
+      await test.subscribe("/hook");
+      test.answers.set("/hook", () =>
+        failure === "503"
+          ? Promise.resolve({ status: 503, body: "" })
+          : Promise.reject(new CallbackError("timeout")),
+      );
+      test.delivery.eventStored({ event: stored(), epoch: 1 });
+      await settle();
+      expect(test.eventsTo("/hook")).toHaveLength(1);
+
+      test.owned.clear();
+      await test.clock.advance(RETRY_DELAYS_MS[0] ?? 0);
+      await settle();
+      expect(test.eventsTo("/hook")).toHaveLength(1);
+      // Restoring permission later does not resurrect a cancelled retry.
+      test.owned.add("loc-1");
+      await test.clock.advance(60_000);
+      expect(test.eventsTo("/hook")).toHaveLength(1);
+    },
+  );
+
+  it("withholds a retry until the shared household check recovers", async () => {
+    const event = stored({
+      location_id: "loc-shared",
+      kind: "alarm.triggered",
+    });
+    const pushed = vi.fn<DeliveryOptions["pushedFrom"]>(
+      (location, kind, _signal, shared) =>
+        Promise.resolve(
+          location === event.location_id &&
+            kind === event.kind &&
+            shared === true,
+        ),
+    );
+    const test = await harness({ pushedFrom: pushed });
+    await test.subscribe("/hook");
+    test.answers.set("/hook", () => Promise.resolve({ status: 503, body: "" }));
+    test.delivery.eventStored({ event, epoch: 1, shared: true });
+    await settle();
+    expect(test.eventsTo("/hook")).toHaveLength(1);
+
+    test.answers.delete("/hook");
+    pushed.mockRejectedValueOnce(new Error("household lookup unavailable"));
+    await test.clock.advance(RETRY_DELAYS_MS[0] ?? 0);
+    await settle();
+    expect(test.eventsTo("/hook")).toHaveLength(1);
+    await test.clock.advance(RETRY_DELAYS_MS[1] ?? 0);
+    await settle();
+    expect(
+      test.eventsTo("/hook").map((request) => request.headers["webhook-id"]),
+    ).toEqual([event.event_id, event.event_id]);
+  });
 
   it("gives up after its last retry", async () => {
     const test = await harness();
