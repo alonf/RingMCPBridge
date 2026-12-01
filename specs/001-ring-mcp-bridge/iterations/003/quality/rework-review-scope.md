@@ -1,10 +1,10 @@
 # Iteration 003 release rework review scope
 
-Claude's December 1 round (`run-20261201-114727343-1346bfc7`) inspected all five production paths. It read the recorded-capture test and part of the delivery test. It reported two defects and a gap in delivery tests. Start the next round with the files that round left unread. For each row below, name the test files inspected and identify any scope still unreviewed.
+Round four (`run-20261201-193614802-0f704aac`) ended with an incomplete verdict. It reported a device-label failure affecting all receivers and a preference failure affecting one stream listener. It left the settings area and several test files unread. Start with the named inspection targets below. For each row in the table, record which files were read and any scope still outstanding.
 
-1. Read both settings-page test files, both stream-limit test files, paired-camera and direct-capture, and the direct-media-size and media-transfer tests named in the table.
+1. Inspect the settings implementation and both settings-page tests. Then inspect both stream tests, paired-camera, recorded-capture, direct-capture, direct-media-size and media-transfer tests using the exact paths in the table.
 2. Trace recorded `get_clip(event_id)` through a pending source, a thrown frame-extraction failure after dispatch and a successful retrieval. Compare quota use with a failed live clip after the camera started streaming.
-3. Inspect the delivery regressions for both initial lookups and receiver-level failures. Check the retry ceiling, stream and webhook counts, recovery of each receiver, and withdrawal, unsubscribe or preference changes during backoff.
+3. Inspect the device-label and stream-preference fixes alongside their delivery regressions. Check recovery, the five-attempt ceiling, household withdrawal, client revocation, filtering, disconnect and reconnect. Verify one hint per eligible listener and independent webhook delivery. Review the earlier subscription-list and receiver-level lookup cases in the same file.
 
 | Area | Production code and questions | Tests to inspect |
 | --- | --- | --- |

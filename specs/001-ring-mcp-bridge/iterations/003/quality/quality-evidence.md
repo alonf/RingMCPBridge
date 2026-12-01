@@ -123,3 +123,14 @@ Claude's partial review `run-20261201-114727343-1346bfc7` identified two defects
 | Receiver eligibility during retry | One receiver's subscription and preference lookups failed in succession. The other receiver got the event once. The first receiver got it once after recovery or zero times if the subscription ended, access was revoked, or the preference changed during backoff. [Delivery tests](../../../../../bridge/src/core/clients/delivery/delivery.test.ts) |
 
 At product commit `c53ad49`, all 125 coverage suites passed with disposable SQL Server and Azurite, SQLite, FFmpeg and the schema baseline from `af4c37a`. There were 1,932 passing tests and 28 skips, with 94.60% line and 87.29% branch coverage. Delivery p95 was 6.1 ms over 24 events with two stream readers and a slow preference lookup (ceiling 500 ms). All 150 browser checks passed. Type checking, ESLint, Prettier and dependency-boundary checks passed. Real-client restart recovery remains open for owner scheduling.
+
+## December 1 delivery fixes after round four
+
+Claude's partial review `run-20261201-193614802-0f704aac` found two lookups that could lose a push. The regression commit `52ebc29` reproduced both failures on `3515531` before the fix in `3f164bc`. Four of the 53 focused delivery tests failed on the reviewed code. All 53 passed after the fix. [Delivery tests](../../../../../bridge/src/core/clients/delivery/delivery.test.ts)
+
+| Failure under test | Observed delivery |
+| --- | --- |
+| Device-label read throws before fan-out | The bridge rechecked household eligibility and retrieved the label on retry. The same event and device name reached one webhook and one stream exactly once. Withdrawing household permission during backoff prevented the second label read and both sends. |
+| One listener's preference read throws | The healthy stream and the webhook received the event before the retry. The affected listener received one hint after recovery. Filtering, household withdrawal, client revocation, disconnect and replacement of the connection with the same callback and client ID each prevented a stale hint. Persistent failures stopped after five attempts. |
+
+At `3f164bc`, all 125 coverage suites passed (1,941 tests passed, 28 skipped) against SQLite, disposable SQL Server and Azurite, FFmpeg and the `3515531` schema baseline. Coverage was 94.61% of lines and 87.29% of branches. Local receive-to-webhook p95 was 9.2 ms over 24 events with two readers and a slow preference lookup (ceiling 500 ms). All 150 browser checks passed, as did type checking, ESLint, Prettier and dependency-boundary checks. The new changes await independent review. Production evidence continues to refer to `3b5afcf`.
