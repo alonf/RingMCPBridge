@@ -521,7 +521,7 @@ export class Delivery {
     if (subscriptions === undefined) return;
     await Promise.allSettled(
       subscriptions.map((subscription) =>
-        this.#deliverTo(subscription, event, body, fallback),
+        this.#deliverTo(subscription, event, body, fallback, mayPush),
       ),
     );
   }
@@ -605,6 +605,7 @@ export class Delivery {
     event: StoredEvent,
     body: string,
     fallback: boolean,
+    mayPush: () => Promise<boolean>,
   ): Promise<void> {
     const signal = this.#stopping.signal;
     for (let attempt = 1; attempt <= RETRY_DELAYS_MS.length + 1; attempt += 1) {
@@ -614,6 +615,7 @@ export class Delivery {
         fallback,
         body,
         attempt,
+        mayPush,
       );
       if (outcome !== "retry") {
         if (outcome === "gone") {
@@ -635,6 +637,7 @@ export class Delivery {
     fallback: boolean,
     body: string,
     attempt: number,
+    mayPush: () => Promise<boolean>,
   ) {
     const signal = this.#stopping.signal;
     let current;
@@ -650,6 +653,17 @@ export class Delivery {
             signal,
           )))
       ) {
+        return "done";
+      }
+      // A receiver may still be subscribed after the household stops sharing events.
+      if (attempt > 1 && !(await mayPush())) {
+        this.#logger.info("delivery_webhook", {
+          event_id: event.event_id,
+          location_id: event.location_id,
+          client_ref: clientRef(subscription.client_id),
+          attempt,
+          outcome: "location_not_pushed",
+        });
         return "done";
       }
     } catch {
