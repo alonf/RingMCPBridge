@@ -1,0 +1,13 @@
+.agents/
+.claude/
+.copilot/
+.cursor/
+.github/agents/
+.github/prompts/
+.github/skills/
+.specify/
+.specrew/
+.squad/
+.vscode/
+scripts/internal/
+node_modules/
