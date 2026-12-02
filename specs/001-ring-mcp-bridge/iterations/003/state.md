@@ -1,8 +1,8 @@
 # Iteration State: 003
 
 **Schema**: v2
-**Current Phase**: retro
-**Iteration Status**: blocked
+**Current Phase**: iteration-closeout
+**Iteration Status**: complete
 **Last Completed Task**: RW
 **Tasks Remaining**: V02
 **In Progress**: (none)

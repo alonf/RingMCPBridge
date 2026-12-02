@@ -8,3 +8,6 @@ closed:
   - feature: 001-ring-mcp-bridge
     iteration: 002
     closed_at: 2026-11-22T20:58:06Z
+  - feature: 001-ring-mcp-bridge
+    iteration: 003
+    closed_at: 2026-12-02T15:48:56Z

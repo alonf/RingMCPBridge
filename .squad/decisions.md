@@ -535,3 +535,12 @@ Alon, 2026-11-30T21:27:22.086Z
 - **Task ID**: (none)
 - **Auth Commit Hash**: 5d4b40ac934684f6550bf8df7168ed4e514ad460
 - **Recorded At**: 2026-12-02T11:16:53Z
+
+## 2026-12-02T15:46:24Z — Boundary sync: iteration-closeout
+
+- **Boundary Type**: iteration-closeout
+- **Feature Ref**: 001-ring-mcp-bridge
+- **Iteration Number**: 003
+- **Task ID**: (none)
+- **Auth Commit Hash**: 05dbccced5d14d0e362a17ee2eda85aea74a1eff
+- **Recorded At**: 2026-12-02T15:46:02Z
