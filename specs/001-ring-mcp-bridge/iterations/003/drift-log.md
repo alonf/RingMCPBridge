@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 5
-**Resolution rate**: 4/5 closed. DRIFT-003-03 awaits the next governed state projection.
+**Total drift events**: 6
+**Resolution rate**: 5/6 closed. DRIFT-003-03 awaits the next governed state projection.
 **Specification drift**: None detected. The iteration-scoped design record passed the pre-plan gate.
 
 ## Events
@@ -66,6 +66,14 @@
 - **Observed** On December 2, the Specrew 0.40.0 validator's plan-status rule required `reviewing` once `review.md` existed. The plan at `f65deb8` used that status. The review-signoff sync's `iteration-state-truth-gate` refused it because the last authorized boundary was `before-implement` and no review-signoff crossing was pending.
 - **Human decision** On the Specrew reviewer's instruction, the owner authorized manually changing only the plan Status line back to `executing` so the sync can open the crossing. With the review record present, standalone validation is expected to flag that status as stale. The engine owns the next change to `reviewing` after approval.
 - **Class closure**: NONE - this correction addresses this crossing. The two version-specific checks still disagree before a crossing is pending.
+
+### DRIFT-003-06 - Review sign-off and independent review attribution
+
+- **Observed** Specrew 0.40.0 required a reviewing plan once the review record existed, while the boundary required executing until a crossing was pending. DRIFT-003-05 documents the authorized plan correction at `15ea65a`. The subsequent sign-off check refused with `latest-result-not-current`. The records changed after Claude's run included the plan and historical task records outside the gate's tolerated records list.
+- **Evidence** The implementer saved the state and ledger timestamp diff outside the repository, restored those two paths and refreshed the request. Alon's partial-coverage decision was captured at 2026-12-02T09:34:15Z against `override-60981d92786d70f52b0fbd0a`. The crossing opened at 09:38:35Z. At 10:01:04Z the engine captured "approved for review-signoff" and advanced the plan status.
+- **Resolution** The review records the 12 retained task verdicts. V02 remains blocked in the ledger with field acceptance moved to iteration 004. The [defer decision](../../../../.squad/decisions.md#2026-12-02--verdict-iteration-003-gap-ledger-deferrals) covers V02, both minor test findings and three earlier advisory notes. The [review](review.md) identifies Claude's completed run on `63910a4` and its reviewed tree digest in prose.
+- **Governance exception** Alon directed removal of the machine evidence marker and excepted only the missing derived independent-review block. The validator proposed `run-20261107-160555736-14798783`, a November 7 Codex run. Inserting it would attribute iteration 003's final review to a different reviewer and tree. Scoped validation exited 1 with that sole failure and 20 warnings. The retro scaffold accepted the 12 retained task rows. Commit `35863e9` records the sign-off.
+- **Class closure**: NONE - the recorded exception applies to this sign-off. Future reviews still need the reviewer, run and reviewed tree verified against the authority record.
 
 <!--
   Every new ### DRIFT-... event includes:
