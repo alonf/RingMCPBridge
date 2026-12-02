@@ -133,6 +133,13 @@
       "response_text": "",
       "handoff_present": false,
       "recorded_at": "2026-12-02T09:38:53Z"
+    },
+    {
+      "commit": "5d4b40ac934684f6550bf8df7168ed4e514ad460",
+      "boundary": "retro",
+      "response_text": "",
+      "handoff_present": false,
+      "recorded_at": "2026-12-02T11:17:12Z"
     }
   ]
 }
