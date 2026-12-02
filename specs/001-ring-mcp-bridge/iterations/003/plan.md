@@ -2,7 +2,7 @@
 
 **Schema**: v1
 **Spec**: [../../spec.md](../../spec.md)
-**Status**: executing
+**Status**: reviewing
 **Capacity**: 42/42 story_points
 **Started**: 2026-11-23
 **Completed**:
@@ -39,9 +39,10 @@ The full feature-map slice is estimated at 49 points. This plan proposes 42 poin
 | Q01 | Implement motion windows, active rooms, occupancy and paged device/household history, including existing control entries | FR-003, FR-004 | US1 | 3 | Implementer | bridge/src/core/** | done | Codex | — | — |
 | Q02 | Add per-crossing battery alerts, Ring low flag, threshold settings and periodic digest | FR-007, FR-010 | US1, US2 | 2 | Implementer | bridge/src/core/** | done | Codex | — | — |
 | V01 | Close delivery and cursor coverage gaps with end-to-end and interruption tests | FR-010, FR-011, FR-030, FR-042 | cross-cutting | 2 | Implementer | bridge/test/** | done | — | — | — |
-| V02 | Collect T049, T056 and T061 field evidence with the owner | FR-010, FR-042, FR-043 | pilot | 2 | Implementer | specs/001-ring-mcp-bridge/iterations/003/** | blocked | — | — | — |
 | RV | Independent hardening and review of access, media handling and delivery evidence | FR-018, FR-020, FR-030, FR-034, FR-035 | cross-cutting | 3 | Reviewer | — | done | — | — | — |
 | RW | Correct findings and rerun the affected tests and pilot assertions | FR-018, FR-020, FR-030, FR-042 | cross-cutting | 4 | Implementer | — | done | — | — | — |
+
+**Moved out.** Alon moved V02 (T077) to iteration 004 on 30 November 2026. Its original two-point estimate remains in the planning history. Its field acceptance criteria remain open in the [iteration 004 seed](../../iteration-004-seed.md#open-field-acceptance-from-v02).
 
 ## Effort Model
 

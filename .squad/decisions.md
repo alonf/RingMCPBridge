@@ -2,6 +2,17 @@
 
 ## Active Decisions
 
+### 2026-12-02 — Verdict: iteration 003 gap ledger deferrals
+
+- **Decision ID**: rmb-i003-field-and-review-deferred
+- **Type**: defer
+- **Affected Requirement**: FR-010, FR-016, FR-018, FR-030, FR-034, FR-039, FR-042, FR-043, SC-001, SC-003, SC-010, SC-011
+- **Affected Iteration**: specs\001-ring-mcp-bridge\iterations\003
+- **Approving Human**: Alon
+- **Recorded At**: 2026-12-02T11:05:11Z
+- **Next Action**: Collect V02's original field evidence in iteration 004. Retain the two test gaps and three advisory notes individually in the [003 gap ledger](../specs/001-ring-mcp-bridge/iterations/003/review.md#gap-ledger).
+- **Disposition**: On 30 November Alon carried V02 to 004 as open field acceptance. On 2 December (Israel time) he chose "stop the review here" after the complete review of `63910a4`, accepting `finding-400cf087ac8a15d7` and `finding-bbe1fbe2f8434a2b` as follow-ups. His subsequent review-record instruction also defers the three earlier advisory notes on label failure, battery-cap audit and form size. [November decision](#iteration-003-release-rework-decision) · [Field criteria](../specs/001-ring-mcp-bridge/iteration-004-seed.md#open-field-acceptance-from-v02)
+
 ### 2026-11-22 — Defer: Iteration 002 pilot checks carried to 003
 
 - **Decision ID**: rmb-i002-pilot-checks-deferred
@@ -506,3 +517,12 @@ Alon, 2026-11-30T21:27:22.086Z
 > 8. Correct any record that still says the bridge is ready for normal use. Until the fixes are deployed it is
 >    in monitored use, and the catch-up test with the real ChatGPT and Claude clients stays open for me to
 >    schedule.
+
+## 2026-12-02T09:38:53Z — Boundary sync: review-signoff
+
+- **Boundary Type**: review-signoff
+- **Feature Ref**: 001-ring-mcp-bridge
+- **Iteration Number**: 003
+- **Task ID**: (none)
+- **Auth Commit Hash**: 15ea65acdbd1a44251f57c78fc2367dfc4fa568e
+- **Recorded At**: 2026-12-02T09:38:35Z

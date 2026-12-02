@@ -126,6 +126,13 @@
       "response_text": "",
       "handoff_present": false,
       "recorded_at": "2026-11-23T03:27:41Z"
+    },
+    {
+      "commit": "15ea65acdbd1a44251f57c78fc2367dfc4fa568e",
+      "boundary": "review-signoff",
+      "response_text": "",
+      "handoff_present": false,
+      "recorded_at": "2026-12-02T09:38:53Z"
     }
   ]
 }

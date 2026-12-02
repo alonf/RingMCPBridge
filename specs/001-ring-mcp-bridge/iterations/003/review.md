@@ -2,11 +2,11 @@
 
 **Schema**: v1
 **Reviewed**: 2026-12-02
-**Overall Verdict**: blocked
+**Overall Verdict**: accepted
 
-The review campaign signed off on the exact tree at `63910a4` after the owner chose "stop the review here". Formal iteration sign-off is pending. The blocked verdict below concerns outstanding field acceptance carried to iteration 004.
+Claude completed run `run-20261201-220423686-746c7589` on commit `63910a4` (Specrew review tree digest `f4abda17`). It reported two minor test gaps: global stream saturation and recovery (`finding-400cf087ac8a15d7`), and acceptance of a recorded clip with key frames at exactly 32 MiB (`finding-bbe1fbe2f8434a2b`). Alon accepted both as follow-ups. Subsequent edits to `plan.md` and `tasks.md` recorded task completion and V02's move to iteration 004. No product code, tests or configuration changed.
 
-<!-- SPECREW-REVIEW-EVIDENCE: run-20261201-220423686-746c7589 -->
+At 2026-12-02T09:34:15Z Alon approved partial coverage against request `override-60981d92786d70f52b0fbd0a`. At 2026-12-02T10:01:04Z the boundary ledger captured his "approved for review-signoff" on `15ea65a` (authorization `auth-2e3272b455a3abd27f04c55443d65950487d83fa5fac379b9d9c724b2746f3c1`). The verdict covers the tasks retained in 003.
 
 ## Task Verdicts
 
@@ -22,20 +22,24 @@ The review campaign signed off on the exact tree at `63910a4` after the owner ch
 | Q01 | FR-003, FR-004 | pass | Fixed-clock tests exercised motion windows, room matching and paged household history. The history test covered Ring prepending an event during paging. |
 | Q02 | FR-007, FR-010 | pass | Fixed-clock tests exercised threshold crossings, recovery and the weekly LOW-priority digest. |
 | V01 | FR-010, FR-011, FR-030, FR-042 | pass | The two-reader outage and restart tests, outbound size guard, scope refusal, signatures and unsubscribe passed. Real-client automatic catch-up stays open for owner scheduling. |
-| V02 | FR-010, FR-042, FR-043 | blocked | T049 user-visible timing, T056 alert email delivery, and T061 soak, clock comparison and month-end cost still lack the required field evidence. |
 | RV | FR-018, FR-020, FR-030, FR-034, FR-035 | pass | Claude verified the webhook retry fix and read all seven outstanding test files. The owner accepted two nonblocking test gaps as follow-ups. |
 | RW | FR-018, FR-020, FR-030, FR-042 | pass | The test-first corrections were pushed and independently reviewed at `63910a4`. Production remains on `3b5afcf`. |
 
 ## Gap Ledger
 
-- **Follow-up** — Fill all 64 stream slots across multiple clients, verify HTTP 429 at capacity, and verify a slot is reusable after disconnect.
-- **Follow-up** — Verify end-to-end acceptance of a recorded clip and key frames at exactly 32 MiB.
-- **Open advisory notes** — Persistent device-label lookup failure can suppress a push, a battery-cap-only change lacks an audit entry, and a large camera-permissions form can exceed 4 KiB. The last round did not re-examine these notes.
+- **deferred** — V02 (T077) moved to iteration 004. Measure notification timing, confirm actual alert email receipt, complete the seven-day soak and clock comparison, and reconcile the November Azure invoice with days in service. [`.squad\decisions.md`](../../../../.squad/decisions.md#2026-12-02--verdict-iteration-003-gap-ledger-deferrals)
+- **deferred** — `finding-400cf087ac8a15d7` (minor). Fill all 64 stream slots across clients, verify HTTP 429 at capacity, then verify recovery after disconnect. [`.squad\decisions.md`](../../../../.squad/decisions.md#2026-12-02--verdict-iteration-003-gap-ledger-deferrals)
+- **deferred** — `finding-bbe1fbe2f8434a2b` (minor). Verify end-to-end acceptance of a recorded clip and key frames at exactly 32 MiB. [`.squad\decisions.md`](../../../../.squad/decisions.md#2026-12-02--verdict-iteration-003-gap-ledger-deferrals)
+- **deferred** — Advisory note. Persistent device-label lookup failures can suppress an event push. [`.squad\decisions.md`](../../../../.squad/decisions.md#2026-12-02--verdict-iteration-003-gap-ledger-deferrals)
+- **deferred** — Advisory note. A battery-cap-only change lacks an owner audit entry. [`.squad\decisions.md`](../../../../.squad/decisions.md#2026-12-02--verdict-iteration-003-gap-ledger-deferrals)
+- **deferred** — Advisory note. A valid camera-permissions form can exceed the 4 KiB request limit. [`.squad\decisions.md`](../../../../.squad/decisions.md#2026-12-02--verdict-iteration-003-gap-ledger-deferrals)
+
+## Notes
+
+### Verified delivery checks
 
 - **fixed-now** — Slow stream preference lookups previously delayed webhook dispatch. With two readers and one 750 ms lookup, local receive-to-webhook p95 fell from 767 ms to 6.2 ms and measured 8.0 ms on a repeat.
 - **fixed-now** — The live separate-receiver check now covers full JPEG and MP4 downloads and a byte-range read for the same owner-approved event.
-
-## Notes
 
 ### Final independent review
 
@@ -55,7 +59,7 @@ All 97 observed delivery attempts returned HTTP 200. This measures acceptance by
 
 To verify it, establish an independent checkpoint for each real client, record event IDs across an authorized restart, and observe whether each client resumes without a prompt or a supplied cursor. Compare what each client recovered against the retained event log and count missing and duplicate IDs separately. A manual pull can confirm retained history only. On November 30 the owner kept this test open to schedule. Production remains in monitored use.
 
-T049 still needs user-visible timing. The alert fired and resolved by SMS, while T056 still needs confirmed alert email delivery. T061 still needs the seven-day unattended run, the clock comparison and the actual month-end bill. The iteration quality matrix also lists its mechanical scans as pending. These gaps remain open for the review decision. [Iteration plan](plan.md) · [Quality gate matrix](quality/quality-evidence.md#gate-matrix)
+T049 still needs user-visible timing. The alert fired and resolved by SMS, while T056 still needs confirmed alert email delivery. T061 still needs the seven-day unattended run, the clock comparison and the actual month-end bill. The iteration quality matrix also lists its mechanical scans as pending. The field checks retain their original pass conditions in iteration 004. [Iteration plan](plan.md) · [Quality gate matrix](quality/quality-evidence.md#gate-matrix)
 
 ### Owner disposition · 2026-11-30T21:27:22.086Z
 
