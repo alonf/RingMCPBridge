@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 4
-**Resolution rate**: 3/4 closed. DRIFT-003-03 awaits the next governed state projection.
+**Total drift events**: 5
+**Resolution rate**: 4/5 closed. DRIFT-003-03 awaits the next governed state projection.
 **Specification drift**: None detected. The iteration-scoped design record passed the pre-plan gate.
 
 ## Events
@@ -60,6 +60,12 @@
 - **Requirement citation** FR-037 and FR-039 govern owner deletion. FR-018 and FR-020 and the [Option B decision](design-analysis.md) govern transfer authorization. FR-034 and FR-035 govern logging and audit.
 - **Resolution** Restored the approved deletion and transfer behavior and recorded range and interruption outcomes. [Verification](quality/quality-evidence.md)
 - **Class closure**: Owner-route tests check stale and fresh sign-ins. Multi-chunk receiver tests change the approval or grant after transfer starts, verify the received bytes, and check both forms of subsequent request. Download tests check the audit and log when a later read fails.
+
+### DRIFT-003-05 - Plan status before the review-signoff crossing
+
+- **Observed** On December 2, the Specrew 0.40.0 validator's plan-status rule required `reviewing` once `review.md` existed. The plan at `f65deb8` used that status. The review-signoff sync's `iteration-state-truth-gate` refused it because the last authorized boundary was `before-implement` and no review-signoff crossing was pending.
+- **Human decision** On the Specrew reviewer's instruction, the owner authorized manually changing only the plan Status line back to `executing` so the sync can open the crossing. With the review record present, standalone validation is expected to flag that status as stale. The engine owns the next change to `reviewing` after approval.
+- **Class closure**: NONE - this correction addresses this crossing. The two version-specific checks still disagree before a crossing is pending.
 
 <!--
   Every new ### DRIFT-... event includes:

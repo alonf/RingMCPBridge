@@ -26,7 +26,6 @@ The review campaign signed off on the exact tree at `63910a4` after the owner ch
 | RV | FR-018, FR-020, FR-030, FR-034, FR-035 | pass | Claude verified the webhook retry fix and read all seven outstanding test files. The owner accepted two nonblocking test gaps as follow-ups. |
 | RW | FR-018, FR-020, FR-030, FR-042 | pass | The test-first corrections were pushed and independently reviewed at `63910a4`. Production remains on `3b5afcf`. |
 
-
 ## Gap Ledger
 
 - **Follow-up** — Fill all 64 stream slots across multiple clients, verify HTTP 429 at capacity, and verify a slot is reusable after disconnect.
