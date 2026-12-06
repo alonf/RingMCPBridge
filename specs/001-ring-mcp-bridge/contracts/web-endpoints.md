@@ -81,7 +81,7 @@ In 001, before the Agents section exists, the agent allowlist lives in Settings,
 
 ## Confirm page (004)
 
-The page appears only for disarm. It shows the signed-in user, which agent asks, the action, the monitoring state, a countdown and a PIN field (FR-041, UX layout). It answers in plain words (UX U4):
+The page appears only for disarm. It shows the signed-in user, which agent asks, the named household, monitoring state, a countdown and a protected PIN field. After fresh sign-in the owner selects **Confirm Disarm** to submit the dedicated bridge PIN and authorize that single request. A normal chat or voice message cannot submit the PIN. A protected in-call equivalent stays pending synthetic verification. The page answers in plain words (FR-028, FR-041, UX U4):
 
 - disarmed;
 - expired;

@@ -1,0 +1,102 @@
+# Drift Log: Iteration 004
+
+**Schema**: v2
+
+<!--
+  Markdown authoring note (Specrew lifecycle convention):
+
+  When you add new drift events to this file, watch for MD032 (blanks-around-lists).
+  A sentence ending with a colon, immediately followed by a bullet list, is the most
+  common violation. Always put a BLANK LINE between the colon line and the list:
+
+      BAD:                              GOOD:
+      Resolution steps:                 Resolution steps:
+      - Step one                        <— blank line here
+      - Step two                        - Step one
+                                        - Step two
+
+  The F-033 pre-boundary markdownlint gate runs markdownlint-cli --fix on .md
+  changes before every boundary-sync write, so most violations auto-fix — but the
+  blank line you write in the first place avoids the cleanup churn.
+-->
+
+## Summary
+
+**Total drift events**: 1
+**Resolution rate**: 1/1 disposition recorded. Plan approval is pending.
+**Specification drift**: None detected
+
+## Events
+
+### DRIFT-004-01 — Specify sync recorded the amendment without opening a crossing
+
+- **Observed**: At 2026-12-03T23:07:01Z the iteration 004 Specify sync succeeded on `c4ccf1a` and reported `pending_verdict_has_pending: false`. The session moved to Specify. The four sync-generated records were committed in `bf5efbd`.
+- **Resolution**: On 4 December Alon relayed the reviewer's explanation for Specrew 0.40.0. After an iteration closeout the next crossing is Plan. A later iteration's Specify or Clarify sync can record a session position without opening a crossing. Clarification proceeds one question at a time in conversation. Each answer goes into the spec with Alon's words and its timestamp.
+- **Approval scope**: Present the [3 December amendment](../../spec.md#amendment-for-iteration-004--3-december-2026) from `c4ccf1a` and every [clarification answer](../../spec.md#clarifications) as explicit items covered by Alon's iteration 004 plan verdict. Approval is pending that verdict.
+- **Class closure**: Specrew's pending-crossing output identifies whether a verdict can be captured. For 004, check the plan packet against the amendment and each dated answer before requesting the plan verdict.
+
+<!--
+  Every new ### DRIFT-... event includes:
+
+  - **Class closure**: the executable mechanism that makes the next instance impossible or loud
+
+  If the change fixes only this instance, write NONE — <why class closure is not in scope>.
+  A bare Resolution: FIXED is not class closure.
+-->
+
+### Resolution Strategies (Unused)
+
+The following resolution strategies remain available if drift is detected later in execution:
+
+- **spec-updated**: Update the spec to reflect implementation choice
+- **implementation-reverted**: Revert implementation to match spec
+- **deferred**: Mark drift as deferred to next iteration
+- **human-decision**: Escalate to Alon for resolution
+
+### Notes
+
+- This artifact was scaffolded before review starts so drift can be logged immediately when detected.
+- Replace the zero-drift summary with real counts when the first drift event is recorded.
+
+### Workshop notes for iteration 004, 3 December
+
+Owner statements, 3 December 2026, Israel time (UTC+02:00).
+
+- 00:24:36 “we are talking about Camera lights, smart home lights are not part of Ring”
+- 00:28:25 “PIN just for DISARM”
+- 01:22:31 “he can either ask me or do it for me”
+- 01:23:40 “PIN and confirm is required for disarming”
+- 22:06:56 “Yes, arm can be happened automatically, but disarm requires user approval and preferable a pin code”
+
+Original working notes, preserved verbatim.
+
+~~~~markdown
+# Design analysis for iteration 004
+
+Design discussion opened on 3 December 2026 against the deployed merge commit `77cf043`. The [feature requirements](../../spec.md) and [field acceptance seed](../../iteration-004-seed.md) are the baseline. Iteration scope and estimates are pending.
+
+## Problem Framing
+
+Alon confirmed that an agent may arm automatically without asking on each occasion. Every Disarm requires explicit user approval. Alon earlier said “PIN and confirm is required for disarming” and later described the PIN as preferable. Whether that changes the existing mandatory PIN requirement in FR-028 is open.
+
+Workshop note, 3 December, product discussion still open. Alon described an agent noticing that the household may have forgotten to arm after the last person left. In this example, 20–30 minutes without detected movement, lights being off and camera observations inform the agent’s judgment. Alon said “he can either ask me or do it for me.” These are examples of evidence, not a fixed automation rule. Acting without confirmation on that occasion would change the current arming requirement in FR-023. The owner’s intended delegation boundary is still open. This example concerns arming only.
+
+An owner who can already query Ring and receive events and camera media wants to arm an owned household, disarm it privately and operate a supported camera light. A lost reply must leave the owner able to identify which action was requested and whether its outcome is known. Repeating an arm or disarm command can have a real consequence in the home.
+
+| Operation | Owner interaction | Acceptance to design for |
+| --- | --- | --- |
+| Arm Home or Away | The agent may ask the owner or arm automatically. The conditions for delegation remain open. | For an interactive request, the existing spec binds a two-minute, one-use confirmation to the user, client and exact action. Report an unknown outcome after a timeout and never automatically resend the command. |
+| Disarm | Alon confirmed “PIN just for DISARM”. When enabled, the same owner signs in afresh and enters the bridge PIN on the bridge page. | Keep the PIN out of the MCP client and model. Persist wrong attempts and lock expiry across restarts. Cancel pending disarm on restart. Keep disarm disabled by default and unavailable in local all-in-one mode. |
+| Camera light | Confirm the named camera, on or off, and an optional auto-off time. | Offer the action for a camera with a controllable built-in light. Shared households retain read-only access. |
+| Administration | Extend the existing owner page to manage client rights, PIN and control settings, revocation and audit history. | Identify which sensitive actions need fresh sign-in and typed confirmation. Trace a control request from preparation to its reported outcome. |
+
+The owner reports a week of real notifications and use of recorded and on-demand media. Preserve those capabilities. The timing sample, alert email receipt, soak, clock comparison and November invoice retain the [original pass conditions](../../iteration-004-seed.md). The real-client restart test remains owner-scheduled. Self-hosting polish is the owner's lowest priority among the features discussed.
+
+## Key Design Decision Points
+
+1. **Disarm after a PIN lock expires.** Five wrong attempts lock disarm for 15 minutes and raise a HIGH event. The [data model](../../data-model.md) leaves open how many attempts become available after expiry. Consider a fresh five-attempt window, or one attempt followed by another 15-minute lock on failure until a correct PIN resets the count. The owner has not selected a policy.
+2. **Authorization and outcome.** Establish where household ownership, control scope, configuration, single-instance ownership and current device capability are rechecked before sending. The installed Ring library exposes the methods. Base-station acceptance, actual monitoring and exit-delay reporting, camera light support and the response to a lost link still need evidence.
+3. **Administrative scope and capacity.** Size owner controls and audit work alongside carried field acceptance and review follow-ups before allocating the 42-point capacity. The earlier seven-point estimate covered confirmed arming and lights only. It excluded PIN disarm.
+
+The pre-plan quality resolver selected a bounded custom profile. Review the MCP and connector contracts, private confirmation page, audit storage and recovery paths. The independent hardening review precedes implementation. Live alarm, light and restart tests need a scheduled owner-approved window.
+~~~~

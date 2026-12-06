@@ -43,8 +43,8 @@ The tool list is the public contract. It changes only additively, and a tool is 
 | `get_frame` | Media | media | read; battery-guarded | 003 | the image |
 | `get_burst` | Media | media | read; battery-guarded | 003 | the images |
 | `get_clip` | Media | media | read | 003 | key frames, the clip |
-| `prepare_action` | Control | control | tier a (arm, lights); tier b (disarm, 004) | 003 (`disarm` value: 004) | names in the plan summary |
-| `confirm_action` | Control | control | tier a | 003 | names in the result summary |
+| `prepare_action` | Control | any signed-in connection for Arm of an owned household, control for lights or Disarm | tier a (arm, lights); tier b (disarm) | 004 control slice | names in the plan summary |
+| `confirm_action` | Control | bound to the prepared action and same caller, including the FR-030 Arm exception | tier a | 004 control slice | names in the result summary |
 
 **Tools per iteration:** 4 in 001, 1 in 002, 8 in 003, 0 new in 004. In 004 the `disarm` value is added to `prepare_action`'s `action` enum, an additive change (IA §Rules 7, CD5). Managers: CD map v3 (Inquiry serves every read tool and `get_events`; Event handles push filters).
 
@@ -275,7 +275,7 @@ The v1 actions are `arm_home`, `arm_away`, `light_on`, `light_off` (with an opti
 
 ### `prepare_action`
 
-States what will happen and its consequence, and issues a one-time confirmation. The confirmation is valid for 2 minutes and bound to the user, the client and the exact plan (FR-023, IA D8).
+Prepares the exact action and its consequence. Interactive confirmation is valid for 2 minutes and bound to the owner, client and plan. Omitting the new execution option preserves the interactive flow. In 004, an explicit automatic Arm request prepares and executes in one invocation under FR-023.
 
 | Input | Type | Required | Notes |
 |---|---|---|---|
@@ -283,6 +283,7 @@ States what will happen and its consequence, and issues a one-time confirmation.
 | `location_id` | string | no | for arm and disarm |
 | `device_id` | string | no | required by the server for `light_on` and `light_off` |
 | `auto_off_s` | integer, minimum 1 | no | `light_on` only (SC3, CD key flow 2) |
+| `execution` | enum `interactive`, `automatic` | no | Default `interactive`. Accept `automatic` only for `arm_home` or `arm_away` on an explicitly named owned household. Reject mismatched actions before dispatch. |
 
 | Output `data` field | Type | Notes |
 |---|---|---|
@@ -290,7 +291,10 @@ States what will happen and its consequence, and issues a one-time confirmation.
 | `plan` | object `{action, summary, consequence, location_id, device, bypass, exit_delay_s, monitoring, auto_off_s}` | `device`: the light (a device reference); `bypass`: device references of the open contacts the arm will bypass; `monitoring` `on`, `off` or `unknown` (IA D8 step 3); [P] names; field meanings in `../data-model.md` (Action plan and confirmation) |
 | `token` | string | two-step path only; one use, 2 minutes |
 | `expires_at` | date-time | two-step path only |
-| `command_id`, `outcome` | string; enum `done`, `not_done`, `unknown` | `executed` only (the elicitation path) |
+| `command_id`, `outcome` | string; enum `done`, `not_done`, `unknown` | For a command issued through elicitation or explicit automatic Arm. Ring accepting a command is distinct from observing the final alarm mode. |
+| `advance_notice`, `outcome_notice` | enum `accepted`, `failed`, `unconfirmed` | Report each attempt separately for automatic Arm when a command was issued. Acceptance is by the notification service. |
+
+For automatic Arm, check household ownership, configuration, lease, the current connector's supported actions and the per-client control limit before execution. Attempt the advance notice even when the owner is unavailable. Its failure does not block arming. Apply only Ring's exit delay. Include any known advance-notice failure in the outcome notice. Record the command result independently of either notice. Never retry a dispatched command automatically.
 
 How a client confirms (IA §Rules 6, IA D8):
 
@@ -305,7 +309,7 @@ Errors: `INVALID_ARGUMENT`, `NOT_FOUND`, `RATE_LIMITED`, `TIMEOUT`, `HOME_OFFLIN
 
 ### `confirm_action`
 
-Runs a prepared action exactly once, under a unique command id, and reports `done`, `not_done` or `unknown` (FR-024, IA D7, IA D8).
+Runs a confirmed action at most once under a unique command id, and reports `done`, `not_done` or `unknown` (FR-024, IA D7, IA D8).
 
 | Input | Type | Required |
 |---|---|---|

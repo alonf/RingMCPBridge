@@ -329,6 +329,7 @@ Stored rows (Command):
 
 - `used_token`: `jti` (primary key) and an expiry for the purge [P] (DS ERD, DS4).
 - `pending_disarm`: `request_id` (primary key), `command_id`, `sub`, `client_id`, `expires_at` (2 min) and `status` [P]. The sealed (AEAD) `requestState` points to it (IA D8 disarm step 3, DS ERD).
+- Iteration 004 cancels pending Disarm on restart and persists failed PIN count and lock expiry independently. A fifth wrong entry raises HIGH and starts a 15-minute lock. Expiry grants five fresh attempts; a correct entry clears the count. Store only a slow one-way PIN hash in Secrets. Keep the submitted PIN out of command rows, MCP payloads, audit and logs.
 
 **Validation:**
 
@@ -381,6 +382,8 @@ Stored rows (Command):
 | `outcome` | enum `done`, `not_done`, `unknown` | | FR-024, IA §Reply, error and event shapes |
 | `error_code` | string, optional | for example `RING_REJECTED`, `TIMEOUT` | IA §Error codes |
 | `result` | json | for example `alarm_mode`, `as_of`, `auto_off_at` | IA D8 step 10 |
+
+Iteration 004 records automatic or interactive execution, and correlates the advance notice, command outcome and outcome notice by command ID. Store a timestamp and send result for each notice attempt. Append a matching late execution reply after a timeout. A subsequent mode observation carries its own timestamp and cannot establish the earlier command's outcome. Preserve unique claims at the core and the home connector across concurrent requests and restarts.
 
 Only the primary key is in the ERD. The other columns are [P].
 

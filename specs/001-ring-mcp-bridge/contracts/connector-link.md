@@ -35,6 +35,7 @@ In all-in-one mode (A) there is no link: Ring Access calls Execute in process, a
   - Core Link declares `CommandMessage`.
 - Contract tests run both ends against N and N-1 fixtures (IA D6, CD4).
 - A connector older than the core shows as "connector behind" on the admin page (DO carry-forward to ui-ux). The hello therefore carries the connector's version [P field].
+- Iteration 004 proposes an optional `control_actions` allowlist on authenticated hello. An omitted list means no new control actions. Ignore unknown values, bind capabilities to this session, clear them on disconnect and check both at prepare and before dispatch. An authorized caller requesting a control missing on the legacy connector receives `ACTION_DISABLED` before dispatch. Previously supported events, media and reads keep their existing contracts.
 - Iterations 001 and 002 ship link version 1 together. Iteration 001 implements its session and state messages, and iteration 002 adds `event` and `catchup_done`, which are part of version 1's message set (PT-07). Version 1 is not released to other owners before iteration 004, so this needs no version bump. The catch-up-done marker is part of the message set at every version, and the N-1 contract test is added with the first version bump (PT-07).
 
 ## Frames

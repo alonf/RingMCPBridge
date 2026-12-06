@@ -237,3 +237,4 @@ Alon accepted the [failure-reporting proposal](workshop/observability-resilience
 - **Decision verdict**: Alon wrote “design decision: option B”. Specrew recorded this choice on 6 December 2026 at 13:56 UTC under `i004-control-slice`. [Design decision](../../design-decisions.json)
 - **Reason**: Alon chose the crew recommendation and supplied no additional rationale.
 - **Modifications or instructions**: Use Option B as presented. Disarm ships off. Protected voice entry in Dot is a synthetic feasibility check. Live control tests and deployment require separate authorization.
+- **Decision recorded in commit**: 9093a2955adb78783f1c899a3d4e3f33b035e172
