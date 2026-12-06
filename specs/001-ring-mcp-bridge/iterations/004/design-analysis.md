@@ -144,7 +144,7 @@ The owner confirmed the [iteration questionnaire](lens-applicability.json) on 5 
 
 The existing MCP contract allows a caller to prepare an action for the owner to confirm. An agent that elects to arm autonomously must explicitly request automatic execution of Arm Home or Away. Omitting that choice preserves the existing interactive path. This distinguishes an agent asking what would happen from an agent asking the bridge to act.
 
-~~~text
+```text
 Agent requests Arm Home or Arm Away for a named household
   -> Bridge checks signed-in access, ownership, enabled control, lease and limits
   -> Prepare the plan with mode, monitoring and Ring exit delay
@@ -155,7 +155,7 @@ Agent requests Arm Home or Arm Away for a named household
   -> Report done, not_done or unknown; audit the outcome
      For automatic arming, attempt the outcome notice.
      If the reply is lost, check status; never resend automatically.
-~~~
+```
 
 A successful send or an exit countdown alone does not prove the final armed state. **Human-agreed:** Alon, 5 December 2026 at 23:39:53 Israel time (UTC+02:00), “Accept the Arm flow”.
 
@@ -163,7 +163,7 @@ A successful send or an exit countdown alone does not prove the final armed stat
 
 After fresh sign-in by the same owner, the private page names the household and shows the expiry. The owner enters the dedicated bridge PIN and selects “Confirm Disarm”. Submitting the correct PIN at that prompt explicitly approves that one request. A verified protected in-call equivalent would name the household and explain the same consequence. A normal voice or chat turn is ineligible for PIN collection. Dot’s ability to support the protected interaction hands-free, including fresh sign-in, remains unverified.
 
-~~~text
+```text
 Agent requests Disarm for a named owned household
   -> Bridge checks owner, client control rights, enabled hybrid Disarm and supported input
   -> Prepare a two-minute, single-use request bound to owner, client and action
@@ -172,7 +172,7 @@ Agent requests Disarm for a named owned household
   -> Recheck authorization, lock, lease and limits; consume approval once
   -> Home connector sends at most one Disarm for the command ID
   -> Audit and report done, not_done or unknown. Never resend automatically.
-~~~
+```
 
 **Human-agreed:** Alon, “Accept the Disarm flow”. Recorded 5 December 2026 at 23:51 Israel time (UTC+02:00).
 
