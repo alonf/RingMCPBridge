@@ -1,0 +1,29 @@
+{
+  "schema_version": "1.0",
+  "feature_ref": "001-ring-mcp-bridge",
+  "decisions": {
+    "i004-control-slice": {
+      "question": "Which control scope should iteration 004 take into planning?",
+      "options": [
+        {
+          "id": "A",
+          "summary": "Arm and camera lights first, 35 points"
+        },
+        {
+          "id": "B",
+          "summary": "Add private-page Disarm, 42 points"
+        },
+        {
+          "id": "C",
+          "summary": "Complete the wider roadmap across two iterations, 53 points"
+        }
+      ],
+      "chosen": "B",
+      "rationale": "The owner selected the recommended option and supplied no additional rationale.",
+      "confirmation": "crew-declared-human-reply",
+      "confirmation_scope": "design-decision",
+      "human_turn": "design decision: option B",
+      "recorded_at": "2026-12-06T13:56:00.7063875+00:00"
+    }
+  }
+}
