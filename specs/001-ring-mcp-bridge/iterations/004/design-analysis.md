@@ -149,9 +149,12 @@ Agent requests Arm Home or Arm Away for a named household
   -> Bridge checks signed-in access, ownership, enabled control, lease and limits
   -> Prepare the plan with mode, monitoring and Ring exit delay
      Already in the requested mode? Return no_change without a Ring command.
+     Away to Home? Obtain explicit owner confirmation of this transition.
+     Current mode unknown? Withhold automatic Arm Home.
      Interactive request? Obtain confirmation for this plan within two minutes.
      Automatic request? Attempt the advance notice, then proceed even if it fails.
-  -> Recheck execution eligibility; home connector sends at most one command per ID
+  -> Recheck eligibility and current mode. If now Away and requesting Home,
+     require the owner's approval for Away to Home. Send at most once per ID.
   -> Report done, not_done or unknown; audit the outcome
      For automatic arming, attempt the outcome notice.
      If the reply is lost, check status; never resend automatically.

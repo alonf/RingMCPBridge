@@ -44,6 +44,12 @@
   A bare Resolution: FIXED is not class closure.
 -->
 
+### DRIFT-004-02 — Owner confirmation for Away to Home
+
+- **Observed**: Round 4 finding `finding-b6782ef5d92ab797` identified that FR-023 and FR-030 permitted an automatic Arm Home request to reduce coverage in a household already armed Away.
+- **Resolution**: On 7 December 2026, Alon decided “Require confirmation for Away to Home”. The spec, Arm flow, MCP contract and C02 acceptance checks now record that decision.
+- **Class closure**: C02 must exercise the read and media paths against a fake connector, including a change to Away before dispatch. Assert zero calls without valid owner confirmation and exactly one after confirmation. These are planned checks pending implementation.
+
 ### Resolution Strategies (Unused)
 
 The following resolution strategies remain available if drift is detected later in execution:

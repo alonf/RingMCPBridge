@@ -275,7 +275,7 @@ The v1 actions are `arm_home`, `arm_away`, `light_on`, `light_off` (with an opti
 
 ### `prepare_action`
 
-Prepares the exact action and its consequence. Interactive confirmation is valid for 2 minutes and bound to the owner, client and plan. Omitting the new execution option preserves the interactive flow. In 004, an explicit automatic Arm request prepares and executes in one invocation under FR-023.
+Prepares the exact action and its consequence. Interactive confirmation is valid for 2 minutes and bound to the owner, client and plan. Omitting the new execution option preserves the interactive flow. In 004, an eligible automatic Arm request prepares and executes in one invocation under FR-023. For Away to Home, use the existing owner-confirmation flow even when the request specifies `automatic`.
 
 | Input | Type | Required | Notes |
 |---|---|---|---|
@@ -294,7 +294,7 @@ Prepares the exact action and its consequence. Interactive confirmation is valid
 | `command_id`, `outcome` | string; enum `done`, `not_done`, `unknown` | For a command issued through elicitation or explicit automatic Arm. Ring accepting a command is distinct from observing the final alarm mode. |
 | `advance_notice`, `outcome_notice` | enum `accepted`, `failed`, `unconfirmed` | Report each attempt separately for automatic Arm when a command was issued. Acceptance is by the notification service. |
 
-For automatic Arm, check household ownership, configuration, lease, the current connector's supported actions and the per-client control limit before execution. Attempt the advance notice even when the owner is unavailable. Its failure does not block arming. Apply only Ring's exit delay. Include any known advance-notice failure in the outcome notice. Record the command result independently of either notice. Never retry a dispatched command automatically.
+For automatic Arm, check household ownership, configuration, lease, the current connector's supported actions and the per-client control limit before execution. Check the current mode again before dispatching `arm_home`. If the mode is Away, show the household and the Away to Home transition; on the two-step path return `awaiting_confirmation`. Only the owner's explicit confirmation of that transition authorizes the send. Withhold automatic Arm Home when the mode is unknown or stale. Attempt the advance notice for eligible automatic execution even when the owner is unavailable. Its failure does not block arming. Apply only Ring's exit delay. Include any known advance-notice failure in the outcome notice. Record the command result independently of either notice. Never retry a dispatched command automatically.
 
 How a client confirms (IA §Rules 6, IA D8):
 
