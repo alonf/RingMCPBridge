@@ -1,93 +1,85 @@
-# Tasks for Ring MCP Bridge, iteration 003
+# Ring MCP Bridge tasks for iteration 004
 
-The [approved plan](iterations/003/plan.md) allocates 42 points. Each checkbox names its plan work item. Task numbers continue after T063. The [iteration 002 checklist](tasks-iteration-002.md) and [iteration 001 checklist](tasks-iteration-001.md) preserve earlier task IDs, outcomes and open field checks. Paths beginning with `bridge/` or `infra/` are relative to the repository root. Paths beginning with `iterations/` are relative to this feature.
+The [approved plan](iterations/004/plan.md) assigns 42 points to 13 work items. The checklist uses the plan IDs as the execution ledger keys. The [003 checklist](tasks-iteration-003.md) preserves its task numbers and results. Use the [spec](spec.md), [control contracts](contracts/mcp-tools.md), [data model](data-model.md) and [design decisions](iterations/004/design-analysis.md) when writing tests.
 
-Use the [specification](spec.md), [MCP contracts](contracts/mcp-tools.md), [data model](data-model.md) and [agreed screen and media flow](iterations/003/design-analysis.md). Use failing tests first for engines, parsers and defect fixes. Run the positive and negative cases through the normal entry points. The implementer is Codex and the independent reviewer is Claude.
+## Hardening and discovery
 
-The recorded-event receiver pilot passed. T070 passed on the deployed bridge with the receiver's own credential. The T067 requester and receiver checks passed in the local rework. Independent review of the changes is pending. [Iteration review](iterations/003/review.md) [Handoff evidence](iterations/003/quality/quality-evidence.md)
+- [ ] RV [assigned_to: Reviewer] [effort: 3] Before product code, review the actual concern rows in `iterations/004/quality/hardening-gate.md` against the control, PIN, restart and audit risks. Replace planning placeholders with concrete controls and resolve the retry and operations classifications. Capture independent review and the owner's required before-implement verdict. At release review, reconcile high/critical dependencies with the production lockfile, review the final change set and regressions, and cite the exact reviewed tree. Keep RV open between these milestones. (Trace: FR-024, FR-028, FR-035, FR-046)
 
-## 1. Establish the official API capability
+- [ ] D01 [US5] [assigned_to: Implementer] [effort: 1] Exercise fresh same-owner sign-in, typed and spoken protected input with synthetic credentials in `bridge/dev/`. Inspect the model input, MCP arguments, logs and transcript for exposure. Record supported, unsupported or inconclusive with evidence in `iterations/004/quality/quality-evidence.md`. If the client cannot prove separation, keep the private page as the supported path and hands-free Disarm pending. (Trace: FR-027, FR-028)
 
-The probe is the prerequisite for event media. Test the provider shape in `bridge/test/ring-pilot.test.ts` and confirm correlation with separately authorized field evidence. The existing home connector serves sensors and alarm.
+- [ ] D02 [US2] [US3] [assigned_to: Implementer] [effort: 2] In `bridge/test/` compare sensor-heavy LOW opt-in latency and cost, inventory valid upstream media destinations from scrubbed evidence, and measure owner playback/seeks versus receiver quota. Record the three findings independently against the conditions in `iteration-004-seed.md`. Bring any proposed policy or implementation change back for estimation. (Trace: FR-008, FR-014, FR-018, FR-026, SC-001, SC-011)
 
-- [X] T064 [US3] [assigned_to: Implementer] [effort: 3] M01. Prove event correlation and clip playback (spike S7) with the linked account in `bridge/dev/ring-pilot/client.ts` and `bridge/test/ring-pilot.test.ts`. For a consented detection, use a search window after linking. Check source household, camera, event, capture time, JPEG and playable clip. Record pending, missing, and upstream failure separately. If either representation cannot be matched, bring the evidence back for a scope decision. (Trace: FR-014, FR-016, FR-018)
+## Household controls and administration
 
-## 2. Stage media and authorize receiver reads
+- [ ] C01 [US4] [US8] [assigned_to: Implementer] [effort: 7] Build the authenticated prepare/confirm flow in `bridge/src/core/clients/mcp-endpoint/`, the core Control manager and `bridge/src/connector/clients/core-link/`. Use a fake Ring adapter to exercise Arm Home/Away, capable and incapable lights, optional auto-off surviving restart, and an old connector without the advertised capability. Reject shared-home, revoked, disabled, expired, foreign or reused requests and lease loss. Race confirmations and count adapter calls. Preserve a timeout at 60 seconds and correlate late replies. The first milestone is one owned-home Arm from MCP to the simulated adapter and audit. (Trace: FR-022, FR-023, FR-024, FR-025, FR-026, FR-036, FR-046, SC-004)
 
-T065 follows T064’s provider correlation check. That check passed for two recorded events. T064 closed with owner-confirmed browser playback and expected sound through ChatGPT and Claude. [Iteration 003 evidence](iterations/003/media-evidence.md)
+- [ ] C02 [US4] [assigned_to: Implementer] [effort: 2] Extend the C01 path and `bridge/src/core/clients/delivery/` for explicit automatic arming. With a fake connector, test signed-in read-only and media-only clients, shared-home and unauthenticated denials, a preview that sends nothing, rate limiting at execution and Ring's exit delay. Fail each notice independently, assert a single command, and report all three results under its ID. Include advance-notice failure in the owner outcome message. (Trace: FR-023, FR-024, FR-030, FR-035, SC-004)
 
-T066 and T067 use T065’s item contract. T068 uses T067’s grant contract. Serialize changes touching shared media storage or contract files. Verify the storage and access tests with `npm test` and `npm run schemas:check`.
+- [ ] C03 [US5] [assigned_to: Implementer] [effort: 5] Use `bridge/src/core/clients/web/`, the core Control manager and the command store to bind a two-minute approval to one owner, client and action. Test off by default, disabled locally, fresh owner sign-in, revocation at execution, correct/wrong PIN, concurrent submissions and restart cancellation. Five failures raise HIGH, lock for 15 minutes across restart, then permit five fresh tries. Use fake time and credentials. Confirm that only the slow PIN hash persists and that logs and MCP traffic omit the PIN. (Trace: FR-027, FR-028, FR-041, FR-045, SC-004)
 
-- [X] T065 [US3] [assigned_to: Implementer] [effort: 3] M02. Implement private event-item staging in `bridge/src/core/access/media/` and `infra/modules/storage.bicep`. Key by event, camera, representation and audio policy. Record capture time, source and readiness. Publish ready only after the write succeeds. On a duplicate request reuse the matching item. Prove a partial write cannot be served and event delivery proceeds while media is pending. (Trace: FR-014, FR-016, FR-018)
-- [X] T066 [US3] [assigned_to: Implementer] [effort: 2] M02. Implement configurable expiry (default seven days), cleanup after failed writes and owner delete-now in `bridge/src/core/access/media/` and `bridge/src/core/managers/admin/admin-manager.ts`. Exercise both storage modes, repeated deletion and a read racing deletion. After deletion or expiry the receiver cannot fetch the item. (Trace: FR-021, FR-037)
-- [x] T067 [US3] [assigned_to: Implementer] [effort: 3] M03. Expose `share_event_media` through `bridge/src/contract/tool-contract.ts` and `bridge/src/core/clients/mcp-endpoint/`. Test the published flat schema and calling client’s scope, rate limit, camera switch, household and event match. Resolve a registered receiver. Return pending for the same item or issue a five-minute, item-specific grant only when ready. Return an authenticated bridge link. Test that cached hits enforce the same policy. (Trace: FR-018, FR-020, FR-026, FR-030)
-- [X] T068 [US3] [assigned_to: Implementer] [effort: 2] M03. Serve GET and Range in `bridge/src/core/clients/web/`. Require the receiver’s own credential, matching item grant, current camera permission and approval generation on every new request. Test expiry at the boundary, withdrawal during transfer, reapproval, repeated removal and unavailable authorization state. Limit upstream redirects to permitted destinations. Audit access by identifier and check logs for content or credentials. (Trace: FR-018, FR-020, FR-030, FR-034, FR-035)
+- [ ] U01 [US5] [US6] [assigned_to: Implementer] [effort: 4] Extend `bridge/src/core/clients/web/` and `bridge/src/core/managers/admin/` using the agreed household layout. Show effective rights per connection, shared homes as read-only, PIN setup/change and audit search with server paging. Test revoke-one/all and risky edits with fresh sign-in and typed confirmation, keyboard and theme behavior across phone/unfolded/desktop sizes, and preserving in-progress edits on unfold. Disable unavailable Disarm with its reason. (Trace: FR-031, FR-036, FR-039, FR-040, FR-041)
 
-## 3. Deliver event photos and clips through the approved household settings
+- [ ] A01 [US4] [US6] [assigned_to: Implementer] [effort: 6] Extend `bridge/src/core/access/audit/` and `infra/` to attribute control, confirmation, security and configuration entries and ship the hybrid write-once copy. Test chain and retention by class, duplicates after an interrupted copy, an accepted notice versus actual receipt, late command results, and Ring-session loss, chain mismatch and copy lag over one hour. Verify local-mode audit and its cloud-copy exclusion. Simulate failures before any approved operational test. (Trace: FR-035, FR-043, SC-009)
 
-T069 uses T067–T068. T070 exercises T064–T069 together and is the first milestone. T071 and T072 extend direct camera reads after that milestone, with T071 providing the limiter and session handling for T072. Verify settings with `npm run test:pages` and the two-identity scenario with `npm test` plus the real event.
+## Field evidence and carried regressions
 
-- [X] T069 [US8] [assigned_to: Implementer] [effort: 3.5] M04. Implement the approved household settings screen in `bridge/src/core/clients/web/` with `bridge/src/core/access/settings/settings-store.ts`. Display the selected household, camera, registered receiver, camera access and sound setting. A single approval covers photos and clips. Persist changes across restart and invalidate prior grants on withdrawal. In `bridge/test/pages/admin-page.spec.ts` exercise owner sign-in, unauthorized access and changing one camera without changing another. Preserve the shared-home media default. (Trace: FR-020, FR-036, FR-039)
-- [X] T070 [US3] [assigned_to: Implementer] [effort: 2] M05. Drive the end-to-end pilot through a separate test receiver in `bridge/test/scenarios/` using the [pilot procedure](quickstart.md#iteration-003-acceptance-run-planned). From a real detection, have the MCP client request both items and the receiver fetch the matching JPEG and playable clip with its own credential. Exercise wrong receiver, wrong camera, wrong item, expiry, withdrawal between range reads and reapproval. Keep raw bytes private and record sanitized evidence in `iterations/003/quality/quality-evidence.md`. (Trace: FR-016, FR-018, FR-020)
-- [X] T071 [US3] [assigned_to: Implementer] [effort: 2] M06. Implement `get_frame` and `get_burst` through `bridge/src/core/clients/mcp-endpoint/` and `bridge/src/connector/`. Return a frame of at most 1280 px with capture time, age and source. Exercise cached, fresh, unmet freshness and unavailable responses. Collect 5–8 frames in one bounded session. Test camera and per-agent hourly caps under concurrency, cache fallback and the shared Ring limiter. A battery camera starts live capture only on explicit request. (Trace: FR-016, FR-017, FR-019, FR-026, SC-008)
-- [X] T072 [US3] [assigned_to: Implementer] [effort: 2] M06. Implement direct `get_clip` in `bridge/src/connector/` and `bridge/src/core/clients/mcp-endpoint/`. Exercise event and finite-duration capture, key frames, authenticated playback, limits, timeout cleanup and per-camera sound suppression. Check that a cached clip with audio cannot satisfy a muted request. The delegated receiver contract covers event media only. (Trace: FR-018, FR-019, FR-020, FR-026, SC-008)
+- [ ] V02 [US2] [US6] [assigned_to: Implementer] [effort: 2] Enter observations in `iterations/004/quality/quality-evidence.md` using `iteration-004-seed.md`. Capture ten real events, HIGH within 10 seconds (p95 goal 5), MEDIUM within 30 seconds, and bridge p95 against 0.5 seconds. Verify Azure evaluation and actual email and SMS receipt against 15 minutes. Corroborate seven uninterrupted days without manual login and the original clock check. Reconcile the closed November bill with currency, days in service and the $30 ceiling. Report missing evidence separately. (Trace: FR-009, FR-042, FR-043, SC-001, SC-003, SC-010, SC-011)
 
-## 4. Apply household event and client push preferences
+- [ ] V03 [US2] [assigned_to: Implementer] [effort: 1] At the owner's scheduled restart, compare each real client's recovered IDs with the retained event log. Record each saved cursor, observation window and counts of missing and duplicate IDs in `iterations/004/quality/quality-evidence.md`, using redacted identifiers. Report ChatGPT and Claude separately and leave any unobserved result open. (Trace: FR-011, FR-042, SC-002)
 
-After T069, implement T073 using the same settings page and persistence. Verify through a subscription and paged history in `npm test`.
+- [ ] V04 [US2] [US3] [assigned_to: Implementer] [effort: 2] Add regression coverage in `bridge/test/`: fill all 64 stream slots across clients, reject the next stream with HTTP 429, disconnect and admit another. Deliver recorded media plus keyframes at exactly 32 MiB, then reject a combined size one byte over. Assert results through the published interfaces. (Trace: FR-010, FR-018, FR-020)
 
-- [X] T073 [US2] [assigned_to: Implementer] [effort: 3.5] F01. Wire household settings and `set_push_filter` to the policy and delivery path in `bridge/src/core/access/settings/settings-store.ts`, `bridge/src/core/engines/classify/` and `bridge/src/core/clients/mcp-endpoint/`. Cover household sensor type and individual camera by event kind, client sensors/priorities, and push/store only/drop. Verify with two households and clients that client preferences can narrow household permission and that retained history remains readable when push is muted. Test shared defaults (drop cameras, store sensors, owned-home alarm handling) and source household identity on multi-home events. (Trace: FR-008, FR-009, FR-010, FR-011, FR-036)
+- [ ] V05 [US2] [US3] [US6] [assigned_to: Implementer] [effort: 2] In `bridge/test/`, reproduce persistent device-label lookup failure during delivery, a battery-cap-only edit missing from owner audit, and a valid camera-permission form larger than 4 KiB. For each, record the observed output, affected requirement and disposition in `iterations/004/quality/quality-evidence.md`. Route verified defects to RW. (Trace: FR-010, FR-020, FR-035, FR-039)
 
-## 5. Answer motion and history queries and report low batteries
+## Rework and release review
 
-T074 can run alongside the isolated T064 pilot work. T075 follows T073 so it can apply stored preferences. Serialize edits to inquiry contracts, settings and scheduler wiring when their paths overlap. Verify with fixed-clock tests using `npm test`.
+- [ ] RW [assigned_to: Implementer] [effort: 5] For each accepted finding, commit the failing regression before its fix, rerun affected and full checks and obtain independent review of the changed tree. Link findings and reruns in `iterations/004/quality/quality-evidence.md`. Return work beyond the five-point reserve to the owner before changing scope. (Trace: FR-024, FR-028, FR-035, FR-046)
 
-- [X] T074 [P] [US1] [assigned_to: Implementer] [effort: 3] Q01. Implement `get_motion` and `get_history` in `bridge/src/core/managers/inquiry/` and `bridge/src/contract/inquiry-tools.ts`. Use fixed clocks to verify motion while disarmed, time-window boundaries, active rooms, unknown occupancy, and empty results. Page device and household history, including recorded control entries, across equal timestamps. Verify no gaps or cross-household results. (Trace: FR-003, FR-004)
-- [X] T075 [US1] [assigned_to: Implementer] [effort: 2] Q02. Implement battery threshold settings and alerts in `bridge/src/core/access/settings/settings-store.ts` and the digest in `bridge/src/core/clients/scheduler/`. Test default 20%, device overrides, Ring’s low flag, recovery, a second crossing, duplicate readings and restart. Advance a fake clock to verify periodic digest delivery and client preferences. Record the selected digest period with the test. (Trace: FR-007, FR-010)
+## Dependencies and acceptance
 
-## 6. Verify delivery, collect field evidence and review
-
-T076 follows T073 and exercises the real delivery stack. T077 can begin with existing field evidence and run alongside development. T078 reviews the implementation and available verification evidence. T079 follows the review disposition. Use the quality evidence record to reproduce checks.
-
-- [x] T076 [assigned_to: Implementer] [effort: 2] V01. Extend `bridge/test/host/event-path.test.ts` and `bridge/test/mcp-endpoint/events.test.ts`. Measure receive-to-push p95 against 0.5 seconds. Kill and restart a process and drop the home link with two readers. Verify recovery from each cursor, oversized deliveries, refusal without read scope, signature verification and unsubscribe. Count duplicates by event ID. (Trace: FR-010, FR-011, FR-030, FR-042, SC-001, SC-002)
-- [ ] T077 [P] [assigned_to: Implementer] [effort: 2] V02. Collect owner-observed evidence in `iterations/003/quality/quality-evidence.md`. For T049 measure trigger-to-visible notification against the HIGH and MEDIUM ceilings. For T056 record Azure evaluation and receipt of both alert channels, retaining the existing SMS evidence and keeping email open until received. For T061 record clocks, seven consecutive days without manual re-login, and the actual month-end bill against $30. Obtain separate authorization before any physical test or operational change. Keep unavailable observations open. (Trace: FR-010, FR-042, FR-043, SC-001, SC-003, SC-010, SC-011)
-- [x] T078 [assigned_to: Reviewer] [effort: 3] RV. Review the exact implementation commit independently as Claude and record findings in `iterations/003/review.md`. Inspect negative authorization, concurrent reads, retries, staged-media cleanup, degradation, and the pilot evidence. Check `npm run typecheck`, lint, schemas, dependency and secret checks, tests and coverage. Distinguish outstanding field evidence from passed tests. (Trace: FR-018, FR-020, FR-030, FR-034, FR-035)
-- [x] T079 [assigned_to: Implementer] [effort: 4] RW. Use the rework reserve for accepted findings. Add a failing regression first, fix the owning component, rerun affected tests and applicable pilot assertions, and link evidence and the reviewed commit in `iterations/003/quality/quality-evidence.md`. If review needs no changes, record the disposition and unused points. Return scope changes to the owner. (Trace: FR-018, FR-020, FR-030, FR-042)
+1. RV has two checkpoints. Complete independent hardening review and cross the before-implement boundary before coding. D01 and D02 collect feasibility and measurement evidence. Protected in-call input may remain unavailable without blocking the private page.
+2. C01 establishes the command identity, storage and connector interface used by C02 and C03. Serialize edits to shared control paths. U01 may use synthetic rows while A01 builds the audit copy, provided their file ownership stays disjoint. Connect both to real manager interfaces for integration acceptance.
+3. V02 field observations can proceed independently of implementation. V03 requires the owner's restart window. V04 and V05 can use isolated fixtures. Record field waiting time separately from actual effort.
+4. RW uses the reserved five points. Bring fixes back through RV. Freeze scope before the final round. The Azure-first rollout checkpoint, a deployment decision, and owner-present authorization for each real alarm or light test remain separate. Automated tests use fakes.
 
 ## Bidirectional traceability
 
-| In-scope requirement or criterion | Covering tasks |
+Traceability check passed for all 13 plan IDs, 42 points and 59 links to 32 requirements and success criteria. Owners, story labels and estimates match the plan. Each checkbox maps its plan ID to requirements. The table reverses that mapping across the iteration scope.
+
+| Requirement or criterion | Tasks |
 | --- | --- |
-| FR-003 | T074 |
-| FR-004 | T074 |
-| FR-007 | T075 |
-| FR-008 | T073 |
-| FR-009 | T073 |
-| FR-010 | T073, T075, T076, T077 |
-| FR-011 | T073, T076 |
-| FR-014 | T064, T065 |
-| FR-016 | T064, T065, T070, T071 |
-| FR-017 | T071 |
-| FR-018 | T064, T065, T067, T068, T070, T072, T078, T079 |
-| FR-019 | T071, T072 |
-| FR-020 | T067, T068, T069, T070, T072, T078, T079 |
-| FR-021 | T066 |
-| FR-026 | T067, T071, T072 |
-| FR-030 | T067, T068, T076, T078, T079 |
-| FR-034 | T068, T078 |
-| FR-035 | T068, T078 |
-| FR-036 | T069, T073 |
-| FR-037 | T066 |
-| FR-039 | T069 |
-| FR-042 | T076, T077, T079 |
-| FR-043 | T077 |
-| SC-001 | T076, T077 |
-| SC-002 | T076 |
-| SC-003 | T077 |
-| SC-008 | T071, T072 |
-| SC-010 | T077 |
-| SC-011 | T077 |
+| FR-008 | D02 |
+| FR-009 | V02 |
+| FR-010 | V04, V05 |
+| FR-011 | V03 |
+| FR-014 | D02 |
+| FR-018 | D02, V04 |
+| FR-020 | V04, V05 |
+| FR-022 | C01 |
+| FR-023 | C01, C02 |
+| FR-024 | RV, C01, C02, RW |
+| FR-025 | C01 |
+| FR-026 | D02, C01 |
+| FR-027 | D01, C03 |
+| FR-028 | RV, D01, C03, RW |
+| FR-030 | C02 |
+| FR-031 | U01 |
+| FR-035 | RV, C02, A01, V05, RW |
+| FR-036 | C01, U01 |
+| FR-039 | U01, V05 |
+| FR-040 | U01 |
+| FR-041 | C03, U01 |
+| FR-042 | V02, V03 |
+| FR-043 | A01, V02 |
+| FR-045 | C03 |
+| FR-046 | RV, C01, RW |
+| SC-001 | D02, V02 |
+| SC-002 | V03 |
+| SC-003 | V02 |
+| SC-004 | C01, C02, C03 |
+| SC-009 | A01 |
+| SC-010 | V02 |
+| SC-011 | D02, V02 |
 
-All 16 tasks trace to the [specification](spec.md). All 29 in-scope references have a task. Estimates sum to 42 points across the 13 approved work items. T069 covers US8 settings and the US3 camera approval flow. T073 covers US2 delivery and US8 household rules. T075 covers US1 health and US2 delivery.
-
-Coverage describes planned work. FR-035 here covers identifier-only media-access evidence. The full audit chain and SC-009 remain later work. FR-039 covers the owner settings changes. The control-specific slices of FR-022 through FR-025 and FR-035 carry forward under the approved seven-point deferral. Receiver live view, recognition and Alexa announcements are outside this milestone.
+Coverage here means planned verification. FR-045 covers local Disarm exclusion and gated controls. Full self-hosted onboarding and the broader shared-home field trial are proposed for 005. D02 measures the three inherited review questions before any production change. A field check remains open until its original pass condition is observed.

@@ -560,3 +560,19 @@ Alon, 2026-11-30T21:27:22.086Z
 - **Task ID**: (none)
 - **Auth Commit Hash**: c4ccf1ae67e7263786c312bf4b338286cf2e66d0
 - **Recorded At**: 2026-12-03T23:07:01Z
+
+## 2026-12-06T17:24:26Z — Boundary sync warning: plan
+
+- **Boundary Type**: plan
+- **Latest Recorded Boundary**: specify
+- **Recorded At**: 2026-12-06T17:24:26Z
+- **Warning**: Expected next boundary 'clarify' but received 'plan'.
+
+## 2026-12-06T17:24:45Z — Boundary sync: plan
+
+- **Boundary Type**: plan
+- **Feature Ref**: 001-ring-mcp-bridge
+- **Iteration Number**: 004
+- **Task ID**: (none)
+- **Auth Commit Hash**: db58f5a82efd5e34660a39343471667547bd329d
+- **Recorded At**: 2026-12-06T17:24:26Z
