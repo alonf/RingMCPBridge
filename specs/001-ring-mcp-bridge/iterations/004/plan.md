@@ -38,7 +38,7 @@ The plan approval covered the [3 December amendment and 4 December clarification
 | A01 | Record attributed control and security events, verify chain, ship write-once copy and alert on failure | FR-035, FR-043 | US4, US6 | 6 | Implementer | bridge/src/**, infra/** | planned | Codex | — | — |
 | V02 | Collect original V02 field evidence | FR-009, FR-042, FR-043, SC-001, SC-003, SC-010, SC-011 | US2, US6 | 2 | Implementer | specs/**/quality/** | planned | Codex | — | — |
 | V03 | Measure ChatGPT and Claude catch-up independently after an owner-scheduled restart | FR-011, FR-042 | US2 | 1 | Implementer | specs/**/quality/** | planned | Codex | — | — |
-| V04 | Exercise 64-stream saturation and exact 32 MiB clip acceptance | FR-010, FR-018, FR-020 | US2, US3 | 2 | Implementer | bridge/test/** | planned | Codex | — | — |
+| V04 | Exercise 64-stream saturation and exact 32 MiB clip acceptance | FR-010, FR-018, FR-020 | US2, US3 | 2 | Implementer | bridge/test/** | done | Codex | — | — |
 | V05 | Reproduce three carried advisory cases and record dispositions | FR-010, FR-020, FR-035, FR-039 | US2, US3, US6 | 2 | Implementer | bridge/test/** | planned | Codex | — | — |
 | RV | Pre-code hardening review and independent review of final changes | FR-024, FR-028, FR-035, FR-046 | cross-cutting | 3 | Reviewer | — | planned | Claude | — | — |
 | RW | Correct findings, rerun regressions and obtain fresh review where needed | FR-024, FR-028, FR-035, FR-046 | cross-cutting | 5 | Implementer | — | planned | Codex | — | — |

@@ -1,7 +1,7 @@
 schema: "v1"
 feature: "001-ring-mcp-bridge"
 iteration: "004"
-updated_at: "2026-12-06T22:53:21.1609229Z"
+updated_at: "2026-12-07T15:41:52.2666942Z"
 tasks:
   D01:
     title: "Prove protected fresh sign-in and synthetic PIN input in Dot"
@@ -59,9 +59,9 @@ tasks:
     blocked_reason: ""
   V04:
     title: "Exercise 64-stream saturation and exact 32 MiB clip acceptance"
-    status: "pending"
-    started_at: ""
-    completed_at: ""
+    status: "done"
+    started_at: "2026-12-07T15:41:52.2590371Z"
+    completed_at: "2026-12-07T15:41:52.2590371Z"
     blocked_reason: ""
   V05:
     title: "Reproduce three carried advisory cases and record dispositions"
