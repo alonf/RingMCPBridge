@@ -585,3 +585,12 @@ Alon, 2026-11-30T21:27:22.086Z
 - **Task ID**: (none)
 - **Auth Commit Hash**: 98fd5349aa89d5ed9834d2f26de5ffb3df3ff8bd
 - **Recorded At**: 2026-12-06T22:00:26Z
+
+## 2026-12-07T15:34:29Z — Boundary sync: before-implement
+
+- **Boundary Type**: before-implement
+- **Feature Ref**: 001-ring-mcp-bridge
+- **Iteration Number**: 004
+- **Task ID**: (none)
+- **Auth Commit Hash**: f17dc5926c146e1d6d54b9b0660854832177b72a
+- **Recorded At**: 2026-12-07T15:34:09Z
