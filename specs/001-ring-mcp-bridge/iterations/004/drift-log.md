@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 2
-**Resolution rate**: 2/2 dispositions recorded. Verification of the revised Arm rule remains pending.
+**Total drift events**: 3
+**Resolution rate**: 3/3 dispositions recorded. Verification of the revised Arm rule remains pending.
 **Specification drift**: DRIFT-004-02 amends FR-023 and FR-030 for Away to Home.
 
 ## Events
@@ -49,6 +49,12 @@
 - **Observed**: Round 4 finding `finding-b6782ef5d92ab797` identified that FR-023 and FR-030 permitted an automatic Arm Home request to reduce coverage in a household already armed Away.
 - **Resolution**: On 7 December 2026 at 01:08:58 Israel time (UTC+02:00), Alon decided “Require confirmation for Away to Home”. The spec, Arm flow, MCP contract and C02 acceptance checks now record that decision.
 - **Class closure**: C01/C02 must exercise read, media and control callers against a fake connector. Reject agent-only confirmation, a decision for another owner or transition, and a source-mode mismatch at core confirmation or final home dispatch. Assert zero calls without valid owner confirmation and exactly one after confirmation. These are planned checks pending implementation.
+
+### DRIFT-004-03 — State page ahead of the authorized phase
+
+- **Observed**: At `53c4143`, the before-implement sync refused with `iteration-state-truth-gate`. The state page showed `before-implement` while the authority record showed `tasks` and no pending crossing.
+- **Resolution**: On 7 December 2026 Alon authorized the correction with “Set iteration 004 Current Phase to tasks and retry once”. Changed only the Current Phase line in the state page, from `before-implement` to `tasks`.
+- **Class closure**: The existing state-truth gate detects a mismatch before opening the crossing. This records authorization for one sync retry.
 
 ### Resolution Strategies (Unused)
 
