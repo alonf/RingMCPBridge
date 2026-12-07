@@ -330,6 +330,60 @@
         }
       },
       "additionalProperties": false
+    },
+    "prepare_action": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "arm_away",
+            "arm_home",
+            "light_on",
+            "light_off"
+          ]
+        },
+        "location_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400
+        },
+        "device_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400
+        },
+        "auto_off_s": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        "execution": {
+          "type": "string",
+          "enum": [
+            "interactive",
+            "automatic"
+          ]
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "additionalProperties": false
+    },
+    "confirm_action": {
+      "type": "object",
+      "properties": {
+        "token": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192
+        }
+      },
+      "required": [
+        "token"
+      ],
+      "additionalProperties": false
     }
   }
 }

@@ -309,6 +309,8 @@ How a client confirms (IA §Rules 6, IA D8):
 
 Errors: `INVALID_ARGUMENT`, `NOT_FOUND`, `RATE_LIMITED`, `TIMEOUT`, `HOME_OFFLINE` (`not_done`), `RING_UNAVAILABLE`, `ACTION_DISABLED`, `HUMAN_DECLINED`, `BRIDGE_UNAVAILABLE`, `INTERNAL`.
 
+The [iteration 004 control schema](iteration-004-controls.schema.json) references the published input and reply shapes for both tools.
+
 ### `confirm_action`
 
 Runs a confirmed action at most once under a unique command id, and reports `done`, `not_done` or `unknown` (FR-024, IA D7, IA D8).
@@ -328,6 +330,8 @@ For Arm Home, verify the signed source mode and the target household at confirm.
 | `auto_off_at` | date-time | `light_on` with `auto_off_s` [P]; the timer runs at home (CD C3) |
 
 Errors: `INVALID_ARGUMENT`, `CONFIRMATION_INVALID`, `RATE_LIMITED` (control: 20 an hour, counted on confirm, SC6), `TIMEOUT` (`unknown`), `HOME_OFFLINE` (`not_done` if the link was down before sending; `unknown` if it dropped with the command in flight, never retried, CRP 1), `RING_UNAVAILABLE`, `RING_REJECTED`, `ACTION_DISABLED`, `BRIDGE_UNAVAILABLE`, `INTERNAL`. After every confirm, `mode.changed` goes to every client (IA D8).
+
+For a timed-out command or a disconnect in flight, the error carries `outcome: unknown` and `details.command_id`. A later `control.result` event identifies the command and the connector-reported outcome. `get_overview.data.alarm_mode_as_of` gives the household mode observation its own timestamp.
 
 ## Event shape and kinds
 

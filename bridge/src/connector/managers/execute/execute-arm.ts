@@ -56,7 +56,12 @@ export function executeArm(
         // A failed precheck is not_done. Once the call starts its effect may be unknown.
         return outcome;
       } finally {
-        await outbox.finishArm(cmd.command_id, outcome, signal);
+        await outbox.finishArm(
+          cmd.command_id,
+          outcome,
+          AbortSignal.timeout(10000),
+          cmd.ack_result,
+        );
       }
       return outcome;
     },

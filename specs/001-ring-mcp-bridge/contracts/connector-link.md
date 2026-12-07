@@ -206,6 +206,8 @@ The core counts a heartbeat at the time its frame arrived, on its own clock, eve
 
 Sources: IA D8 arm table, IA §Rules surfaced 1, CD X2, FR-024, spec Edge Cases, CRP 1. `BRIDGE_UNAVAILABLE` is reserved for the core's own database or Blob being down (CRP 1). A light's auto-off timer is kept at home by Execute and Outbox Store, so it fires even if the core or the link is down (CD C3, CD key flow 2).
 
+A connector can advertise `control_result_ack_v1` alongside its control actions. The core sets `ack_result: true` only on commands sent to such a connector. The home commits the execution outcome and the outgoing `control_receipt` together. The receipt carries the command ID, outcome, connector timestamp and message ID (`result-<command_id>`). A reconnect resends the receipt under the same enrolled key. The core matches the key and command ID, stores the first report and acknowledges the receipt after commit. A repeat leaves the first report in place. Peers without this capability use the original `result` message.
+
 ### Media chunks (003)
 
 After `hello_ok`, a paired connector announces `media_capable` on that session. The core sends one `media_request` at a time with a fresh request ID, the bridge household, camera and event IDs, the representation and the sound policy. Home resolves the signed callback under its current Ring account link. It can reply `pending`, `missing`, `failed` or `busy`. A recorded item being prepared stays pending. An occupied transfer slot returns busy. On-demand media and Ring history use the same slot. The overlapping request receives a retryable MCP tool error with a retry delay while the original transfer continues.

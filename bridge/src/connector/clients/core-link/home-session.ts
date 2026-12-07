@@ -1,4 +1,8 @@
-import { controlCommand, type ExecuteControl } from "./messages/arm-command.ts";
+import {
+  controlCommand,
+  RESULT_ACK_CAPABILITY,
+  type ExecuteControl,
+} from "./messages/arm-command.ts";
 import type { DirectHomeRead } from "./home-media.ts";
 // One connection of Core Link (CP-09, T016): from the first message to the link's close.
 //
@@ -169,18 +173,23 @@ export class HomeSession {
         const cmd = parsed.data;
         void this.#context.executeControl
           .run(cmd, AbortSignal.any([signal, this.#disconnected.signal]))
-          .catch(() => "unknown" as const)
-          .then((outcome) =>
-            this.#context.link.send({
+          .then(async (outcome) => {
+            if (cmd.ack_result) {
+              await this.#context.ingest.sendDue(signal);
+              return;
+            }
+            await this.#context.link.send({
               type: "result",
               body: {
                 command_id: cmd.command_id,
                 outcome,
                 as_of: new Date(this.#context.clock.now()).toISOString(),
               },
-            }),
-          )
-          .catch(() => undefined);
+            });
+          })
+          .catch(() => {
+            this.#context.link.close("core_unavailable");
+          });
       }
       return;
     }
@@ -265,7 +274,10 @@ export class HomeSession {
     const hello: HelloMessage = {
       version: LINK_PROTOCOL_VERSION,
       ...(this.#context.executeControl && {
-        control_actions: [...this.#context.executeControl.actions],
+        control_actions: [
+          ...this.#context.executeControl.actions,
+          RESULT_ACK_CAPABILITY,
+        ],
       }),
       key_id: this.#context.keyId,
       connector_version: this.#context.identity.connectorVersion,

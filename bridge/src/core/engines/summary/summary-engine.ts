@@ -42,6 +42,7 @@ export type SummaryDeviceType =
 
 /** A location as the engine reads it. */
 export interface SummaryLocation {
+  readonly as_of?: number;
   readonly location_id: string;
   readonly name: string;
   readonly time_zone: string;
@@ -147,6 +148,7 @@ export interface OverviewCounts {
 
 /** `get_overview`'s data. */
 export interface OverviewData {
+  readonly alarm_mode_as_of?: string;
   readonly location: {
     readonly location_id: string;
     readonly name: string;
@@ -267,7 +269,12 @@ export function overview(
     },
     ...(location.alarm_mode === undefined
       ? {}
-      : { alarm_mode: location.alarm_mode }),
+      : {
+          alarm_mode: location.alarm_mode,
+          ...(location.as_of !== undefined && {
+            alarm_mode_as_of: formatUtc(location.as_of),
+          }),
+        }),
     open_contacts: devices
       .filter(
         (device) => device.type === "contact" && device.state.open === true,

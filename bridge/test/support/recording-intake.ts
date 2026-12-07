@@ -11,6 +11,7 @@ import type {
 
 /** The intake operations, by name. */
 export type IntakeMethod =
+  | "controlResult"
   | "homeSessionOpened"
   | "inventory"
   | "deviceState"
@@ -57,6 +58,10 @@ export class RecordingIntake implements EventIntake {
     }
   }
 
+  async controlResult(body: unknown, _at: number, session: HomeLinkSession) {
+    await this.#record("controlResult", body, session);
+    return true;
+  }
   homeSessionOpened(session: HomeLinkSession): Promise<void> {
     return this.#record("homeSessionOpened", session, session);
   }

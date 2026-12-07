@@ -237,7 +237,18 @@ export interface EventTopics extends Record<string, unknown> {
  * outcome; a failure is Event's own error, which Connector Link logs once. The signal ends when the
  * link closes.
  */
+export interface ControlReceipt {
+  readonly command_id: string;
+  readonly outcome: "done" | "not_done" | "unknown";
+  readonly as_of: string;
+}
 export interface EventIntake {
+  controlResult(
+    result: ControlReceipt,
+    receivedAt: number,
+    session: HomeLinkSession,
+    signal: AbortSignal,
+  ): Promise<boolean>;
   catchupDone(
     marker: string,
     session: HomeLinkSession,

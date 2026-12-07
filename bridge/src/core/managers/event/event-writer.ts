@@ -110,7 +110,11 @@ export class EventWriter {
     applyState: boolean,
     signal: AbortSignal,
   ): Promise<EventWritten> {
-    if (!fits(event) || event.kind === "bridge.events_recovered") {
+    if (
+      !fits(event) ||
+      event.kind === "bridge.events_recovered" ||
+      event.kind === "control.result"
+    ) {
       return { kind: "refused" };
     }
     return this.#options.store.transaction(

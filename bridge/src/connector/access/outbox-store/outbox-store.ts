@@ -47,7 +47,8 @@ export const EVENT_RESEND_MAX_MS = 300_000;
 export const EVENT_RESEND_JITTER = 0.2;
 
 /** The state messages that go through the outbox; `takeDue` hands these out. */
-export type OutboxKind = "inventory" | "device_state" | "catchup_done";
+export type OutboxKind =
+  "inventory" | "device_state" | "catchup_done" | "control_receipt";
 
 /** An event waiting for its ack. Its `eventId` is the link's `message_id` for it. */
 export interface OutboxEvent {
@@ -106,13 +107,14 @@ const KNOWN_KINDS: ReadonlySet<string> = new Set<OutboxKind>([
   "inventory",
   "device_state",
   "catchup_done",
+  "control_receipt",
 ]);
 
 // A row of a kind this release does not know (a newer release wrote it, then was rolled back) stays
 // in place: it is counted in the depth but never sent by this code (code N-1 on schema N, DS5).
 // A marker closes only the events before it. It waits for their acks; following events wait
 // for its own ack. Inventory may still pass either barrier, including during a reconnect.
-const IS_KNOWN_KIND = `(kind IN ('inventory','device_state') OR (kind = 'catchup_done' AND NOT EXISTS
+const IS_KNOWN_KIND = `(kind IN ('inventory','device_state','control_receipt') OR (kind = 'catchup_done' AND NOT EXISTS
   (SELECT 1 FROM outbox AS older WHERE older.seq < outbox.seq AND older.kind IN ('event','catchup_done'))))`;
 const BEFORE_MARKER =
   "NOT EXISTS (SELECT 1 FROM outbox AS marker WHERE marker.kind='catchup_done' AND marker.seq < outbox.seq)";
@@ -180,14 +182,37 @@ export class OutboxStore {
         : "unknown";
     }, signal);
   }
-  async finishArm(id: string, outcome: string, signal: AbortSignal) {
-    await this.#layer.run(
-      {
-        sql: "UPDATE executed_arm SET outcome=@outcome WHERE command_id=@id",
-        params: { id, outcome },
-      },
-      signal,
-    );
+  async finishArm(
+    id: string,
+    outcome: string,
+    signal: AbortSignal,
+    ackResult = false,
+  ) {
+    await this.#layer.transaction(async (tx) => {
+      await tx.run(
+        {
+          sql: "UPDATE executed_arm SET outcome=@outcome WHERE command_id=@id",
+          params: { id, outcome },
+        },
+        signal,
+      );
+      if (ackResult) {
+        const now = this.#clock.now();
+        await tx.run(
+          statement(INSERT_MESSAGE + " ON CONFLICT(message_id) DO NOTHING", {
+            message_id: "result-" + id,
+            kind: "control_receipt",
+            created_at: now,
+            body: JSON.stringify({
+              command_id: id,
+              outcome,
+              as_of: new Date(now).toISOString(),
+            }),
+          }),
+          signal,
+        );
+      }
+    }, signal);
   }
 
   async setLightDeadline(

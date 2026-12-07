@@ -35,7 +35,7 @@ export type {
   HelloOkMessage,
   InventoryRequestMessage,
 } from "./core-messages.ts";
-export { armCommand, armResult } from "./arm-command.ts";
+export { armCommand, armResult, RESULT_ACK_CAPABILITY } from "./arm-command.ts";
 export type {
   ArmCommand,
   ArmOutcome,

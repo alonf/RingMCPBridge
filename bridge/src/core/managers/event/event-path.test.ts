@@ -3,6 +3,7 @@
 // written once; a failed write that leaves nothing behind; the same event again after a restart,
 // as when the core stops between its commit and its ack; and two locations in parallel, each in
 // its own order. The link's side of the ack is in Connector Link's tests.
+import { randomUUID } from "node:crypto";
 import { MediaPermissions } from "../../access/settings/index.ts";
 import { afterEach, describe, expect, it } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -242,6 +243,78 @@ async function withHome(
   );
   return test;
 }
+
+it("appends one matching execution receipt after reconnect, retaining the original unknown and the independent mode observation", async () => {
+  const test = await withHome();
+  const id = randomUUID();
+  await test.layer.run(
+    {
+      sql: "INSERT INTO control_command(command_id,client_id,owner_id,location_id,action,outcome,prepared_at,updated_at,connector_key_id) VALUES(@id,'agent','owner','loc-1','arm_away','unknown',@at,@timeout,@key)",
+      params: { id, at: START, timeout: START + 60000, key: SESSION.key_id },
+    },
+    never,
+  );
+  expect(
+    await test.event.event(
+      event("ordinary-device-event", { kind: "control.result" }),
+      SESSION,
+      never,
+    ),
+  ).toEqual({ kind: "refused" });
+  await test.clock.advance(65000);
+  const receipt = {
+    command_id: id,
+    outcome: "done" as const,
+    as_of: new Date(START + 63000).toISOString(),
+  };
+  await test.event.homeSessionOpened(OTHER_KEY, never);
+  expect(
+    await test.event.controlResult(receipt, test.clock.now(), OTHER_KEY, never),
+  ).toBe(false);
+  const resumed = { ...SESSION, session_id: "new-link" };
+  await test.event.homeSessionOpened(resumed, never);
+  expect(
+    await test.event.controlResult(
+      { ...receipt, command_id: "missing" },
+      test.clock.now(),
+      resumed,
+      never,
+    ),
+  ).toBe(false);
+  expect(
+    await test.event.controlResult(receipt, test.clock.now(), resumed, never),
+  ).toBe(true);
+  expect(
+    await test.event.controlResult(
+      { ...receipt, outcome: "not_done" },
+      test.clock.now(),
+      resumed,
+      never,
+    ),
+  ).toBe(false);
+  const row = await test.layer.get(
+    {
+      sql: "SELECT outcome,updated_at,result_outcome,result_at,result_received_at FROM control_command WHERE command_id=@id",
+      params: { id },
+    },
+    never,
+  );
+  expect(row).toEqual({
+    outcome: "unknown",
+    updated_at: START + 60000,
+    result_outcome: "done",
+    result_at: START + 63000,
+    result_received_at: START + 65000,
+  });
+  expect(await eventsOf(test, "loc-1")).toMatchObject([
+    { kind: "control.result", data: { command_id: id, outcome: "done" } },
+  ]);
+  expect(await test.auditCount()).toBe(1);
+  expect(await test.state.location("loc-1", never)).toMatchObject({
+    alarm_mode: "disarmed",
+    as_of: START,
+  });
+});
 
 async function storedPriority(
   test: Harness,

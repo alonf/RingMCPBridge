@@ -101,6 +101,9 @@ export const getOverviewInput = z
 
 export const overviewData = z.object({
   location: locationSummary,
+  alarm_mode_as_of: utcTime(
+    "When the home observed the reported alarm mode. This is independent of any command result.",
+  ).optional(),
   alarm_mode: alarmMode
     .meta({
       description:

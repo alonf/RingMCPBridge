@@ -12,7 +12,12 @@ import type {
   ControlCommand,
   ArmOutcome,
 } from "../../../connector/clients/core-link/messages/index.ts";
-type ErrorCode = "ACTION_DISABLED" | "CONFIRMATION_INVALID" | "RATE_LIMITED";
+type ErrorCode =
+  | "ACTION_DISABLED"
+  | "CONFIRMATION_INVALID"
+  | "RATE_LIMITED"
+  | "TIMEOUT"
+  | "HOME_OFFLINE";
 
 const CONFIRM_MS = 120_000;
 const EXECUTE_MS = 60_000;
@@ -49,8 +54,15 @@ export interface ControlCaller {
 export class ControlRefusal extends Error {
   readonly code: ErrorCode;
   readonly retryAfter: number | undefined;
-  constructor(code: ErrorCode, message: string, retryAfter?: number) {
+  readonly commandId: string | undefined;
+  constructor(
+    code: ErrorCode,
+    message: string,
+    retryAfter?: number,
+    commandId?: string,
+  ) {
     super(message);
+    this.commandId = commandId;
     this.code = code;
     this.retryAfter = retryAfter;
   }
@@ -61,6 +73,7 @@ const invalid = () =>
     "This confirmation is invalid or has expired.",
   );
 export interface ControlSession {
+  readonly keyId: string | undefined;
   supportsControl(action: ControlCommand["action"]): boolean;
   sendControl(
     command: ControlCommand,
@@ -98,6 +111,7 @@ function claimCommand(
   outcome: "unknown" | "not_done",
   at: number,
   signal: AbortSignal,
+  connectorKey?: string,
 ) {
   return tx.run(
     upsertStatement(tx.dialect, {
@@ -106,6 +120,7 @@ function claimCommand(
       onConflict: "ignore",
       values: {
         command_id: claim.id,
+        connector_key_id: connectorKey ?? null,
         client_id: claim.client,
         owner_id: claim.owner,
         location_id: claim.home,
@@ -390,7 +405,7 @@ export class Control {
   ) {
     const c = await this.#verify(caller, token, signal);
     const session = this.options.session();
-    if (!session?.supportsControl(c.action))
+    if (!session?.keyId || !session.supportsControl(c.action))
       throw new ControlRefusal(
         "ACTION_DISABLED",
         "The home cannot execute this action.",
@@ -448,7 +463,14 @@ export class Control {
         );
         if (consumed !== 1) throw invalid();
       }
-      const claimed = await claimCommand(tx, c, "unknown", started, signal);
+      const claimed = await claimCommand(
+        tx,
+        c,
+        "unknown",
+        started,
+        signal,
+        session.keyId,
+      );
       if (!claimed || clock.now() >= c.expires) throw invalid();
       const slot = this.options.allowance(c.client);
       if (!slot.allowed)
@@ -460,7 +482,9 @@ export class Control {
     }, signal);
     const deadline = started + EXECUTE_MS;
     const controller = new AbortController();
+    const timeout = Promise.withResolvers<"unknown">();
     const cancel = clock.schedule(Math.max(0, deadline - clock.now()), () => {
+      timeout.resolve("unknown");
       controller.abort();
     });
     let outcome: ArmOutcome = "unknown";
@@ -483,11 +507,16 @@ export class Control {
         }
       : { ...target, action: c.action, source_mode: c.source, bypass: [] };
     try {
-      outcome = await session.sendControl(
-        command,
-        () => this.options.session() === session && clock.now() < c.expires,
-        AbortSignal.any([signal, controller.signal]),
-      );
+      outcome = await Promise.race([
+        timeout.promise,
+        session.sendControl(
+          command,
+          () =>
+            this.options.session() === session &&
+            clock.now() < Math.min(deadline, c.expires),
+          AbortSignal.any([signal, controller.signal]),
+        ),
+      ]);
     } finally {
       cancel();
       await store.run(
@@ -498,6 +527,20 @@ export class Control {
         AbortSignal.timeout(10000),
       );
     }
+    if (controller.signal.aborted)
+      throw new ControlRefusal(
+        "TIMEOUT",
+        "The home did not confirm the outcome within 60 seconds. Check the current state before taking another action.",
+        undefined,
+        c.id,
+      );
+    if (outcome === "unknown" && this.options.session() !== session)
+      throw new ControlRefusal(
+        "HOME_OFFLINE",
+        "The home disconnected before confirming the command. Check the current state before taking another action.",
+        undefined,
+        c.id,
+      );
     return {
       zone,
       data: {

@@ -56,6 +56,7 @@ import {
 } from "../../engines/health/index.ts";
 import {
   PRIORITY_ORDER,
+  isLate,
   type PriorityPolicy,
 } from "../../engines/classify/index.ts";
 import type { HealthView } from "../../engines/health/index.ts";
@@ -63,6 +64,7 @@ import { QueryLayerError } from "../../../utilities/query-layer/index.ts";
 import { EventError } from "./event-error.ts";
 import type {
   DeviceChangeOutcome,
+  ControlReceipt,
   EventIntake,
   EventOutcome,
   EventTopics,
@@ -287,6 +289,67 @@ export class EventManager implements EventIntake {
           written.device === "unknown_device" ||
           written.device === "unknown_location",
       };
+    });
+  }
+
+  async controlResult(
+    result: ControlReceipt,
+    receivedAt: number,
+    session: HomeLinkSession,
+    signal: AbortSignal,
+  ): Promise<boolean> {
+    return this.#serially(signal, async () => {
+      if (!this.#isCurrent(session)) return false;
+      const recorded = await this.#options.store.transaction(async (sql) => {
+        const params = {
+          id: result.command_id,
+          key: session.key_id,
+          outcome: result.outcome,
+          reported: Date.parse(result.as_of),
+          received: receivedAt,
+        };
+        const claimed = await sql.run(
+          {
+            sql: "UPDATE control_command SET result_at=@reported,result_received_at=@received,result_outcome=@outcome WHERE command_id=@id AND connector_key_id=@key AND result_at IS NULL",
+            params,
+          },
+          signal,
+        );
+        if (!claimed) return undefined;
+        const command = await sql.get(
+          {
+            sql: "SELECT location_id,action FROM control_command WHERE command_id=@id",
+            params: { id: result.command_id },
+          },
+          signal,
+        );
+        if (!command)
+          throw new Error("The command receipt lost its command row.");
+        const record: EventRecord = {
+          event_id: randomUUID(),
+          location_id: String(command.location_id),
+          kind: "control.result",
+          priority: "LOW",
+          occurred_at: params.reported,
+          received_at: receivedAt,
+          summary:
+            "The home connector reported the outcome of a control command.",
+          data: {
+            command_id: result.command_id,
+            action: command.action,
+            outcome: result.outcome,
+          },
+          late: isLate(this.#options.priorityPolicy, {
+            receivedAtMs: params.reported,
+            arrivedAtMs: receivedAt,
+            fromHistory: false,
+          }),
+        };
+        return { event: await this.#systemEvent(sql, record, signal, "owned") };
+      }, signal);
+      if (recorded?.event)
+        this.#options.events.publish("event.stored", recorded.event);
+      return recorded !== undefined;
     });
   }
 

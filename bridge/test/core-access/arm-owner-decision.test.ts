@@ -18,7 +18,11 @@ describeStoreMatrix("owner approval for Arm Home", (backend) => {
     const caller = { owner: "owner", client: "agent" };
     let mode: "disarmed" | "home" | "away" = "away";
     const send = vi.fn(() => Promise.resolve("done" as const));
-    const session = { supportsControl: () => true, sendControl: send };
+    const session = {
+      keyId: "fixture-key",
+      supportsControl: () => true,
+      sendControl: send,
+    };
     const control = new Control({
       store,
       clock,
@@ -99,6 +103,30 @@ describeStoreMatrix("owner approval for Arm Home", (backend) => {
         code: "CONFIRMATION_INVALID",
       });
       expect(send).not.toHaveBeenCalled();
+      const held = Promise.withResolvers<"done">();
+      const started = Promise.withResolvers<undefined>();
+      send.mockImplementationOnce(() => {
+        started.resolve(undefined);
+        return held.promise;
+      });
+      const slow = await prepare();
+      const result = confirm(slow.token);
+      let timedOut = false;
+      const timeout = expect(result)
+        .rejects.toMatchObject({ code: "TIMEOUT" })
+        .then(() => {
+          timedOut = true;
+        });
+      await started.promise;
+      await clock.advance(59999);
+      expect(timedOut).toBe(false);
+      await clock.advance(1);
+      await timeout;
+      held.resolve("done");
+      await expect(confirm(slow.token)).rejects.toMatchObject({
+        code: "CONFIRMATION_INVALID",
+      });
+      expect(send).toHaveBeenCalledTimes(1);
     } finally {
       await store.close();
     }

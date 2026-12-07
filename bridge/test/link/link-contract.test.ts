@@ -208,6 +208,7 @@ async function realEvent(clock: FakeClock): Promise<{
   );
   const inventories = { failNext: false, refused: 0 };
   const intake: EventIntake = {
+    controlResult: (...args) => event.controlResult(...args),
     catchupDone: (marker, session, signal) =>
       event.catchupDone(marker, session, signal),
     homeSessionOpened: (session, opened) =>

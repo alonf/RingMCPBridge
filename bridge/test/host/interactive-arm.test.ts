@@ -163,9 +163,14 @@ it("requires control consent before a confirmed built-in light command reaches t
 it("previews one owned Arm Away over authenticated MCP and executes concurrent confirmations once at home", async () => {
   const { store, core, arm, signal, agent, endpoint, call } =
     await setupArm(false);
-  expect((await agent.client.listTools({})).tools.map((t) => t.name)).toContain(
-    "prepare_action",
-  );
+  const listed = (await agent.client.listTools({})).tools;
+  for (const name of ["prepare_action", "confirm_action"]) {
+    const tool = listed.find((entry) => entry.name === name);
+    expect(tool?.outputSchema?.properties).toHaveProperty("data");
+    expect(tool?.inputSchema.properties).toHaveProperty(
+      name === "prepare_action" ? "execution" : "token",
+    );
+  }
   expect(
     (
       await call("prepare_action", {
@@ -247,6 +252,76 @@ it("previews one owned Arm Away over authenticated MCP and executes concurrent c
     },
   ]);
 }, 40000);
+
+it("delivers the eventual execution report after reconnect without sending another command", async () => {
+  const { core, arm, call, store, signal } = await setupArm(false);
+  await vi.waitFor(
+    async () => {
+      expect(
+        (await core.running.core.state.health(signal))?.ring_session_status,
+      ).toBe("ok");
+    },
+    { timeout: 25000 },
+  );
+  const command = await call("prepare_action", {
+    action: "arm_away",
+    location_id: "owned",
+  });
+  const {
+    data: { token },
+  } = command.structuredContent as { data: { token: string } };
+  const release = Promise.withResolvers<undefined>();
+  const began = Promise.withResolvers<undefined>();
+  arm.mockImplementationOnce(() => {
+    began.resolve(undefined);
+    return release.promise;
+  });
+  try {
+    const reply = call("confirm_action", { token });
+    await began.promise;
+    const original = core.running.core.links.pairedSession;
+    if (!original) throw new Error("The simulated home has no session.");
+    original.close("test_disconnect");
+    const disconnected = await reply;
+    expect(disconnected.structuredContent).toMatchObject({
+      error: { code: "HOME_OFFLINE", outcome: "unknown", retryable: false },
+    });
+    const {
+      error: {
+        details: { command_id },
+      },
+    } = disconnected.structuredContent as {
+      error: { details: { command_id: string } };
+    };
+    release.resolve(undefined);
+    await vi.waitFor(
+      async () => {
+        const row = await store.get(
+          {
+            sql: "SELECT outcome,result_outcome FROM control_command WHERE command_id=@id",
+            params: { id: command_id },
+          },
+          signal,
+        );
+        expect(row).toEqual({ outcome: "unknown", result_outcome: "done" });
+      },
+      { timeout: 20000 },
+    );
+    expect(core.running.core.links.pairedSession).not.toBe(original);
+    expect(arm).toHaveBeenCalledTimes(1);
+    const overview = await call("get_overview", { location_id: "owned" });
+    const observed = await core.running.core.state.location("owned", signal);
+    if (!observed) throw new Error("The simulated household is missing.");
+    expect(overview.structuredContent).toMatchObject({
+      data: {
+        alarm_mode: "disarmed",
+        alarm_mode_as_of: new Date(observed.as_of).toISOString(),
+      },
+    });
+  } finally {
+    release.resolve(undefined);
+  }
+}, 55000);
 
 it("requires an owner decision for this exact Away to Home transition", async () => {
   const { core, call, armHome, arm, signal } = await setupArm(true);

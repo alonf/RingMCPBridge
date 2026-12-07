@@ -15,9 +15,14 @@ import type { DirectRead } from "../../../connector/clients/core-link/messages/i
 // acts on are Core Link's (`LINK_CLOSE_REASONS`); a key is reported revoked only when Settings
 // says so, because a revoked key stops the home for good. The core's other reasons are its own,
 // and the home dials again after them (SC2).
+import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import { directResult } from "./messages/index.ts";
 import { MediaTransfer } from "./media-transfer.ts";
+import {
+  armResult,
+  RESULT_ACK_CAPABILITY,
+} from "../../../connector/clients/core-link/messages/index.ts";
 import { ArmCalls } from "./arm-calls.ts";
 import type {
   ControlCommand,
@@ -138,6 +143,7 @@ type Challenged = Extract<SessionState, { phase: "challenged" }>;
 const NOT_COMMITTED = Symbol("not committed");
 type Open = Extract<SessionState, { phase: "open" }>;
 
+const durableResult = armResult.extend({ message_id: z.string().max(64) });
 const FIRST: SessionState = { phase: "first" };
 
 /** What one session is wired with; Connector Link keeps the registry of sessions. */
@@ -222,7 +228,10 @@ export class CoreSession {
       !current()
     )
       return "not_done";
-    return this.#arm.send(cmd, AbortSignal.any([signal, this.#signal]));
+    const command = this.#armActions.includes(RESULT_ACK_CAPABILITY)
+      ? { ...cmd, ack_result: true as const }
+      : cmd;
+    return this.#arm.send(command, AbortSignal.any([signal, this.#signal]));
   }
   get directCapable() {
     return this.isOpen && this.#media.directCapable;
@@ -372,9 +381,7 @@ export class CoreSession {
     }
     if (
       this.isOpen &&
-      (this.#arm.receive(frame) ||
-        this.#media.receive(frame) ||
-        this.#partner.receive(frame))
+      (this.#media.receive(frame) || this.#partner.receive(frame))
     )
       return;
     const receivedAt = this.#context.clock.now();
@@ -415,8 +422,38 @@ export class CoreSession {
   }
 
   async #received(frame: LinkFrame, receivedAt: number): Promise<void> {
-    const message = readHomeMessage(frame);
     const state = this.#state;
+    if (
+      state.phase === "open" &&
+      frame.kind === "message" &&
+      (frame.type === "control_receipt" || frame.type === "result")
+    ) {
+      const durable = frame.type === "control_receipt";
+      const parsed = durable
+        ? durableResult.safeParse(frame.body)
+        : armResult.safeParse(frame.body);
+      if (!parsed.success || !(await this.#activeKey())) return;
+      const result = parsed.data;
+      const messageId = "result-" + result.command_id;
+      if (
+        durable &&
+        (!("message_id" in result) || result.message_id !== messageId)
+      )
+        return;
+      const accepted = await this.#toEvent("control_result", (signal) =>
+        this.#context.intake.controlResult(
+          result,
+          receivedAt,
+          state.session,
+          signal,
+        ),
+      );
+      if (accepted === NOT_COMMITTED) return;
+      if (accepted) this.#arm.complete(result.command_id, result.outcome);
+      if (durable) this.#ack(messageId);
+      return;
+    }
+    const message = readHomeMessage(frame);
     if (message === undefined) {
       this.#refuse(frame.type);
       return;

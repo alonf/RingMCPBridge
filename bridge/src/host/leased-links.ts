@@ -182,6 +182,8 @@ export function leasedIntake(
           ),
         );
   return {
+    controlResult: (result, at, session, signal) =>
+      leased(() => event.controlResult(result, at, session, signal)),
     catchupDone: (marker, session, signal) =>
       leased(() => event.catchupDone(marker, session, signal)),
     homeSessionOpened: (session, signal) =>

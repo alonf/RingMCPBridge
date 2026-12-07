@@ -1,14 +1,10 @@
-import type {
-  LinkConnection,
-  LinkFrame,
-} from "../../../utilities/link-transport/index.ts";
+import type { LinkConnection } from "../../../utilities/link-transport/index.ts";
 import {
-  armResult,
   type ControlCommand,
   type ArmOutcome,
 } from "../../../connector/clients/core-link/messages/index.ts";
 
-/** Only the authenticated session that sent the command can supply its result. */
+/** A waiter lives only on its dispatch session. Durable receipts are matched by the enrolled key in the store. */
 export class ArmCalls {
   readonly #pending = new Map<string, (value: ArmOutcome) => void>();
   private readonly link: LinkConnection;
@@ -36,11 +32,7 @@ export class ArmCalls {
       this.#pending.delete(command.command_id);
     }
   }
-  receive(frame: LinkFrame) {
-    if (frame.type !== "result" || frame.kind !== "message") return false;
-    const reply = armResult.safeParse(frame.body);
-    if (reply.success)
-      this.#pending.get(reply.data.command_id)?.(reply.data.outcome);
-    return true;
+  complete(id: string, outcome: ArmOutcome) {
+    this.#pending.get(id)?.(outcome);
   }
 }

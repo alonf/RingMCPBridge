@@ -1,4 +1,7 @@
-import { z } from "zod";
+import {
+  prepareActionTool,
+  confirmActionTool,
+} from "../../../contract/index.ts";
 import type { McpServer, CallToolResult } from "@modelcontextprotocol/server";
 import type { Clock } from "../../../utilities/clock/index.ts";
 import { formatUtc, formatInTimeZone } from "../../../utilities/clock/index.ts";
@@ -10,18 +13,8 @@ import {
 import { listedOnly } from "./listed-input.ts";
 import { errorResult } from "./read-tools.ts";
 
-const prepare = z.strictObject({
-  action: z.enum(["arm_away", "arm_home", "light_on", "light_off"]),
-  location_id: z.string().min(1).max(400).optional(),
-  device_id: z.string().min(1).max(400).optional(),
-  auto_off_s: z
-    .int()
-    .min(1)
-    .max(2 ** 32 - 1)
-    .optional(),
-  execution: z.enum(["interactive", "automatic"]).optional(),
-});
-const confirm = z.strictObject({ token: z.string().min(1).max(8192) });
+const prepare = prepareActionTool.input;
+const confirm = confirmActionTool.input;
 /** Register the interactive action supported by this connector for the authenticated owner. */
 export function registerControl(
   server: McpServer,
@@ -52,6 +45,10 @@ export function registerControl(
         return errorResult(
           {
             code: error.code,
+            ...(error.commandId !== undefined && {
+              outcome: "unknown" as const,
+              details: { command_id: error.commandId },
+            }),
             message: error.message,
             retryable: error.retryAfter !== undefined,
             ...(error.retryAfter !== undefined && {
@@ -82,8 +79,8 @@ export function registerControl(
   server.registerTool(
     "prepare_action",
     {
-      description:
-        "Preview arming an owned household or switching a supported camera’s built-in light. Away to Home requires a separate owner decision.",
+      description: prepareActionTool.description,
+      outputSchema: prepareActionTool.reply,
       inputSchema: listedOnly(prepare),
     },
     (raw, ctx) => {
@@ -126,8 +123,8 @@ export function registerControl(
   server.registerTool(
     "confirm_action",
     {
-      description:
-        "After owner confirmation, execute the exact prepared action once.",
+      description: confirmActionTool.description,
+      outputSchema: confirmActionTool.reply,
       inputSchema: listedOnly(confirm),
     },
     (raw, ctx) => {

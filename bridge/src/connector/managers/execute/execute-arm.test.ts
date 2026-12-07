@@ -37,6 +37,11 @@ it("reads the current household mode after the contact check and refuses a chang
   const signal = new AbortController().signal;
   expect(home.actions).toEqual(["arm_home"]);
   expect(await home.run(command, signal)).toBe("not_done");
-  expect(finish).toHaveBeenCalledWith(command.command_id, "not_done", signal);
+  expect(finish).toHaveBeenCalledWith(
+    command.command_id,
+    "not_done",
+    expect.any(AbortSignal),
+    undefined,
+  );
   expect(armHome).not.toHaveBeenCalled();
 });

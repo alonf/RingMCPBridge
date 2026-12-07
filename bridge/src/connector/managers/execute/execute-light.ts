@@ -111,6 +111,7 @@ export class CameraLights {
           cmd.command_id,
           outcome,
           AbortSignal.timeout(10000),
+          cmd.ack_result,
         );
       }
       return outcome;
