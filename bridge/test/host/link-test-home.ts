@@ -1,3 +1,4 @@
+import type { ArmAway } from "../../src/connector/managers/execute/index.ts";
 import type { DirectHomeRead } from "../../src/connector/clients/core-link/index.ts";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -35,6 +36,7 @@ export async function linkTestHome(
     send: typeof fetch;
     directRead?: DirectHomeRead;
   },
+  armAway?: ArmAway,
 ) {
   const dataDir = await mkdtemp(join(tmpdir(), "ring-bridge-e2e-"));
   cleanups.push(() =>
@@ -83,6 +85,7 @@ export async function linkTestHome(
     openHome: () =>
       Promise.resolve({
         ...(partner?.directRead && { directRead: partner.directRead }),
+        ...(armAway && { armAway }),
         ring: new ScenarioEngine(clock, home),
         key,
         enrollmentCode: CODE,

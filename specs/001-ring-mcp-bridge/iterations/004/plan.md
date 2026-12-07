@@ -31,7 +31,7 @@ The plan approval covered the [3 December amendment and 4 December clarification
 | --- | --- | --- | --- | ---: | --- | --- | --- | --- | --- | --- |
 | D01 | Prove protected fresh sign-in and synthetic PIN input in Dot | FR-027, FR-028 | US5 | 1 | Implementer | bridge/dev/** | planned | Codex | — | — |
 | D02 | Measure LOW event cost, media destinations and owner playback consumption | FR-008, FR-014, FR-018, FR-026 | US2, US3 | 2 | Implementer | bridge/test/** | planned | Codex | — | — |
-| C01 | Prepare and confirm owned-home Arm and built-in lights, execute once with capability checks and local timers | FR-022, FR-023, FR-024, FR-025, FR-026, FR-036, FR-046, FR-047 | US4, US8 | 7 | Implementer | bridge/src/**, specs/001-ring-mcp-bridge/contracts/** | planned | Codex | — | — |
+| C01 | Prepare and confirm owned-home Arm and built-in lights, execute once with capability checks and local timers | FR-022, FR-023, FR-024, FR-025, FR-026, FR-036, FR-046, FR-047 | US4, US8 | 7 | Implementer | bridge/src/**, specs/001-ring-mcp-bridge/contracts/** | in-progress | Codex | — | — |
 | C02 | Support explicit automatic Arm and before/after notice outcomes | FR-023, FR-024, FR-030, FR-035 | US4 | 2 | Implementer | bridge/src/core/** | planned | Codex | — | — |
 | C03 | Protect private Disarm, enforce lockout, cancel on restart | FR-027, FR-028, FR-041, FR-045 | US5 | 5 | Implementer | bridge/src/** | planned | Codex | — | — |
 | U01 | Extend owner admin, PIN management, revoke, effective rights and audit search | FR-031, FR-036, FR-039, FR-040, FR-041 | US5, US6 | 4 | Implementer | bridge/src/core/** | planned | Codex | — | — |

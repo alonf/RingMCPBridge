@@ -102,6 +102,7 @@ export async function startConnector(
     Awaited<ReturnType<typeof startPartnerWebhook>> | undefined;
   const directRead = home.directRead;
   const homeSide = assembleHome({
+    armAway: home.armAway,
     directRead:
       directRead &&
       (async (read, signal) => {

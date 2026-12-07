@@ -30,6 +30,16 @@ const LATER = AS_OF + 60_000;
 const EXPECTED_TABLES: Readonly<
   Record<string, readonly (readonly [string, boolean])[]>
 > = {
+  control_command: [
+    "command_id",
+    "client_id",
+    "owner_id",
+    "location_id",
+    "action",
+    "outcome",
+    "prepared_at",
+    "updated_at",
+  ].map((name) => [name, true] as const),
   owner_media_change: [
     ["change_id", true],
     ["ts", true],

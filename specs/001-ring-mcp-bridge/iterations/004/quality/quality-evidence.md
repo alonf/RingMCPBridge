@@ -29,3 +29,9 @@ All three cases reproduced on 7 December 2026 with synthetic fixtures. A persist
 ### RW · Delivery and camera permissions
 
 Commit `b687721` preserves the three failing tests. With the fixes applied, the authorized event reached the webhook and stream once each after the optional label retries ran out. The SQLite audit recorded the battery cap changing from 6 to 7 and recorded no duplicate when 7 was saved again. The signed-in owner's camera form saved all 32 receiver selections. The camera endpoint still rejected a body over 256 KiB with HTTP 413. These checks used a fake clock, synthetic events and a local test server.
+
+## C01 · First interactive Arm Away milestone
+
+On 7 December 2026 a read-scoped MCP client signed in through the test issuer, discovered the tools and prepared Arm Away for its synthetic owned household. Preparation made zero alarm calls. The home had enrolled over the loopback WebSocket, proved its connector key and advertised Arm Away. Two concurrent confirmations of the same token produced one successful result, one confirmation refusal and one call to the fake Ring adapter. The core command record contained the returned command ID, household, action and outcome. [Integration test](../../../../../bridge/test/host/interactive-arm.test.ts)
+
+C01 remains in progress. This milestone covers interactive Arm Away with no bypass. The live Ring adapter does not advertise control. Arm Home, lights, late-result reconciliation, the full audit chain and live device acceptance have separate outstanding work.

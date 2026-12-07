@@ -1,3 +1,4 @@
+import { armCommand, type ExecuteArm } from "./messages/arm-command.ts";
 import type { DirectHomeRead } from "./home-media.ts";
 // One connection of Core Link (CP-09, T016): from the first message to the link's close.
 //
@@ -61,6 +62,7 @@ export interface CoreLinkIdentity {
 
 /** What one session works with. */
 export interface HomeSessionContext {
+  readonly executeArm?: ExecuteArm | undefined;
   readonly directRead?: DirectHomeRead | undefined;
   readonly mediaSource?: HomeMediaSource | undefined;
   readonly partner?: PartnerHandler | undefined;
@@ -90,6 +92,7 @@ export class HomeSession {
   #phase: Phase;
   readonly #partner: HomePartner | undefined;
   #opened = false;
+  readonly #disconnected = new AbortController();
   readonly #media: HomeMedia | undefined;
   #cancelHandshake: Cancel = () => undefined;
 
@@ -116,6 +119,7 @@ export class HomeSession {
       });
       link.onClose((closed) => {
         this.#cancelHandshake();
+        this.#disconnected.abort();
         this.#media?.close();
         this.#context.slot.clear(link);
         resolve(this.#ended(closed));
@@ -154,6 +158,32 @@ export class HomeSession {
       (this.#media?.receive(frame) || this.#partner?.receive(frame))
     )
       return;
+    if (
+      this.#phase === "open" &&
+      frame.kind === "message" &&
+      frame.type === "cmd" &&
+      this.#context.executeArm
+    ) {
+      const parsed = armCommand.safeParse(frame.body);
+      if (parsed.success) {
+        const cmd = parsed.data;
+        void this.#context
+          .executeArm(cmd, AbortSignal.any([signal, this.#disconnected.signal]))
+          .catch(() => "unknown" as const)
+          .then((outcome) =>
+            this.#context.link.send({
+              type: "result",
+              body: {
+                command_id: cmd.command_id,
+                outcome,
+                as_of: new Date(this.#context.clock.now()).toISOString(),
+              },
+            }),
+          )
+          .catch(() => undefined);
+      }
+      return;
+    }
     const message = readCoreMessage(frame);
     if (message === undefined) {
       this.#logger.warn("core_link_message_refused", {
@@ -234,6 +264,7 @@ export class HomeSession {
   #sendHello(): void {
     const hello: HelloMessage = {
       version: LINK_PROTOCOL_VERSION,
+      ...(this.#context.executeArm && { control_actions: ["arm_away"] }),
       key_id: this.#context.keyId,
       connector_version: this.#context.identity.connectorVersion,
       session_id: this.#context.sessionId,

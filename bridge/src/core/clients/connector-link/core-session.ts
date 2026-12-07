@@ -18,6 +18,11 @@ import type { DirectRead } from "../../../connector/clients/core-link/messages/i
 import { randomUUID } from "node:crypto";
 import { directResult } from "./messages/index.ts";
 import { MediaTransfer } from "./media-transfer.ts";
+import { ArmCalls } from "./arm-calls.ts";
+import type {
+  ArmCommand,
+  ArmOutcome,
+} from "../../../connector/clients/core-link/messages/index.ts";
 import { PartnerCalls } from "./partner-calls.ts";
 import type { PartnerOperation } from "../../../connector/clients/core-link/messages/index.ts";
 import type { PartnerResult } from "./messages/index.ts";
@@ -169,9 +174,12 @@ export class CoreSession {
   #inventoryAsked = false;
   readonly #media: MediaTransfer;
   readonly #partner: PartnerCalls;
+  readonly #arm: ArmCalls;
+  #armAway = false;
 
   constructor(context: CoreSessionContext) {
     this.#context = context;
+    this.#arm = new ArmCalls(context.link);
     this.#partner = new PartnerCalls(context.link);
     this.#media = new MediaTransfer(context.link);
     this.#logger = context.logger;
@@ -200,6 +208,18 @@ export class CoreSession {
     return this.#ruleWrites;
   }
 
+  get armCapable() {
+    return this.isOpen && this.#armAway;
+  }
+  async sendArm(
+    cmd: ArmCommand,
+    current: () => boolean,
+    signal: AbortSignal,
+  ): Promise<ArmOutcome> {
+    if (!this.armCapable || !(await this.#activeKey()) || !current())
+      return "not_done";
+    return this.#arm.send(cmd, AbortSignal.any([signal, this.#signal]));
+  }
   get directCapable() {
     return this.isOpen && this.#media.directCapable;
   }
@@ -348,7 +368,9 @@ export class CoreSession {
     }
     if (
       this.isOpen &&
-      (this.#media.receive(frame) || this.#partner.receive(frame))
+      (this.#arm.receive(frame) ||
+        this.#media.receive(frame) ||
+        this.#partner.receive(frame))
     )
       return;
     const receivedAt = this.#context.clock.now();
@@ -447,6 +469,7 @@ export class CoreSession {
       this.#close(closeReasonFor(key));
       return;
     }
+    this.#armAway = hello.control_actions?.includes("arm_away") === true;
     const nonce = this.#context.newNonce();
     this.#state = {
       phase: "challenged",

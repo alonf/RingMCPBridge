@@ -157,6 +157,39 @@ export class OutboxStore {
   readonly #clock: Clock;
   readonly #random: () => number;
 
+  async claimArm(commandId: string, signal: AbortSignal) {
+    return this.#layer.transaction(async (tx) => {
+      const params = { id: commandId };
+      const inserted = await tx.run(
+        {
+          sql: "INSERT INTO executed_arm(command_id,outcome) VALUES(@id,'unknown') ON CONFLICT(command_id) DO NOTHING",
+          params,
+        },
+        signal,
+      );
+      if (inserted) return undefined;
+      const row = await tx.get(
+        {
+          sql: "SELECT outcome FROM executed_arm WHERE command_id=@id",
+          params,
+        },
+        signal,
+      );
+      return row?.outcome === "done" || row?.outcome === "not_done"
+        ? row.outcome
+        : "unknown";
+    }, signal);
+  }
+  async finishArm(id: string, outcome: string, signal: AbortSignal) {
+    await this.#layer.run(
+      {
+        sql: "UPDATE executed_arm SET outcome=@outcome WHERE command_id=@id",
+        params: { id, outcome },
+      },
+      signal,
+    );
+  }
+
   async savedEventRules(signal: AbortSignal) {
     const row = await this.#layer.get(
       statement("SELECT rules FROM home_event_rules WHERE id=1", {}),

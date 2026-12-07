@@ -10,7 +10,8 @@ import type { Secret } from "../../../utilities/security/index.ts";
  *
  * `pin-hash` and the others join in later iterations.
  */
-export type CoreSecretName = "issuer-signing-keys" | "delivery-sealing-key";
+export type CoreSecretName =
+  "issuer-signing-keys" | "delivery-sealing-key" | "plan-token-key";
 
 /**
  * - `found`: the secret's value;

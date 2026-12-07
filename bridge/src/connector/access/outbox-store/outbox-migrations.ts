@@ -88,4 +88,13 @@ export const OUTBOX_MIGRATIONS: readonly Migration<"sqlite">[] = [
       ],
     },
   },
+  {
+    version: 6,
+    name: "executed-arm-commands",
+    statements: {
+      sqlite: [
+        "CREATE TABLE executed_arm (command_id TEXT PRIMARY KEY NOT NULL, outcome TEXT NOT NULL) STRICT",
+      ],
+    },
+  },
 ];

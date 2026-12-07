@@ -43,6 +43,8 @@ import type { EventSubscriptions } from "./events-handler.ts";
 import { EVENTS_URI, legacyListen, ListenStreams } from "./listen-stream.ts";
 import { ReadLimit } from "./read-limit.ts";
 import { registerReadTools } from "./read-tools.ts";
+import { registerControl } from "./control-tools.ts";
+import type { Control } from "../../managers/control/index.ts";
 import { registerMediaTool } from "./share-event-media.ts";
 import type { MediaHandoff } from "../../managers/media/index.ts";
 import type { InquiryReads } from "./read-tools.ts";
@@ -102,6 +104,7 @@ export interface McpEndpointSettings {
 
 /** What the endpoint is wired with. */
 export interface McpEndpointDependencies {
+  readonly control?: Control;
   readonly inquiry: InquiryReads;
   readonly media?: MediaHandoff | undefined;
   readonly browserPlayback?: (uri: string, token: string) => string | undefined;
@@ -401,7 +404,10 @@ export class McpEndpoint {
         return {
           token,
           clientId: check.clientId,
-          extra: { listedClientId: check.listedClientId ?? check.clientId },
+          extra: {
+            subject: check.subject,
+            listedClientId: check.listedClientId ?? check.clientId,
+          },
           scopes: [...check.scopes],
           expiresAt: check.expiresAt,
           resource: new URL(this.#settings.resource),
@@ -460,6 +466,26 @@ export class McpEndpoint {
       );
     const { media, events } = this.#dependencies;
     const auth = context.authInfo;
+    const control = this.#dependencies.control;
+    if (
+      control?.available &&
+      clientId &&
+      typeof auth?.extra?.subject === "string"
+    )
+      registerControl(
+        server,
+        control,
+        { client: clientId, owner: auth.extra.subject },
+        async () => {
+          const check = await this.#checked(auth.token);
+          return (
+            check.kind === "valid" &&
+            check.clientId === clientId &&
+            check.subject === auth.extra?.subject
+          );
+        },
+        this.#dependencies.clock,
+      );
     if (media && clientId && auth?.scopes.includes("media"))
       registerMediaTool(
         server,

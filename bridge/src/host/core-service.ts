@@ -1,3 +1,5 @@
+import { asOf as healthAsOf } from "../core/engines/health/index.ts";
+import { Control } from "../core/managers/control/index.ts";
 import { clientWantsEvent } from "../core/access/settings/index.ts";
 // Mode H's core as a service (T027 part 4): the HTTP server in front of the core's components. It
 // takes its database, secrets and owner sign-in already made, so the tests start it on SQLite with
@@ -304,6 +306,44 @@ export async function startCoreService(
       ));
   const download =
     readItem && getRequestListener((request) => readItem(request));
+  const controlLimit = new ReadLimit(settings.controlsPerHour ?? 20, clock);
+  const control = new Control({
+    store,
+    secrets: resources.secrets,
+    clock,
+    session: () => core.links.pairedSession,
+    allowance: (client) => controlLimit.take(client),
+    household: async (home, signal) => {
+      const location = await core.state.location(home, signal);
+      if (location?.ownership !== "owned") return undefined;
+      const stored = await core.state.health(signal);
+      const health =
+        stored &&
+        healthAsOf(stored, clock.now(), {
+          homeOfflineAfterMs: settings.staleAfterMs,
+        });
+      if (
+        health?.home_link_status !== "up" ||
+        health.ring_session_status !== "ok" ||
+        health.stale_since !== undefined ||
+        health.refresh_owed_since !== undefined
+      )
+        return undefined;
+      const devices = await core.state.devices({ location_id: home }, signal);
+      if (
+        devices.some(
+          (d) => d.type === "contact" && (!d.online || d.state.open !== false),
+        )
+      )
+        return undefined;
+      return (
+        location.alarm_mode && {
+          mode: location.alarm_mode,
+          zone: location.time_zone,
+        }
+      );
+    },
+  });
   const mcp = new McpEndpoint(
     {
       resource: `${publicUrl}${MCP_PATH}`,
@@ -316,6 +356,7 @@ export async function startCoreService(
     },
     {
       inquiry: core.inquiry,
+      control,
       tokens: issuer,
       browserPlayback: (uri, token) => browserPlayback.issue(uri, token),
       clock,
