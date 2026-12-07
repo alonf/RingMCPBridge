@@ -7,10 +7,10 @@
 **Requested Review Class**: `strongest-available`
 **Effective Review Class**: `not attested in the saved run`
 **Overall Verdict**: `ready`
-`ready` describes planning coverage of the concern rows. Round 5 reviewed the design with partial coverage. Independent hardening sign-off on the corrected records is pending.
+`ready` describes planning coverage of the concern rows. Claude completed the independent design review on the corrected records. Specrew recorded sign-off after checking the reviewed revision and saving the two follow-ups.
 **Approval Ref**: `—`
-**Reviewed By**: Claude, round 5, partial design review of `b8a3a23`
-**Reviewed At**: 2026-12-06T23:26:15Z
+**Reviewed By**: Claude, round 6, completed pre-implementation review of `6ebd6c7`
+**Reviewed At**: 2026-12-07T12:37:52Z
 
 <!--
   Concern Review schema (validator-enforced):
@@ -46,9 +46,14 @@
 
 ## Notes
 
-Round 5 (`run-20261206-231716375-3c6df337`) reviewed the plan and contracts at `b8a3a23`. Specrew recorded `partial` / `incomplete` because the examination list contained only records. The two authorization findings prompted the revised controls above. Review of these corrections and runtime evidence remain outstanding.
+Round 5 (`run-20261206-231716375-3c6df337`) reviewed the plan and contracts at `b8a3a23`. Specrew recorded `partial` / `incomplete` because the examination list contained only records. The two authorization findings prompted the revised controls above. Round 6 reviewed those corrections. Runtime verification belongs to the implementation tasks.
 
-For the next independent review, compare the design with the existing [MCP scope and tool dispatch](../../../../../bridge/src/core/clients/mcp-endpoint/mcp-endpoint.ts), [owner web handlers](../../../../../bridge/src/core/clients/web/web.ts) and [home link receiver](../../../../../bridge/src/connector/clients/core-link/core-link.ts). Record which production paths were actually examined and how they constrain C01–C03. Planned tests below use fakes. Record executed results separately in [quality evidence](quality-evidence.md).
+Round 6 (`run-20261207-122957337-691a68d4`) examined seven planning and contract documents and the production MCP endpoint. Alon chose “stop the review here”. At 12:55:40 UTC on 7 December 2026, Specrew recorded `allow` for the exact current result and the human disposition of its findings (`disposition-7e9fb9e54abea567aa64`).
+
+- **C02/U01** · `finding-bc78cc0278b5066e`. Reconcile the confirmation-page descriptions. Cover Away to Home and Disarm, side-effect-free GET, approval, expiry, changed mode and reuse.
+- **C01/C02** · `finding-770cd5e00e9abb3e`. Verify control-only and media-only clients at the MCP transport and tool dispatch. Preserve the local default with controls off.
+
+For implementation and the later code review, compare the design with the existing [MCP scope and tool dispatch](../../../../../bridge/src/core/clients/mcp-endpoint/mcp-endpoint.ts), [owner web handlers](../../../../../bridge/src/core/clients/web/web.ts) and [home link receiver](../../../../../bridge/src/connector/clients/core-link/core-link.ts). Record which production paths were actually examined and how they constrain C01–C03. Planned tests below use fakes. Record executed results separately in [quality evidence](quality-evidence.md).
 
 | Planned verification | Required observations |
 | --- | --- |
