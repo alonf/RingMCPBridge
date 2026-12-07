@@ -308,6 +308,7 @@ export async function startCoreService(
     readItem && getRequestListener((request) => readItem(request));
   const controlLimit = new ReadLimit(settings.controlsPerHour ?? 20, clock);
   const control = new Control({
+    publicUrl,
     store,
     secrets: resources.secrets,
     clock,
@@ -340,6 +341,7 @@ export async function startCoreService(
         location.alarm_mode && {
           mode: location.alarm_mode,
           zone: location.time_zone,
+          name: location.name,
         }
       );
     },
@@ -376,6 +378,7 @@ export async function startCoreService(
     { publicUrl, coreVersion: BRIDGE_VERSION },
     {
       admin: core.admin,
+      control,
       ...(media && { media }),
       ...(readItem && {
         playClip: async (id: string, request: Request) => {

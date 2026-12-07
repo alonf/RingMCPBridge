@@ -16,6 +16,7 @@ import {
   type Cleanups,
 } from "./core-fixture.ts";
 import { linkTestHome } from "./link-test-home.ts";
+import { browserOwnerSession } from "./browser-playback-check.ts";
 import { linkAgent } from "./link-agent.ts";
 
 const cleanups: Cleanups = [];
@@ -23,7 +24,7 @@ afterEach(async () => {
   for (const stop of cleanups.splice(0).reverse()) await stop();
 });
 
-it("previews one owned Arm Away over authenticated MCP and executes concurrent confirmations once at home", async () => {
+async function setupArm(homeEnabled: boolean) {
   const signal = new AbortController().signal;
   const store = openSqliteQueryLayer(":memory:", { clock: new SystemClock() });
   const issuer = memorySecrets(signingKeyDocument([generateSigningKey()]));
@@ -42,6 +43,7 @@ it("previews one owned Arm Away over authenticated MCP and executes concurrent c
   const arm = vi
     .fn<(id: string, signal: AbortSignal) => Promise<void>>()
     .mockResolvedValue(undefined);
+  const armHome = vi.fn<typeof arm>().mockResolvedValue(undefined);
   await linkTestHome(
     core,
     cleanups,
@@ -52,6 +54,13 @@ it("previews one owned Arm Away over authenticated MCP and executes concurrent c
           name: "Test house",
           time_zone: "UTC",
           alarm_mode: "disarmed",
+          ownership: "owned",
+        },
+        {
+          location_id: "away",
+          name: "Test cottage",
+          time_zone: "UTC",
+          alarm_mode: "away",
           ownership: "owned",
         },
         {
@@ -67,6 +76,7 @@ it("previews one owned Arm Away over authenticated MCP and executes concurrent c
     undefined,
     undefined,
     arm,
+    homeEnabled ? armHome : undefined,
   );
   await eventually(
     async () => !!(await core.running.core.state.location("owned", signal)),
@@ -78,6 +88,11 @@ it("previews one owned Arm Away over authenticated MCP and executes concurrent c
   cleanups.push(() => agent.close());
   const call = (name: string, args: Record<string, unknown>) =>
     agent.client.callTool({ name, arguments: args });
+  return { store, core, arm, armHome, signal, agent, endpoint, call };
+}
+it("previews one owned Arm Away over authenticated MCP and executes concurrent confirmations once at home", async () => {
+  const { store, core, arm, signal, agent, endpoint, call } =
+    await setupArm(false);
   expect((await agent.client.listTools({})).tools.map((t) => t.name)).toContain(
     "prepare_action",
   );
@@ -97,6 +112,10 @@ it("previews one owned Arm Away over authenticated MCP and executes concurrent c
     },
     { timeout: 25000, interval: 50 },
   );
+  expect(
+    (await call("prepare_action", { action: "arm_home", location_id: "owned" }))
+      .structuredContent,
+  ).toMatchObject({ error: { code: "ACTION_DISABLED" } });
   const preview = await call("prepare_action", {
     action: "arm_away",
     location_id: "owned",
@@ -157,4 +176,84 @@ it("previews one owned Arm Away over authenticated MCP and executes concurrent c
       outcome: "done",
     },
   ]);
+}, 40000);
+
+it("requires an owner decision for this exact Away to Home transition", async () => {
+  const { core, call, armHome, arm, signal } = await setupArm(true);
+  await vi.waitFor(
+    async () => {
+      expect(
+        (await core.running.core.state.health(signal))?.ring_session_status,
+      ).toBe("ok");
+    },
+    { timeout: 25000 },
+  );
+  const prepare = async (
+    locationId: string,
+    execution: "interactive" | "automatic" = "interactive",
+  ) => {
+    const reply = await call("prepare_action", {
+      action: "arm_home",
+      location_id: locationId,
+      execution,
+    });
+    expect(reply.structuredContent).toMatchObject({
+      data: {
+        status: "awaiting_confirmation",
+        plan: { action: "arm_home", location_id: locationId },
+      },
+    });
+    return (
+      reply.structuredContent as {
+        data: { token: string; confirmation_url?: string };
+      }
+    ).data;
+  };
+  const direct = await prepare("owned");
+  expect(direct.confirmation_url).toBeUndefined();
+  expect(
+    (await call("confirm_action", { token: direct.token })).structuredContent,
+  ).toMatchObject({ data: { outcome: "done" } });
+  expect(armHome.mock.calls.map(([id]) => id)).toEqual(["owned"]);
+  const first = await prepare("away", "automatic");
+  const other = await prepare("away");
+  const link = new URL(String(first.confirmation_url));
+  expect(link.origin).toBe(core.url);
+  const confirm = (token: string) => call("confirm_action", { token });
+  expect((await confirm(first.token)).isError).toBe(true);
+  const cookie = await browserOwnerSession(core, link.href);
+  const page = await fetch(link, { headers: { cookie } });
+  expect(page.status).toBe(200);
+  const html = await page.text();
+  expect(html).toContain("Test cottage");
+  expect(html).toContain("Away to Home");
+  expect((await confirm(first.token)).isError).toBe(true);
+  const csrf = /name="form_token" value="([^"]+)"/.exec(html)?.[1];
+  expect(csrf).toBeTruthy();
+  const decide = (url: URL, formToken: string, decision: string) =>
+    fetch(url, {
+      method: "POST",
+      headers: { cookie, origin: core.url },
+      body: new URLSearchParams({ form_token: formToken, decision }),
+      redirect: "manual",
+    });
+  expect((await decide(link, "wrong", "approve")).ok).toBe(false);
+  expect(
+    (
+      await decide(
+        new URL(String(other.confirmation_url)),
+        String(csrf),
+        "approve",
+      )
+    ).ok,
+  ).toBe(false);
+  expect((await decide(link, String(csrf), "approve")).ok).toBe(true);
+  expect((await confirm(other.token)).isError).toBe(true);
+  const results = await Promise.all([
+    confirm(first.token),
+    confirm(first.token),
+  ]);
+  expect(results.filter((r) => !r.isError)).toHaveLength(1);
+  expect(armHome.mock.calls.map(([id]) => id)).toEqual(["owned", "away"]);
+  expect(arm).not.toHaveBeenCalled();
 }, 40000);

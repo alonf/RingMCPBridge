@@ -34,4 +34,10 @@ Commit `b687721` preserves the three failing tests. With the fixes applied, the 
 
 On 7 December 2026 a read-scoped MCP client signed in through the test issuer, discovered the tools and prepared Arm Away for its synthetic owned household. Preparation made zero alarm calls. The home had enrolled over the loopback WebSocket, proved its connector key and advertised Arm Away. Two concurrent confirmations of the same token produced one successful result, one confirmation refusal and one call to the fake Ring adapter. The core command record contained the returned command ID, household, action and outcome. [Integration test](../../../../../bridge/test/host/interactive-arm.test.ts)
 
-C01 remains in progress. This milestone covers interactive Arm Away with no bypass. The live Ring adapter does not advertise control. Arm Home, lights, late-result reconciliation, the full audit chain and live device acceptance have separate outstanding work.
+C01 remains in progress. The first milestone covered interactive Arm Away with no bypass.
+
+## C01 · Simulated Arm Home and owner approval
+
+On 7 December 2026 the loopback client confirmed Arm Home from Disarmed for one owned household. An Away to Home request for a second owned household required the owner to sign in afresh on the bridge and submit a decision for that request. Opening the page sent nothing. An incorrect form token and a submission for a different request were refused. Two concurrent confirmations after approval produced one fake Arm Home call. The [MCP integration test](../../../../../bridge/test/host/interactive-arm.test.ts) covers automatic Away to Home taking the owner-confirmation path and a connector that advertises only Arm Away.
+
+The [owner decision tests](../../../../../bridge/test/core-access/arm-owner-decision.test.ts) cover a different owner, decline, the two-minute expiry and a source mode that changes and later returns. The [connector test](../../../../../bridge/src/connector/managers/execute/execute-arm.test.ts) changes the mode after the core decision and before the fake adapter call. The connector reports `not_done` and sends nothing. Built-in camera lights, late-result reconciliation, automatic arming from Disarmed and live device acceptance remain open. The live Ring adapter advertises neither arm action.

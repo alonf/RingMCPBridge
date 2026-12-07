@@ -175,7 +175,7 @@ export class CoreSession {
   readonly #media: MediaTransfer;
   readonly #partner: PartnerCalls;
   readonly #arm: ArmCalls;
-  #armAway = false;
+  #armActions: readonly string[] = [];
 
   constructor(context: CoreSessionContext) {
     this.#context = context;
@@ -208,15 +208,19 @@ export class CoreSession {
     return this.#ruleWrites;
   }
 
-  get armCapable() {
-    return this.isOpen && this.#armAway;
+  supportsArm(action: ArmCommand["action"]) {
+    return this.isOpen && this.#armActions.includes(action);
   }
   async sendArm(
     cmd: ArmCommand,
     current: () => boolean,
     signal: AbortSignal,
   ): Promise<ArmOutcome> {
-    if (!this.armCapable || !(await this.#activeKey()) || !current())
+    if (
+      !this.supportsArm(cmd.action) ||
+      !(await this.#activeKey()) ||
+      !current()
+    )
       return "not_done";
     return this.#arm.send(cmd, AbortSignal.any([signal, this.#signal]));
   }
@@ -469,7 +473,7 @@ export class CoreSession {
       this.#close(closeReasonFor(key));
       return;
     }
-    this.#armAway = hello.control_actions?.includes("arm_away") === true;
+    this.#armActions = hello.control_actions ?? [];
     const nonce = this.#context.newNonce();
     this.#state = {
       phase: "challenged",

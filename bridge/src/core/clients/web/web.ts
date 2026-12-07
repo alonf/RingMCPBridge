@@ -38,6 +38,7 @@ import type {
   InquiryManager,
   OwnerHealth,
 } from "../../managers/inquiry/index.ts";
+import type { Control } from "../../managers/control/index.ts";
 import { AdminSignIns } from "./admin-sign-ins.ts";
 import {
   cameraAnchor,
@@ -50,7 +51,7 @@ import {
   MediaDenied,
   MediaSettingsUnavailable,
 } from "../../managers/media/index.ts";
-import type { Section } from "./admin-sign-ins.ts";
+import type { AdminSignIn, Section } from "./admin-sign-ins.ts";
 import {
   clearCookie,
   readCookie,
@@ -65,6 +66,7 @@ import type { Notice, OwnerSession } from "./owner-sessions.ts";
 import { pageScript } from "./page-script.ts";
 import {
   adminPage,
+  armConfirmationPage,
   CONFIRMATION_MAX_LENGTH,
   MEDIA_DELETE_CONFIRMATION,
   healthSection,
@@ -186,6 +188,7 @@ export interface WebSettings {
 
 /** What Web is wired with. */
 export interface WebDependencies {
+  readonly control?: Pick<Control, "ownerRequest" | "decide">;
   readonly admin: Pick<
     AdminManager,
     "pendingEnrollment" | "approveEnrollment" | "setLocationTimeZone"
@@ -254,14 +257,17 @@ export class Web {
       const id = context.req.param("id");
       if (!this.#dependencies.playClip || !PLAYBACK_ID.test(id))
         return context.notFound();
-      if (!this.#session(context)) return this.#startSignIn(context, id);
+      if (!this.#session(context))
+        return this.#startSignIn(context, { playbackId: id });
       return this.#dependencies.playClip(id, context.req.raw);
     });
+    app.get("/admin/confirm/:id", (context) => this.#armPage(context));
     app.get(ADMIN_PATH, (context) => this.#page(context));
     app.get(ADMIN_PATHS.signIn, (context) => this.#startSignIn(context));
     app.get(SIGN_IN_RETURN_PATH, (context) => this.#finishSignIn(context));
     app.get(HEALTH_PATH, (context) => this.#health(context));
     for (const path of [
+      "/admin/confirm/:id",
       ADMIN_PATHS.approve,
       ADMIN_PATHS.timeZone,
       ADMIN_PATHS.signOut,
@@ -285,6 +291,7 @@ export class Web {
         }),
       );
     }
+    app.post("/admin/confirm/:id", (context) => this.#armDecision(context));
     app.post(DELETE_MEDIA, (context) => this.#deleteMedia(context));
     app.post("/admin/event-rule", (context) => this.#eventRule(context));
     app.post(MEDIA_SETTINGS, (context) => this.#cameraChange(context));
@@ -564,9 +571,66 @@ export class Web {
     return context.html(healthSection(panel, ADMIN_PATHS));
   }
 
+  async #armPage(context: WebContext) {
+    const id = context.req.param("id");
+    const control = this.#dependencies.control;
+    if (!id || !PLAYBACK_ID.test(id) || !control) return context.notFound();
+    const session = this.#session(context);
+    if (session?.armDecision?.id !== id || !this.#fresh(session))
+      return this.#startSignIn(context, { armRequestId: id });
+    const target = await control.ownerRequest(
+      id,
+      session.armDecision.subject,
+      context.req.raw.signal,
+    );
+    if (!target)
+      return context.text("This request is unavailable or has expired.", 410);
+    return context.html(
+      armConfirmationPage({
+        paths: ADMIN_PATHS,
+        theme: themeOf(context),
+        formToken: session.formToken,
+        home: target.home,
+        name: target.name,
+      }),
+    );
+  }
+  async #armDecision(context: WebContext) {
+    const checked = await this.#sessionForm(
+      context,
+      SESSION_FORM.extend({ decision: z.enum(["approve", "decline"]) }),
+    );
+    if (checked instanceof Response) return checked;
+    const id = context.req.param("id");
+    const bound = checked.session.armDecision;
+    if (
+      !id ||
+      bound?.id !== id ||
+      !this.#fresh(checked.session) ||
+      !this.#dependencies.serving()
+    )
+      return this.#refuse(
+        context,
+        "Sign in again from the link for this request.",
+      );
+    const approved = checked.form.decision === "approve";
+    const saved = await this.#dependencies.control?.decide(
+      id,
+      bound.subject,
+      approved,
+      context.req.raw.signal,
+    );
+    if (!saved)
+      return context.text("This request is unavailable or has expired.", 410);
+    return context.text(
+      approved
+        ? "Approved. Return to your agent to finish changing from Away to Home."
+        : "Declined. This request is closed.",
+    );
+  }
   async #startSignIn(
     context: WebContext,
-    playbackId?: string,
+    target?: Pick<AdminSignIn, "playbackId" | "armRequestId">,
   ): Promise<Response> {
     const section = context.req.query("then");
     const then: Section =
@@ -590,7 +654,7 @@ export class Web {
     this.#signIns.add({
       pending: redirect.pending,
       binding: sha256(binding),
-      ...(playbackId && { playbackId }),
+      ...target,
       then,
     });
     context.header(
@@ -643,7 +707,12 @@ export class Web {
       this.#logger.warn("web_sign_in_refused", { error_code: problem });
       return toSignInPage(context, problem);
     }
-    const session = this.#sessions.open(owner.authenticatedAt);
+    const session = this.#sessions.open(
+      owner.authenticatedAt,
+      signIn.armRequestId
+        ? { id: signIn.armRequestId, subject: owner.subject }
+        : undefined,
+    );
     this.#logger.info("web_owner_signed_in");
     context.header(
       "set-cookie",
@@ -653,6 +722,11 @@ export class Web {
       }),
       { append: true },
     );
+    if (signIn.armRequestId)
+      return context.redirect(
+        "/admin/confirm/" + signIn.armRequestId,
+        HTTP_SEE_OTHER,
+      );
     return context.redirect(
       signIn.playbackId
         ? "/admin/play/" + signIn.playbackId

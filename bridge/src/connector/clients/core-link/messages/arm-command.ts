@@ -2,9 +2,9 @@ import { z } from "zod";
 
 export const armCommand = z.strictObject({
   command_id: z.uuid(),
-  action: z.literal("arm_away"),
+  action: z.enum(["arm_away", "arm_home"]),
   location_id: z.string().min(1).max(400),
-  source_mode: z.enum(["disarmed", "home"]),
+  source_mode: z.enum(["disarmed", "home", "away"]),
   bypass: z.array(z.string()).max(0),
   deadline_at: z.iso.datetime(),
 });
@@ -15,7 +15,7 @@ export const armResult = z.strictObject({
   as_of: z.iso.datetime(),
 });
 export type ArmOutcome = z.infer<typeof armResult>["outcome"];
-export type ExecuteArm = (
-  command: ArmCommand,
-  signal: AbortSignal,
-) => Promise<ArmOutcome>;
+export interface ExecuteArm {
+  readonly actions: readonly ArmCommand["action"][];
+  run(command: ArmCommand, signal: AbortSignal): Promise<ArmOutcome>;
+}

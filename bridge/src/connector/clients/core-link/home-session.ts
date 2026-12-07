@@ -167,8 +167,8 @@ export class HomeSession {
       const parsed = armCommand.safeParse(frame.body);
       if (parsed.success) {
         const cmd = parsed.data;
-        void this.#context
-          .executeArm(cmd, AbortSignal.any([signal, this.#disconnected.signal]))
+        void this.#context.executeArm
+          .run(cmd, AbortSignal.any([signal, this.#disconnected.signal]))
           .catch(() => "unknown" as const)
           .then((outcome) =>
             this.#context.link.send({
@@ -264,7 +264,9 @@ export class HomeSession {
   #sendHello(): void {
     const hello: HelloMessage = {
       version: LINK_PROTOCOL_VERSION,
-      ...(this.#context.executeArm && { control_actions: ["arm_away"] }),
+      ...(this.#context.executeArm && {
+        control_actions: [...this.#context.executeArm.actions],
+      }),
       key_id: this.#context.keyId,
       connector_version: this.#context.identity.connectorVersion,
       session_id: this.#context.sessionId,

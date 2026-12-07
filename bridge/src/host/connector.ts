@@ -103,6 +103,7 @@ export async function startConnector(
   const directRead = home.directRead;
   const homeSide = assembleHome({
     armAway: home.armAway,
+    armHome: home.armHome,
     directRead:
       directRead &&
       (async (read, signal) => {

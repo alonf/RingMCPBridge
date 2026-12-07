@@ -11,9 +11,9 @@ import { listedOnly } from "./listed-input.ts";
 import { errorResult } from "./read-tools.ts";
 
 const prepare = z.strictObject({
-  action: z.literal("arm_away"),
+  action: z.enum(["arm_away", "arm_home"]),
   location_id: z.string().min(1).max(400),
-  execution: z.literal("interactive").optional(),
+  execution: z.enum(["interactive", "automatic"]).optional(),
 });
 const confirm = z.strictObject({ token: z.string().min(1).max(8192) });
 /** Register the interactive action supported by this connector for the authenticated owner. */
@@ -76,14 +76,20 @@ export function registerControl(
     "prepare_action",
     {
       description:
-        "Preview an interactive Arm Away request for one owned household.",
+        "Preview an Arm Away or Arm Home request for an owned household. Away to Home requires a separate owner decision.",
       inputSchema: listedOnly(prepare),
     },
     (raw, ctx) => {
       const parsed = prepare.safeParse(raw);
       return parsed.success
         ? reply(() =>
-            control.prepare(caller, parsed.data.location_id, ctx.mcpReq.signal),
+            control.prepare(
+              caller,
+              parsed.data.location_id,
+              parsed.data.action,
+              parsed.data.execution ?? "interactive",
+              ctx.mcpReq.signal,
+            ),
           )
         : Promise.resolve(bad());
     },

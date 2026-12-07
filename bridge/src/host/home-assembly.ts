@@ -1,6 +1,6 @@
 import {
   executeArm,
-  type ArmAway,
+  type ArmModeHandler,
 } from "../connector/managers/execute/index.ts";
 import type { DirectHomeRead } from "../connector/clients/core-link/index.ts";
 // The home part's components, shared by the connector and mode A (T027): Ingest over the Ring port
@@ -33,7 +33,8 @@ import type { SigningKeyPair } from "../utilities/security/index.ts";
 
 /** The home side's Ring port and key: from the Secrets File in production, or a simulated home. */
 export interface LocalHome {
-  readonly armAway?: ArmAway;
+  readonly armAway?: ArmModeHandler;
+  readonly armHome?: ArmModeHandler;
   readonly directRead?: DirectHomeRead;
   readonly ring: RingPort;
   /**
@@ -51,7 +52,8 @@ export interface LocalHome {
 
 /** What the home part's components are built over. */
 export interface HomeAssemblyOptions {
-  readonly armAway?: ArmAway | undefined;
+  readonly armAway?: ArmModeHandler | undefined;
+  readonly armHome?: ArmModeHandler | undefined;
   readonly directRead?: DirectHomeRead | undefined;
   readonly mediaSource?: HomeMediaSource | undefined;
   readonly partner?: PartnerHandler | undefined;
@@ -101,8 +103,14 @@ export function assembleHome(options: HomeAssemblyOptions): HomeAssembly {
   });
   const coreLink = new CoreLink({
     executeArm:
-      options.armAway &&
-      executeArm(options.ring, options.armAway, options.outbox, clock),
+      options.armAway || options.armHome
+        ? executeArm(
+            options.ring,
+            { arm_away: options.armAway, arm_home: options.armHome },
+            options.outbox,
+            clock,
+          )
+        : undefined,
     directRead: options.directRead,
     mediaSource: options.mediaSource,
     partner: options.partner,

@@ -339,6 +339,42 @@ export function signedOutHealth(paths: PagePaths): Html {
   </section>`;
 }
 
+/** The freshly signed-in owner chooses one transition for the household shown. */
+export function armConfirmationPage(view: {
+  paths: PagePaths;
+  theme: Theme;
+  formToken: string;
+  name: string;
+  home: string;
+}): Html {
+  return frame({
+    ...view,
+    title: "Confirm Away to Home · Ring MCP Bridge",
+    body: html`<main id="main" class="signed-out">
+      <section class="card" aria-labelledby="arm-title">
+        <h1 id="arm-title">Change from Away to Home?</h1>
+        <p>${view.name} (${view.home})</p>
+        <p>
+          Home mode can leave some sensors unarmed. Approving lets the
+          requesting agent make this change once before the request expires.
+        </p>
+        <form method="post">
+          <input
+            type="hidden"
+            name="form_token"
+            value="${view.formToken}"
+          /><button type="submit" name="decision" value="decline">
+            Decline
+          </button>
+          <button type="submit" name="decision" value="approve">
+            Approve Away to Home
+          </button>
+        </form>
+      </section>
+    </main>`,
+  });
+}
+
 /** A page for a request the admin page cannot take, such as a form from another site. */
 export function refusedPage(view: {
   readonly paths: PagePaths;

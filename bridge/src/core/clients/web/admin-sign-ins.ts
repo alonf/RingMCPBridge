@@ -20,6 +20,7 @@ export interface AdminSignIn {
   /** Where the owner goes once signed in. */
   readonly then: Section;
   readonly playbackId?: string;
+  readonly armRequestId?: string;
 }
 
 interface Entry {
