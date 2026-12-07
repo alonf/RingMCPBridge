@@ -46,7 +46,7 @@ The tool list is the public contract. It changes only additively, and a tool is 
 | `prepare_action` | Control | any signed-in connection for Arm of an owned household, control for lights or Disarm | tier a (arm, lights); tier b (disarm) | 004 control slice | names in the plan summary |
 | `confirm_action` | Control | bound to the prepared action and same caller, including the FR-030 Arm exception | tier a | 004 control slice | names in the result summary |
 
-**Tools per iteration:** 4 in 001, 1 in 002, 8 in 003, 0 new in 004. In 004 the `disarm` value is added to `prepare_action`'s `action` enum, an additive change (IA §Rules 7, CD5). Managers: CD map v3 (Inquiry serves every read tool and `get_events`; Event handles push filters).
+**Control tools:** Iteration 004 introduces `prepare_action` and `confirm_action`, carried from iteration 003. The 004 control contract adds `disarm`, optional `execution`, Arm Home `source_mode`, an authenticated confirmation-page link when needed, and execution and notice results. C01 publishes the input and output schemas (FR-047). Managers: CD map v3 (Inquiry serves every read tool and `get_events`; Event handles push filters).
 
 Iterations 001 and 002 are the Option B slice as narrowed at plan (CRP 2 in `../data-model.md`), split in two: 001 serves the four read tools, and 002 adds `get_events` and push. Motion (FR-003), Ring history (FR-004), battery alerts (FR-007) and per-client push filters move to 003. In 002, push follows the defaults only: HIGH and MEDIUM go to every connected client, and LOW is never pushed.
 
@@ -288,9 +288,10 @@ Prepares the exact action and its consequence. Interactive confirmation is valid
 | Output `data` field | Type | Notes |
 |---|---|---|
 | `status` | enum `awaiting_confirmation`, `executed`, `no_change` [P] | `no_change`: already in that state, no token (IA D8 step 2) |
-| `plan` | object `{action, summary, consequence, location_id, device, bypass, exit_delay_s, monitoring, auto_off_s}` | `device`: the light (a device reference); `bypass`: device references of the open contacts the arm will bypass; `monitoring` `on`, `off` or `unknown` (IA D8 step 3); [P] names; field meanings in `../data-model.md` (Action plan and confirmation) |
+| `plan` | object `{action, summary, consequence, location_id, source_mode, device, bypass, exit_delay_s, monitoring, auto_off_s}` | `device`: the light (a device reference); `bypass`: device references of the open contacts the arm will bypass; `monitoring` `on`, `off` or `unknown` (IA D8 step 3); [P] names; field meanings in `../data-model.md` (Action plan and confirmation) |
 | `token` | string | two-step path only; one use, 2 minutes |
 | `expires_at` | date-time | two-step path only |
+| `confirmation_url` | string, optional | Owner-only page for Away to Home when a verified in-client owner response is unavailable. The link identifies the pending request and grants no authority. |
 | `command_id`, `outcome` | string; enum `done`, `not_done`, `unknown` | For a command issued through elicitation or explicit automatic Arm. Ring accepting a command is distinct from observing the final alarm mode. |
 | `advance_notice`, `outcome_notice` | enum `accepted`, `failed`, `unconfirmed` | Report each attempt separately for automatic Arm when a command was issued. Acceptance is by the notification service. |
 
@@ -298,8 +299,9 @@ For automatic Arm, check household ownership, configuration, lease, the current 
 
 How a client confirms (IA §Rules 6, IA D8):
 
-- **With elicitation:** the bridge asks the owner directly. On accept, `prepare_action` returns the result; on decline, `HUMAN_DECLINED`.
-- **Without elicitation:** the agent shows the summary to the owner, then calls `confirm_action`.
+- **With elicitation:** the bridge asks the owner directly. For Away to Home the owner-verification rule below also applies. On accept, `prepare_action` returns the result; on decline, `HUMAN_DECLINED`.
+- **Away to Home (interactive or automatic):** show both modes and the named household. Accept an in-client response only when the bridge can verify that the signed-in owner supplied it independently of the calling agent. Otherwise return `awaiting_confirmation` with the private page link. Opening it does nothing. An explicit, protected submission by the same freshly signed-in owner records approval for this exact request. No PIN is needed. If neither route is available, send nothing.
+- **Without elicitation for other tier-a actions:** the agent shows the summary to the owner, then calls `confirm_action`.
 - **Disarm (004):**
   - switch off: `ACTION_DISABLED`;
   - a client without MRTR and `elicitation.url`: `ACTION_DISABLED`, reason "this client cannot confirm a disarm";
@@ -314,6 +316,8 @@ Runs a confirmed action at most once under a unique command id, and reports `don
 | Input | Type | Required |
 |---|---|---|
 | `token` | string | yes |
+
+For Arm Home, verify the signed source mode and the target household at confirm. For Away to Home also verify the bound, unexpired owner decision. An agent calling with its token alone cannot record that decision. A mismatch invalidates the plan (`CONFIRMATION_INVALID`). The connector checks the same source mode against fresh local state immediately before sending to Ring. A pre-dispatch refusal returns `not_done` and requires a new prepare. Both interactive and automatic paths enforce this rule for read, media and control clients.
 
 | Output `data` field | Type | Notes |
 |---|---|---|
@@ -346,8 +350,8 @@ Security-event and battery-digest kinds are named in the iteration 003 and 004 p
 |---|---|
 | 001 | `get_overview`, `list_devices`, `get_device`, `get_health` |
 | 002 | `get_events`; push by the defaults only; event `frame` never present yet |
-| 003 | `get_motion`, `get_history`, `set_push_filter`, `get_frame`, `get_burst`, `get_clip`, `prepare_action` (arm, lights), `confirm_action`; event `frame` links appear; `battery.low` and the battery digest |
-| 004 | `prepare_action` gains `disarm` (off by default; never in mode A) |
+| 003 | `get_motion`, `get_history`, `set_push_filter`, `get_frame`, `get_burst`, `get_clip`; event `frame` links appear; `battery.low` and the battery digest |
+| 004 | Add `prepare_action` for Arm and built-in camera lights and `confirm_action` for the bound plan. Add `disarm` (off by default and unavailable in mode A), `execution`, transition-bound confirmation, `executed`, `advance_notice` and `outcome_notice`. Publish the input and output schema under FR-047. |
 
 ### Iteration 003 delegated event media
 

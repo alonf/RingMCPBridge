@@ -149,18 +149,20 @@ Agent requests Arm Home or Arm Away for a named household
   -> Bridge checks signed-in access, ownership, enabled control, lease and limits
   -> Prepare the plan with mode, monitoring and Ring exit delay
      Already in the requested mode? Return no_change without a Ring command.
-     Away to Home? Obtain explicit owner confirmation of this transition.
+     Away to Home? Verify the owner response for this household and transition.
+     If the client cannot prove who answered, use the private owner page.
      Current mode unknown? Withhold automatic Arm Home.
      Interactive request? Obtain confirmation for this plan within two minutes.
      Automatic request? Attempt the advance notice, then proceed even if it fails.
-  -> Recheck eligibility and current mode. If now Away and requesting Home,
-     require the owner's approval for Away to Home. Send at most once per ID.
+  -> Bind source mode in the Arm Home plan. Recheck at confirm and immediately
+     before the connector sends. A mismatch requires a new prepare and approval
+     if now Away. With a valid plan, send at most once per command ID.
   -> Report done, not_done or unknown; audit the outcome
      For automatic arming, attempt the outcome notice.
      If the reply is lost, check status; never resend automatically.
 ```
 
-A successful send or an exit countdown alone does not prove the final armed state. **Human-agreed:** Alon, 5 December 2026 at 23:39:53 Israel time (UTC+02:00), “Accept the Arm flow”.
+A successful send or an exit countdown alone does not prove the final armed state. **Human-agreed:** Alon, 5 December 2026 at 23:39:53 Israel time (UTC+02:00), “Accept the Arm flow”. This acceptance covers the original flow. On 7 December 2026 at 01:08:58 Israel time (UTC+02:00), Alon amended it with “Require confirmation for Away to Home”. The owner-verification and mode-recheck steps above address [DRIFT-004-02](drift-log.md#drift-004-02--owner-confirmation-for-away-to-home).
 
 ### Agreed Disarm flow
 
@@ -196,7 +198,7 @@ All households appear on one page. Automatic arm eligibility is visible beside e
 ```text
 Household controls                                      [Audit history]
 
-Fliess  /  Owned                           Alarm: Disarmed as of 18:40
+Example home / Owned                           Alarm: Disarmed as of 18:40
   Automatic Arm Home or Away     Any signed-in connection
   Camera lights                  Owner confirms each change
   Disarm                         Off by default         [Enable Disarm]

@@ -307,14 +307,15 @@ A push filter holds, per client, which sensors and priorities are pushed beyond 
 
 ### Action plan and confirmation
 
-**Iteration**: 003 (tier a: arm, lights); 004 (tier b: disarm). **Owner**: Command (stored parts); Safety engine (builds and checks the plan; no storage).
+**Iteration**: 004 (tier-a Arm and built-in lights carried from 003, plus tier-b Disarm). **Owner**: Command (stored parts); Safety engine (builds and checks the plan; no storage).
 
-There is no plan table. The Safety engine builds the plan from live state. A one-time token, signed with the plan-token key, binds it to the user, the client and the exact plan. Only used token ids are stored (IA D8 arm table, IA §Rules surfaced 2, SC4, DS ERD).
+There is no plan table. The Safety engine builds the plan from live state. A one-time token, signed with the plan-token key, binds it to the user, the client and the exact plan. For Away to Home, Command also retains a short-lived, server-side record of the owner decision. For other tier-a actions only used token ids are stored (IA D8 arm table, IA §Rules surfaced 2, SC4, DS ERD).
 
 | Field (in the plan and token) | Type | Notes | Source |
 |---|---|---|---|
 | `action` | enum `arm_home`, `arm_away`, `light_on`, `light_off`, `disarm` | `disarm`: 004 | IA D7, FR-022 |
 | `location_id` / `device_id` | string | the target; `device_id` for lights (`device` reference in the reply) | FR-022 |
+| `source_mode` | enum `disarmed`, `home`, `away` | Required for Arm Home. The signed plan binds this observed mode, the household and the destination encoded by `action`. An unknown or stale mode cannot authorize dispatch. | FR-023 |
 | `summary` | string | plain words: what will happen | FR-023 |
 | `consequence` | string | for arming: the exit-delay rule (any contact opened after the delay sounds the alarm) and the monitoring state | FR-023, IA §Rules surfaced 3 |
 | `bypass` | list | open contacts the arm bypasses: device references in the reply, device ids in the token and the link `cmd`; [P] name for D8's "bypass list" | IA D8 steps 3 and 7 |
@@ -328,12 +329,14 @@ There is no plan table. The Safety engine builds the plan from live state. A one
 Stored rows (Command):
 
 - `used_token`: `jti` (primary key) and an expiry for the purge [P] (DS ERD, DS4).
+- For Away to Home, bind the protected owner decision to `jti`, `sub`, `client_id`, `location_id`, `source_mode`, `action` and `expires_at`. Only a verified owner response may set it to approved. Page links and MCP tokens identify the request. Neither is proof of approval. Consume approval and claim the command once, atomically. Decline, expiry or changed mode invalidates the request.
 - `pending_disarm`: `request_id` (primary key), `command_id`, `sub`, `client_id`, `expires_at` (2 min) and `status` [P]. The sealed (AEAD) `requestState` points to it (IA D8 disarm step 3, DS ERD).
 - Iteration 004 cancels pending Disarm on restart and persists failed PIN count and lock expiry independently. A fifth wrong entry raises HIGH and starts a 15-minute lock. Expiry grants five fresh attempts; a correct entry clears the count. Store only a slow one-way PIN hash in Secrets. Keep the submitted PIN out of command rows, MCP payloads, audit and logs.
 
 **Validation:**
 
 - valid for 2 minutes, one use, and only from the client and user it was issued to (FR-023, FR-025);
+- for any Arm Home, verify the source mode at confirm and again on the home connector immediately before calling Ring. If the mode is stale, unknown or different, send nothing and require a new prepare. On Away to Home also require the bound owner decision, including for read-only and media-only callers;
 - if the plan changed between prepare and confirm, the confirm fails with `CONFIRMATION_INVALID` (IA §Rules surfaced 2);
 - disarm is off by default, offered only to MRTR clients that declare URL elicitation, and never in mode A (FR-027, IA D8 b, FR-045).
 
@@ -345,6 +348,7 @@ Stored rows (Command):
    v
  [issued] --2 min pass------------------------------> [expired] (confirm: CONFIRMATION_INVALID)
    | confirm_action: same client, same sub, unused, not expired
+   | Away to Home also requires a verified, matching owner decision
    v
  [used]  (jti stored in used_token at once)
    | state read again

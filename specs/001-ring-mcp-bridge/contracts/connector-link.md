@@ -110,6 +110,8 @@ Fields: `command_id`, `action`, the bypass list (`bypass`, device ids), `deadlin
 - `location_id`, `device_id` and `auto_off_s` for lights;
 - `request_id` and `client_id`, for correlation (OR2).
 
+For Arm Home in 004, `cmd` carries `location_id` and `source_mode` from the bound plan. The destination is encoded by `action`. Negotiate support before issuing this command. Immediately before calling Ring, Execute checks fresh mode for that household against `source_mode`. If unavailable, stale or changed, return `not_done` without a Ring call. This applies equally to interactive and automatic requests. A new prepare is required.
+
 Captures for frames, bursts and clips travel as commands to Execute (CD map v3 Execute). Their action names are [P], set with the media work in 003.
 
 ## Sequences

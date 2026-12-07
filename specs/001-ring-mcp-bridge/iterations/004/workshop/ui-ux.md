@@ -5,7 +5,7 @@ This layout extends the existing section navigation and the [feature UI design](
 ```text
 Household controls                                      [Audit history]
 
-Fliess  /  Owned                           Alarm: Disarmed as of 18:40
+Example home / Owned                           Alarm: Disarmed as of 18:40
   Automatic Arm Home or Away     Any signed-in connection
   Camera lights                  Owner confirms each change
   Disarm                         Off by default         [Enable Disarm]

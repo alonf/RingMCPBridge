@@ -3,8 +3,10 @@
 **Profile Ref**: `quality-profile.custom-composition.v1`
 **Preset Refs**: Bounded custom composition. The [iteration plan](../plan.md#quality-and-release-gates) adds explicit concurrency, resilience and recovery checks to the resolver baseline.
 **Findings Ref**: `specs/001-ring-mcp-bridge/iterations/004/quality/mechanical-findings.json`
-**Reviewed By**: Reviewer (pending)
-**Reviewed At**: 2026-12-02T22:32:21Z
+**Reviewed By**: Pending runtime quality review
+**Reviewed At**: Pending
+
+The [hardening gate](hardening-gate.md) records the separate partial design review. The matrix below tracks checks to run during implementation.
 
 ## Gate Matrix
 

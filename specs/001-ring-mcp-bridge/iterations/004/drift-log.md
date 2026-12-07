@@ -22,9 +22,9 @@
 
 ## Summary
 
-**Total drift events**: 1
-**Resolution rate**: 1/1 disposition recorded. Plan approval is pending.
-**Specification drift**: None detected
+**Total drift events**: 2
+**Resolution rate**: 2/2 dispositions recorded. Verification of the revised Arm rule remains pending.
+**Specification drift**: DRIFT-004-02 amends FR-023 and FR-030 for Away to Home.
 
 ## Events
 
@@ -32,7 +32,7 @@
 
 - **Observed**: At 2026-12-03T23:07:01Z the iteration 004 Specify sync succeeded on `c4ccf1a` and reported `pending_verdict_has_pending: false`. The session moved to Specify. The four sync-generated records were committed in `bf5efbd`.
 - **Resolution**: On 4 December Alon relayed the reviewer's explanation for Specrew 0.40.0. After an iteration closeout the next crossing is Plan. A later iteration's Specify or Clarify sync can record a session position without opening a crossing. Clarification proceeds one question at a time in conversation. Each answer goes into the spec with Alon's words and its timestamp.
-- **Approval scope**: Present the [3 December amendment](../../spec.md#amendment-for-iteration-004--3-december-2026) from `c4ccf1a` and every [clarification answer](../../spec.md#clarifications) as explicit items covered by Alon's iteration 004 plan verdict. Approval is pending that verdict.
+- **Approval scope**: Present the [3 December amendment](../../spec.md#amendment-for-iteration-004--3-december-2026) from `c4ccf1a` and every [clarification answer](../../spec.md#clarifications) as explicit items covered by Alon's iteration 004 plan verdict. The subsequent plan approval covered those inputs.
 - **Class closure**: Specrew's pending-crossing output identifies whether a verdict can be captured. For 004, check the plan packet against the amendment and each dated answer before requesting the plan verdict.
 
 <!--
@@ -47,8 +47,8 @@
 ### DRIFT-004-02 — Owner confirmation for Away to Home
 
 - **Observed**: Round 4 finding `finding-b6782ef5d92ab797` identified that FR-023 and FR-030 permitted an automatic Arm Home request to reduce coverage in a household already armed Away.
-- **Resolution**: On 7 December 2026, Alon decided “Require confirmation for Away to Home”. The spec, Arm flow, MCP contract and C02 acceptance checks now record that decision.
-- **Class closure**: C02 must exercise the read and media paths against a fake connector, including a change to Away before dispatch. Assert zero calls without valid owner confirmation and exactly one after confirmation. These are planned checks pending implementation.
+- **Resolution**: On 7 December 2026 at 01:08:58 Israel time (UTC+02:00), Alon decided “Require confirmation for Away to Home”. The spec, Arm flow, MCP contract and C02 acceptance checks now record that decision.
+- **Class closure**: C01/C02 must exercise read, media and control callers against a fake connector. Reject agent-only confirmation, a decision for another owner or transition, and a source-mode mismatch at core confirmation or final home dispatch. Assert zero calls without valid owner confirmation and exactly one after confirmation. These are planned checks pending implementation.
 
 ### Resolution Strategies (Unused)
 
