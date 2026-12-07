@@ -21,3 +21,7 @@ The [hardening gate](hardening-gate.md) records the signed-off pre-implementatio
 ## V04 · Global stream and recorded-clip boundaries
 
 On 7 December 2026 the two Vitest suites passed 26 tests using loopback HTTP, synthetic clients and an in-process connector. Four clients held 16 streams each across both protocol eras. A fifth client received HTTP 429 until a reader disconnected, after which the modern listen request received HTTP 200. Both recorded and live clip replies with eight keyframes round-tripped byte-for-byte at 33,554,432 bytes. At 33,554,433 bytes each returned MEDIA_TOO_LARGE. [Endpoint regression](../../../../../bridge/test/mcp-endpoint/events.test.ts) · [Transfer regression](../../../../../bridge/test/link/direct-media-size.test.ts)
+
+## V05 · Carried advisory checks
+
+All three cases reproduced on 7 December 2026 with synthetic fixtures. A persisted event with an unavailable device label produced zero webhook deliveries after all retry delays. A cap-only camera edit persisted the new value but created no second owner audit row. The signed-in owner submitted a valid form for 32 configured receivers and received HTTP 413. These failing assertions cover FR-010, FR-035 and FR-039 respectively. RW owns the corrections and reruns.

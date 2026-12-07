@@ -1,7 +1,7 @@
 schema: "v1"
 feature: "001-ring-mcp-bridge"
 iteration: "004"
-updated_at: "2026-12-07T15:41:52.2666942Z"
+updated_at: "2026-12-07T15:45:27.0518147Z"
 tasks:
   D01:
     title: "Prove protected fresh sign-in and synthetic PIN input in Dot"
@@ -65,9 +65,9 @@ tasks:
     blocked_reason: ""
   V05:
     title: "Reproduce three carried advisory cases and record dispositions"
-    status: "pending"
-    started_at: ""
-    completed_at: ""
+    status: "done"
+    started_at: "2026-12-07T15:45:26.7656409Z"
+    completed_at: "2026-12-07T15:45:26.7656409Z"
     blocked_reason: ""
   RV:
     title: "Pre-code hardening review and independent review of final changes"
@@ -77,7 +77,7 @@ tasks:
     blocked_reason: ""
   RW:
     title: "Correct findings, rerun regressions and obtain fresh review where needed"
-    status: "pending"
-    started_at: ""
+    status: "in-progress"
+    started_at: "2026-12-07T15:45:27.0482736Z"
     completed_at: ""
     blocked_reason: ""

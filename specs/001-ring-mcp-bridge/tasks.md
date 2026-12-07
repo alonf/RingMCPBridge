@@ -30,7 +30,7 @@ The [approved plan](iterations/004/plan.md) assigns 42 points to 13 work items. 
 
 - [X] V04 [US2] [US3] [assigned_to: Implementer] [effort: 2] Add regression coverage in `bridge/test/`: fill all 64 stream slots across clients, reject the next stream with HTTP 429, disconnect and admit another. Deliver recorded media plus keyframes at exactly 32 MiB, then reject a combined size one byte over. Assert results through the published interfaces. (Trace: FR-010, FR-018, FR-020)
 
-- [ ] V05 [US2] [US3] [US6] [assigned_to: Implementer] [effort: 2] In `bridge/test/`, reproduce persistent device-label lookup failure during delivery, a battery-cap-only edit missing from owner audit, and a valid camera-permission form larger than 4 KiB. For each, record the observed output, affected requirement and disposition in `iterations/004/quality/quality-evidence.md`. Route verified defects to RW. (Trace: FR-010, FR-020, FR-035, FR-039)
+- [X] V05 [US2] [US3] [US6] [assigned_to: Implementer] [effort: 2] In `bridge/test/`, reproduce persistent device-label lookup failure during delivery, a battery-cap-only edit missing from owner audit, and a valid camera-permission form larger than 4 KiB. For each, record the observed output, affected requirement and disposition in `iterations/004/quality/quality-evidence.md`. Route verified defects to RW. (Trace: FR-010, FR-020, FR-035, FR-039)
 
 ## Rework and release review
 

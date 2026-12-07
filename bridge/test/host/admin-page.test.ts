@@ -170,6 +170,81 @@ async function connectorOn(
 }
 
 describe("the admin page end to end", () => {
+  it("saves the receiver selections from a valid camera form larger than 4 KiB", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "camera-matrix-"));
+    cleanups.push(() => rm(directory, { recursive: true, force: true }));
+    const receivers = Array.from(
+      { length: 32 },
+      (_, index) =>
+        "https://agent.example.test/registered/" +
+        "a".repeat(96) +
+        "/" +
+        String(index),
+    );
+    const core = await startTestCore(cleanups, {
+      mediaObjects: new FileMediaObjects(directory),
+      agents: receivers.map((clientId) => ({
+        client_id: clientId,
+        scopes: ["media"],
+        redirect_uris: ["https://agent.example.test/callback"],
+      })),
+    });
+    const now = Date.now();
+    await core.running.core.state.applyInventory(
+      {
+        snapshot_version: 0,
+        locations: [
+          {
+            location_id: "home",
+            name: "Home",
+            ownership: "owned",
+            time_zone: "UTC",
+            as_of: now,
+            state_version: 1,
+          },
+        ],
+        devices: [
+          {
+            device_id: "camera",
+            location_id: "home",
+            name: "Camera",
+            type: "doorbell",
+            power_mode: "wired",
+            online: true,
+            state: {},
+            as_of: now,
+            state_version: 2,
+          },
+        ],
+      },
+      never(),
+    );
+    const owner = await signIn(core);
+    const shown = await page(core, owner);
+    const body = new URLSearchParams({
+      camera_form: "matrix",
+      location_id: "home",
+      device_id: "camera",
+      enabled: "on",
+      form_token: field(shown, "form_token"),
+      expected_generation: field(shown, "expected_generation"),
+      expected_approval_revision: field(shown, "expected_approval_revision"),
+      expected_person_action: field(shown, "expected_person_action"),
+    });
+    for (const receiver of receivers) body.append("receiver[]", receiver);
+    expect(Buffer.byteLength(body.toString())).toBeGreaterThan(4096);
+    const response = await fetch(core.url + "/admin/cameras", {
+      method: "POST",
+      redirect: "manual",
+      headers: { cookie: owner, origin: core.url },
+      body,
+    });
+    expect(response.status).toBe(303);
+    const saved = await page(core, owner);
+    expect(saved.match(/Allowed · Photos and clips/g)).toHaveLength(
+      receivers.length,
+    );
+  });
   it("enforces the deployment policy on shared camera forms and explains an unconfirmed save", async () => {
     const directory = await mkdtemp(join(tmpdir(), "shared-camera-policy-"));
     cleanups.push(() => rm(directory, { recursive: true, force: true }));

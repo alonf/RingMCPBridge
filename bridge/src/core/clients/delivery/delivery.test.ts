@@ -566,6 +566,29 @@ describe("Delivery: pushing events", () => {
     },
   );
 
+  it("delivers an authorized event once when its optional label stays unavailable", async () => {
+    const label = vi
+      .fn<DeliveryOptions["deviceLabel"]>()
+      .mockRejectedValue(new Error("Label unavailable"));
+    const test = await harness({ deviceLabel: label });
+    await test.subscribe("/hook");
+    const hint = vi.fn();
+    test.delivery.listen(hint);
+    const event = stored();
+    test.delivery.eventStored({ event, epoch: 1 });
+    await settle();
+    for (const delay of RETRY_DELAYS_MS) {
+      await test.clock.advance(delay);
+      await settle();
+    }
+    expect(
+      test.eventsTo("/hook").map((request) => request.headers["webhook-id"]),
+    ).toEqual([event.event_id]);
+    expect(hint).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ event_id: event.event_id }),
+    );
+  });
+
   it.each(["recover", "withdraw"] as const)(
     "rechecks household and device label before fan-out (%s)",
     async (outcome) => {

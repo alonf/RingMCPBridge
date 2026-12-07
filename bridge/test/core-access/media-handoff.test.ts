@@ -15,6 +15,45 @@ import {
 
 import { describeStoreMatrix } from "../support/index.ts";
 describeStoreMatrix("per-camera media approval", (backend) => {
+  it("audits each committed battery-cap change once, including a cap-only edit", async () => {
+    const db = await backend.emptyDatabase();
+    const clock = new FakeClock(1000);
+    const signal = new AbortController().signal;
+    try {
+      await runMigrations(db, CORE_MIGRATIONS, { clock }, signal);
+      const settings = new MediaPermissions(db, () => clock.now());
+      const save = (batteryCap: number) =>
+        settings.save(
+          "home",
+          "camera",
+          "",
+          {
+            enabled: true,
+            sound: false,
+            approved: false,
+            batteryCap,
+          },
+          signal,
+        );
+      await save(6);
+      await clock.advance(1000);
+      await save(7);
+      await save(7);
+      expect((await settings.camera("home", "camera", signal)).batteryCap).toBe(
+        7,
+      );
+      const rows = await db.all(
+        {
+          sql: "SELECT ts FROM owner_media_change WHERE location_id=@home AND device_id=@camera AND action=@action ORDER BY ts",
+          params: { home: "home", camera: "camera", action: "camera_settings" },
+        },
+        signal,
+      );
+      expect(rows).toEqual([{ ts: 1000 }, { ts: 2000 }]);
+    } finally {
+      await db.close();
+    }
+  });
   it("saves household rules atomically and rejects a stale browser revision", async () => {
     const db = await backend.emptyDatabase();
     const signal = new AbortController().signal;
