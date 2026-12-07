@@ -1,4 +1,4 @@
-import { armCommand, type ExecuteArm } from "./messages/arm-command.ts";
+import { controlCommand, type ExecuteControl } from "./messages/arm-command.ts";
 import type { DirectHomeRead } from "./home-media.ts";
 // One connection of Core Link (CP-09, T016): from the first message to the link's close.
 //
@@ -62,7 +62,7 @@ export interface CoreLinkIdentity {
 
 /** What one session works with. */
 export interface HomeSessionContext {
-  readonly executeArm?: ExecuteArm | undefined;
+  readonly executeControl?: ExecuteControl | undefined;
   readonly directRead?: DirectHomeRead | undefined;
   readonly mediaSource?: HomeMediaSource | undefined;
   readonly partner?: PartnerHandler | undefined;
@@ -162,12 +162,12 @@ export class HomeSession {
       this.#phase === "open" &&
       frame.kind === "message" &&
       frame.type === "cmd" &&
-      this.#context.executeArm
+      this.#context.executeControl
     ) {
-      const parsed = armCommand.safeParse(frame.body);
+      const parsed = controlCommand.safeParse(frame.body);
       if (parsed.success) {
         const cmd = parsed.data;
-        void this.#context.executeArm
+        void this.#context.executeControl
           .run(cmd, AbortSignal.any([signal, this.#disconnected.signal]))
           .catch(() => "unknown" as const)
           .then((outcome) =>
@@ -264,8 +264,8 @@ export class HomeSession {
   #sendHello(): void {
     const hello: HelloMessage = {
       version: LINK_PROTOCOL_VERSION,
-      ...(this.#context.executeArm && {
-        control_actions: [...this.#context.executeArm.actions],
+      ...(this.#context.executeControl && {
+        control_actions: [...this.#context.executeControl.actions],
       }),
       key_id: this.#context.keyId,
       connector_version: this.#context.identity.connectorVersion,

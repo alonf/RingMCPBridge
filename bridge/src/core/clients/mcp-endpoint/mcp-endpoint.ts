@@ -264,13 +264,16 @@ export class McpEndpoint {
         verifier: this.#verifier,
         ...challenge,
         requiredScopes:
-          mediaMetadataUrl || !this.#dependencies.media
+          mediaMetadataUrl ||
+          (!this.#dependencies.media && !this.#dependencies.control)
             ? challenge.requiredScopes
             : [],
       });
       if (
         !authInfo.scopes.includes(READ_SCOPE) &&
-        (!authInfo.scopes.includes("media") || request.method !== "POST")
+        ((!authInfo.scopes.includes("media") &&
+          !authInfo.scopes.includes("control")) ||
+          request.method !== "POST")
       ) {
         throw new OAuthError(
           OAuthErrorCode.InsufficientScope,
@@ -476,14 +479,16 @@ export class McpEndpoint {
         server,
         control,
         { client: clientId, owner: auth.extra.subject },
-        async () => {
+        async (needsControl) => {
           const check = await this.#checked(auth.token);
           return (
             check.kind === "valid" &&
             check.clientId === clientId &&
-            check.subject === auth.extra?.subject
+            check.subject === auth.extra?.subject &&
+            (!needsControl || check.scopes.includes("control"))
           );
         },
+        auth.scopes.includes("control"),
         this.#dependencies.clock,
       );
     if (media && clientId && auth?.scopes.includes("media"))
@@ -532,9 +537,11 @@ export class McpEndpoint {
     return {
       resource: this.#settings.resource,
       authorization_servers: [this.#settings.issuer],
-      scopes_supported: this.#dependencies.media
-        ? [READ_SCOPE, "media"]
-        : [READ_SCOPE],
+      scopes_supported: [
+        READ_SCOPE,
+        ...(this.#dependencies.media ? ["media"] : []),
+        ...(this.#dependencies.control?.available ? ["control"] : []),
+      ],
       bearer_methods_supported: ["header"],
       resource_name: RESOURCE_NAME,
     };

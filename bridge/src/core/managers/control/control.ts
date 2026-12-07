@@ -9,22 +9,38 @@ import {
 import type { CoreSecrets } from "../../access/secrets/index.ts";
 import type {
   ArmCommand,
+  ControlCommand,
   ArmOutcome,
 } from "../../../connector/clients/core-link/messages/index.ts";
 type ErrorCode = "ACTION_DISABLED" | "CONFIRMATION_INVALID" | "RATE_LIMITED";
 
 const CONFIRM_MS = 120_000;
 const EXECUTE_MS = 60_000;
-const claims = z.strictObject({
+const baseClaims = z.strictObject({
   id: z.uuid(),
   client: z.string(),
   owner: z.string(),
   home: z.string(),
-  action: z.enum(["arm_away", "arm_home"]),
-  source: z.enum(["disarmed", "home", "away"]),
   issued: z.int(),
   expires: z.int(),
 });
+const armClaims = baseClaims.extend({
+  action: z.enum(["arm_away", "arm_home"]),
+  source: z.enum(["disarmed", "home", "away"]),
+});
+const lightClaims = baseClaims.extend({
+  action: z.enum(["light_on", "light_off"]),
+  device: z.string(),
+  source_on: z.boolean(),
+  auto_off_s: z.int().positive().optional(),
+});
+const claims = z.union([armClaims, lightClaims]);
+function signPlan(claim: z.infer<typeof claims>, key: Buffer) {
+  const body = Buffer.from(JSON.stringify(claim)).toString("base64url");
+  return (
+    body + "." + createHmac("sha256", key).update(body).digest("base64url")
+  );
+}
 type Claims = z.infer<typeof claims>;
 export interface ControlCaller {
   client: string;
@@ -44,10 +60,10 @@ const invalid = () =>
     "CONFIRMATION_INVALID",
     "This confirmation is invalid or has expired.",
   );
-export interface ArmSession {
-  supportsArm(action: ArmCommand["action"]): boolean;
-  sendArm(
-    command: ArmCommand,
+export interface ControlSession {
+  supportsControl(action: ControlCommand["action"]): boolean;
+  sendControl(
+    command: ControlCommand,
     current: () => boolean,
     signal: AbortSignal,
   ): Promise<ArmOutcome>;
@@ -57,7 +73,7 @@ export interface ControlOptions {
   secrets: CoreSecrets;
   clock: Clock;
   publicUrl: string;
-  session: () => ArmSession | undefined;
+  session: () => ControlSession | undefined;
   /** Only returns a known mode for a current, owned alarm that needs no contact bypass. */
   household: (
     home: string,
@@ -65,6 +81,12 @@ export interface ControlOptions {
   ) => Promise<
     | { mode: "disarmed" | "home" | "away"; zone: string; name: string }
     | undefined
+  >;
+  light?: (
+    id: string,
+    signal: AbortSignal,
+  ) => Promise<
+    { home: string; name: string; zone: string; on: boolean } | undefined
   >;
   allowance: (
     client: string,
@@ -105,7 +127,10 @@ export class Control {
     const session = this.options.session();
     return (
       session !== undefined &&
-      (session.supportsArm("arm_away") || session.supportsArm("arm_home"))
+      (session.supportsControl("arm_away") ||
+        session.supportsControl("arm_home") ||
+        session.supportsControl("light_on") ||
+        session.supportsControl("light_off"))
     );
   }
   async #key(signal: AbortSignal) {
@@ -130,7 +155,7 @@ export class Control {
   ) {
     const key = await this.#key(signal);
     const household = await this.options.household(home, signal);
-    if (!this.options.session()?.supportsArm(action) || !household)
+    if (!this.options.session()?.supportsControl(action) || !household)
       throw new ControlRefusal(
         "ACTION_DISABLED",
         "This alarm action is unavailable for this household.",
@@ -193,20 +218,88 @@ export class Control {
           signal,
         );
       }, signal);
-    const body = Buffer.from(JSON.stringify(claim)).toString("base64url");
-    const mac = createHmac("sha256", key).update(body).digest("base64url");
     return {
       zone,
       data: {
         status: "awaiting_confirmation",
         plan,
-        token: body + "." + mac,
+        token: signPlan(claim, key),
         ...(ownerRequired && {
           confirmation_url: new URL(
             "/admin/confirm/" + claim.id,
             this.options.publicUrl,
           ).href,
         }),
+        expires_at: new Date(claim.expires).toISOString(),
+      },
+    };
+  }
+  async prepareLight(
+    caller: ControlCaller,
+    action: "light_on" | "light_off",
+    device: string,
+    home: string | undefined,
+    duration: number | undefined,
+    authorized: boolean,
+    signal: AbortSignal,
+  ) {
+    if (!authorized || !this.options.session()?.supportsControl(action))
+      throw new ControlRefusal(
+        "ACTION_DISABLED",
+        "Camera light control is unavailable.",
+      );
+    const light = await this.options.light?.(device, signal);
+    if (!light || (home !== undefined && home !== light.home))
+      throw new ControlRefusal(
+        "ACTION_DISABLED",
+        "Camera light control is unavailable.",
+      );
+    const issued = this.options.clock.now();
+    const plan = {
+      action,
+      location_id: light.home,
+      device: { device_id: device, name: light.name },
+      summary:
+        (action === "light_on" ? "Turn on " : "Turn off ") +
+        light.name +
+        "'s built-in light.",
+      consequence:
+        duration === undefined
+          ? "The light stays in the selected state until changed."
+          : "The home connector will turn it off after " +
+            String(duration) +
+            " seconds.",
+      ...(duration !== undefined && { auto_off_s: duration }),
+    };
+    if (light.on === (action === "light_on"))
+      return {
+        zone: light.zone,
+        data: {
+          status: "no_change",
+          plan: {
+            ...plan,
+            consequence:
+              "The light is already in this state. Its existing timer, if any, continues.",
+          },
+        },
+      };
+    const claim = {
+      ...caller,
+      action,
+      home: light.home,
+      device,
+      source_on: light.on,
+      auto_off_s: duration,
+      issued,
+      expires: issued + CONFIRM_MS,
+      id: randomUUID(),
+    };
+    return {
+      zone: light.zone,
+      data: {
+        status: "awaiting_confirmation",
+        plan,
+        token: signPlan(claim, await this.#key(signal)),
         expires_at: new Date(claim.expires).toISOString(),
       },
     };
@@ -223,7 +316,7 @@ export class Control {
     const household = await this.options.household(row.location_id, signal);
     if (
       household?.mode !== "away" ||
-      !this.options.session()?.supportsArm("arm_home")
+      !this.options.session()?.supportsControl("arm_home")
     ) {
       return undefined;
     }
@@ -292,18 +385,30 @@ export class Control {
   async confirm(
     caller: ControlCaller,
     token: string,
-    stillAuthorized: () => Promise<boolean>,
+    stillAuthorized: (needsControl?: boolean) => Promise<boolean>,
     signal: AbortSignal,
   ) {
     const c = await this.#verify(caller, token, signal);
     const session = this.options.session();
-    if (!session?.supportsArm(c.action))
+    if (!session?.supportsControl(c.action))
       throw new ControlRefusal(
         "ACTION_DISABLED",
-        "The home cannot execute this alarm action.",
+        "The home cannot execute this action.",
       );
-    const household = await this.options.household(c.home, signal);
-    if (household?.mode !== c.source) {
+    const isLight = "device" in c;
+    const light = isLight
+      ? await this.options.light?.(c.device, signal)
+      : undefined;
+    const household = isLight
+      ? undefined
+      : await this.options.household(c.home, signal);
+    const zone = isLight ? light?.zone : household?.zone;
+    if (
+      !zone ||
+      (isLight
+        ? light?.home !== c.home || light.on !== c.source_on
+        : household?.mode !== c.source)
+    ) {
       await this.options.store.transaction(async (tx) => {
         await claimCommand(tx, c, "not_done", this.options.clock.now(), signal);
         await tx.run(
@@ -316,7 +421,7 @@ export class Control {
       }, signal);
       throw invalid();
     }
-    if (!(await stillAuthorized()))
+    if (!(await stillAuthorized(isLight)))
       throw new ControlRefusal(
         "ACTION_DISABLED",
         "The connection is no longer authorized.",
@@ -359,16 +464,27 @@ export class Control {
       controller.abort();
     });
     let outcome: ArmOutcome = "unknown";
-    try {
-      outcome = await session.sendArm(
-        {
-          command_id: c.id,
+    const target = {
+      command_id: c.id,
+      location_id: c.home,
+      deadline_at: new Date(Math.min(deadline, c.expires)).toISOString(),
+    };
+    const autoOffAt =
+      isLight && c.auto_off_s !== undefined
+        ? new Date(started + c.auto_off_s * 1000).toISOString()
+        : undefined;
+    const command: ControlCommand = isLight
+      ? {
+          ...target,
           action: c.action,
-          location_id: c.home,
-          source_mode: c.source,
-          bypass: [],
-          deadline_at: new Date(Math.min(deadline, c.expires)).toISOString(),
-        },
+          device_id: c.device,
+          source_on: c.source_on,
+          ...(autoOffAt && { auto_off_at: autoOffAt }),
+        }
+      : { ...target, action: c.action, source_mode: c.source, bypass: [] };
+    try {
+      outcome = await session.sendControl(
+        command,
         () => this.options.session() === session && clock.now() < c.expires,
         AbortSignal.any([signal, controller.signal]),
       );
@@ -383,8 +499,13 @@ export class Control {
       );
     }
     return {
-      zone: household.zone,
-      data: { command_id: c.id, action: c.action, outcome },
+      zone,
+      data: {
+        command_id: c.id,
+        action: c.action,
+        outcome,
+        ...(outcome === "done" && autoOffAt && { auto_off_at: autoOffAt }),
+      },
     };
   }
 }

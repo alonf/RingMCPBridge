@@ -20,7 +20,7 @@ import { directResult } from "./messages/index.ts";
 import { MediaTransfer } from "./media-transfer.ts";
 import { ArmCalls } from "./arm-calls.ts";
 import type {
-  ArmCommand,
+  ControlCommand,
   ArmOutcome,
 } from "../../../connector/clients/core-link/messages/index.ts";
 import { PartnerCalls } from "./partner-calls.ts";
@@ -208,16 +208,16 @@ export class CoreSession {
     return this.#ruleWrites;
   }
 
-  supportsArm(action: ArmCommand["action"]) {
+  supportsControl(action: ControlCommand["action"]) {
     return this.isOpen && this.#armActions.includes(action);
   }
-  async sendArm(
-    cmd: ArmCommand,
+  async sendControl(
+    cmd: ControlCommand,
     current: () => boolean,
     signal: AbortSignal,
   ): Promise<ArmOutcome> {
     if (
-      !this.supportsArm(cmd.action) ||
+      !this.supportsControl(cmd.action) ||
       !(await this.#activeKey()) ||
       !current()
     )

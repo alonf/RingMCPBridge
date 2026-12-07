@@ -36,4 +36,11 @@ export type {
   InventoryRequestMessage,
 } from "./core-messages.ts";
 export { armCommand, armResult } from "./arm-command.ts";
-export type { ArmCommand, ArmOutcome, ExecuteArm } from "./arm-command.ts";
+export type {
+  ArmCommand,
+  ArmOutcome,
+  ExecuteArm,
+  LightCommand,
+  ControlCommand,
+  ExecuteControl,
+} from "./arm-command.ts";

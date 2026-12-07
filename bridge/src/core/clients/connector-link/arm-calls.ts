@@ -4,7 +4,7 @@ import type {
 } from "../../../utilities/link-transport/index.ts";
 import {
   armResult,
-  type ArmCommand,
+  type ControlCommand,
   type ArmOutcome,
 } from "../../../connector/clients/core-link/messages/index.ts";
 
@@ -15,7 +15,10 @@ export class ArmCalls {
   constructor(link: LinkConnection) {
     this.link = link;
   }
-  async send(command: ArmCommand, signal: AbortSignal): Promise<ArmOutcome> {
+  async send(
+    command: ControlCommand,
+    signal: AbortSignal,
+  ): Promise<ArmOutcome> {
     if (signal.aborted || this.link.closed) return "not_done";
     const pending = Promise.withResolvers<ArmOutcome>();
     const unknown = () => {

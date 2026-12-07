@@ -268,6 +268,10 @@ export function cameraEntry(
     ...(camera.hasBattery ? { battery_low: camera.hasLowBattery } : {}),
     power_mode: camera.hasBattery ? "battery" : "wired",
     online: !camera.isOffline,
-    state: {},
+    state:
+      camera.hasLight &&
+      (camera.data?.led_status === "on" || camera.data?.led_status === "off")
+        ? { light_on: camera.data.led_status === "on" }
+        : {},
   };
 }

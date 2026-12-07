@@ -1,3 +1,4 @@
+import type { SetCameraLight } from "../../src/connector/managers/execute/index.ts";
 import { randomBytes } from "node:crypto";
 import { afterEach, expect, it, vi } from "vitest";
 import { SystemClock } from "../../src/utilities/clock/index.ts";
@@ -24,14 +25,16 @@ afterEach(async () => {
   for (const stop of cleanups.splice(0).reverse()) await stop();
 });
 
-async function setupArm(homeEnabled: boolean) {
+async function setupArm(homeEnabled: boolean, lightsEnabled = false) {
   const signal = new AbortController().signal;
   const store = openSqliteQueryLayer(":memory:", { clock: new SystemClock() });
   const issuer = memorySecrets(signingKeyDocument([generateSigningKey()]));
   const signingKey = new Secret(randomBytes(32).toString("base64"));
   const core = await startTestCore(cleanups, {
     store,
-    agents: [OTHER_AGENT],
+    agents: lightsEnabled
+      ? [{ ...OTHER_AGENT, scopes: ["read", "control"] }]
+      : [OTHER_AGENT],
     secrets: {
       ...issuer,
       read: (name, s) =>
@@ -44,6 +47,7 @@ async function setupArm(homeEnabled: boolean) {
     .fn<(id: string, signal: AbortSignal) => Promise<void>>()
     .mockResolvedValue(undefined);
   const armHome = vi.fn<typeof arm>().mockResolvedValue(undefined);
+  const setLight = vi.fn<SetCameraLight>().mockResolvedValue(undefined);
   await linkTestHome(
     core,
     cleanups,
@@ -71,12 +75,25 @@ async function setupArm(homeEnabled: boolean) {
           ownership: "shared",
         },
       ],
-      devices: [],
+      devices: lightsEnabled
+        ? [
+            {
+              device_id: "camera",
+              location_id: "owned",
+              name: "Test camera",
+              type: "camera",
+              online: true,
+              power_mode: "wired",
+              state: { light_on: false },
+            },
+          ]
+        : [],
     },
     undefined,
     undefined,
     arm,
     homeEnabled ? armHome : undefined,
+    lightsEnabled ? setLight : undefined,
   );
   await eventually(
     async () => !!(await core.running.core.state.location("owned", signal)),
@@ -88,8 +105,61 @@ async function setupArm(homeEnabled: boolean) {
   cleanups.push(() => agent.close());
   const call = (name: string, args: Record<string, unknown>) =>
     agent.client.callTool({ name, arguments: args });
-  return { store, core, arm, armHome, signal, agent, endpoint, call };
+  return { store, core, arm, armHome, setLight, signal, agent, endpoint, call };
 }
+it("requires control consent before a confirmed built-in light command reaches the enrolled connector", async () => {
+  const { endpoint, call, setLight, signal, core } = await setupArm(
+    false,
+    true,
+  );
+  const request = { action: "light_on", device_id: "camera", auto_off_s: 60 };
+  expect(
+    (await call("prepare_action", request)).structuredContent,
+  ).toMatchObject({ error: { code: "ACTION_DISABLED" } });
+  const client = await connectOverHttp(endpoint, {
+    accessToken: await linkAgent(endpoint, undefined, "read control"),
+  });
+  cleanups.push(() => client.close());
+  await vi.waitFor(
+    async () => {
+      expect(
+        (await core.running.core.state.health(signal))?.ring_session_status,
+      ).toBe("ok");
+    },
+    { timeout: 25000 },
+  );
+  const invoke = (name: string, args: Record<string, unknown>) =>
+    client.client.callTool({ name, arguments: args });
+  expect(
+    (await invoke("prepare_action", { ...request, location_id: "shared" }))
+      .isError,
+  ).toBe(true);
+  const preview = await invoke("prepare_action", request);
+  expect(preview.structuredContent).toMatchObject({
+    data: {
+      status: "awaiting_confirmation",
+      plan: {
+        action: "light_on",
+        location_id: "owned",
+        device: { device_id: "camera" },
+        auto_off_s: 60,
+      },
+    },
+  });
+  expect(setLight).not.toHaveBeenCalled();
+  const {
+    data: { token },
+  } = preview.structuredContent as { data: { token: string } };
+  const result = (await invoke("confirm_action", { token }))
+    .structuredContent as { data: { outcome: string; auto_off_at: string } };
+  expect(result.data.outcome).toBe("done");
+  expect(Number.isFinite(Date.parse(result.data.auto_off_at))).toBe(true);
+  expect((await invoke("confirm_action", { token })).isError).toBe(true);
+  expect(setLight.mock.calls.map((c) => c.slice(0, 3))).toEqual([
+    ["owned", "camera", true],
+  ]);
+}, 45000);
+
 it("previews one owned Arm Away over authenticated MCP and executes concurrent confirmations once at home", async () => {
   const { store, core, arm, signal, agent, endpoint, call } =
     await setupArm(false);

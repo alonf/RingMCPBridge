@@ -1,4 +1,7 @@
-import type { ArmModeHandler } from "../../src/connector/managers/execute/index.ts";
+import type {
+  ArmModeHandler,
+  SetCameraLight,
+} from "../../src/connector/managers/execute/index.ts";
 import type { DirectHomeRead } from "../../src/connector/clients/core-link/index.ts";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -38,6 +41,7 @@ export async function linkTestHome(
   },
   armAway?: ArmModeHandler,
   armHome?: ArmModeHandler,
+  setLight?: SetCameraLight,
 ) {
   const dataDir = await mkdtemp(join(tmpdir(), "ring-bridge-e2e-"));
   cleanups.push(() =>
@@ -88,6 +92,7 @@ export async function linkTestHome(
         ...(partner?.directRead && { directRead: partner.directRead }),
         ...(armAway && { armAway }),
         ...(armHome && { armHome }),
+        ...(setLight && { setLight }),
         ring: new ScenarioEngine(clock, home),
         key,
         enrollmentCode: CODE,

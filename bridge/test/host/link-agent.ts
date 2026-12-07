@@ -56,7 +56,7 @@ export async function linkAgent(
     authorizationUrl,
     redirectUri,
     undefined,
-    scope.split(" ").includes("media"),
+    scope.split(" ").some((s) => s === "media" || s === "control"),
   );
   const code = reply.get("code");
   if (code === null) {

@@ -19,7 +19,7 @@ import type {
 export type AgentListing = Pick<SettingsStore, "agent" | "agents">;
 
 /** Scopes implemented at the bridge, intersected with the current listing (FR-030). */
-const GRANTABLE: readonly AgentScope[] = ["read", "media"];
+const GRANTABLE: readonly AgentScope[] = ["read", "media", "control"];
 
 /** The listed agents, as the Issuer checks clients against them. */
 export class ListedAgents {

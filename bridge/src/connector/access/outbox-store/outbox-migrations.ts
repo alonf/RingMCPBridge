@@ -97,4 +97,14 @@ export const OUTBOX_MIGRATIONS: readonly Migration<"sqlite">[] = [
       ],
     },
   },
+  {
+    version: 7,
+    name: "camera-light-deadlines",
+    statements: {
+      sqlite: [
+        "CREATE TABLE light_auto_off (location_id TEXT NOT NULL, device_id TEXT NOT NULL, due_at INTEGER NOT NULL, command_id TEXT NOT NULL, PRIMARY KEY(location_id,device_id)) STRICT",
+        "CREATE INDEX light_auto_off_due ON light_auto_off(due_at)",
+      ],
+    },
+  },
 ];

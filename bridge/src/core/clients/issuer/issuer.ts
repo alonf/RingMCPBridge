@@ -422,7 +422,11 @@ export class Issuer {
     const media =
       typeof details.params.scope === "string" &&
       details.params.scope.split(" ").includes("media");
-    if (media && request.method === "GET") {
+    const control =
+      typeof details.params.scope === "string" &&
+      details.params.scope.split(" ").includes("control");
+    const privileged = media || control;
+    if (privileged && request.method === "GET") {
       const clientId =
         typeof details.params.client_id === "string"
           ? details.params.client_id
@@ -430,11 +434,15 @@ export class Issuer {
       const agent =
         (await this.#agents.byDocument(clientId, this.#lifetime.signal)) ??
         (await this.#registeredAgent(clientId, this.#lifetime.signal));
-      if (!agent || !grantableScopes(agent).includes("media")) {
+      if (
+        !agent ||
+        (media && !grantableScopes(agent).includes("media")) ||
+        (control && !media && !grantableScopes(agent).includes("control"))
+      ) {
         answer(
           response,
           403,
-          "Camera media access is unavailable for this client.",
+          "The requested permissions are unavailable for this client.",
         );
         return;
       }
@@ -445,20 +453,25 @@ export class Issuer {
           "default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
         "referrer-policy": "strict-origin",
       });
+      const permission = control
+        ? media
+          ? "camera media and control"
+          : "camera light control"
+        : "camera media";
       response.end(
         (
           await html`<!doctype html>
             <html lang="en">
-              <title>Approve camera media access</title>
-              <h1>Allow camera media access for ${agent.platform}?</h1>
+              <title>Approve ${permission} access</title>
+              <h1>Allow ${permission} access for ${agent.platform}?</h1>
               <p>
-                Client <code>${clientId}</code> is requesting access to recorded
-                event photos and clips and on-demand frames, bursts and short
-                clips. Each receiving service needs approval for the household
-                and camera.
+                Client <code>${clientId}</code> requests ${permission} access.
+                Only the permissions listed for this client can be granted.
+                ${media ? "Media includes recorded event photos and clips and on-demand captures, subject to camera and receiving-service approval." : ""}
+                ${control ? "Control allows confirmed changes to the built-in lights on supported cameras in owned households." : ""}
               </p>
               <form method="post">
-                <button>Allow camera media and sign in</button>
+                <button>Allow ${permission} and sign in</button>
               </form>
               <p>Close this page to decline.</p>
             </html>`
@@ -468,14 +481,14 @@ export class Issuer {
     }
     if (
       request.method === "POST" &&
-      (!media ||
+      (!privileged ||
         request.headers.origin !== new URL(this.#settings.issuer).origin)
     ) {
       answer(response, 403, "Confirm access in the bridge sign-in page.");
       return;
     }
     const redirect = await this.#dependencies.ownerSignIn.begin(
-      { fresh: media },
+      { fresh: privileged },
       AbortSignal.any([
         this.#lifetime.signal,
         AbortSignal.timeout(SIGN_IN_TIMEOUT_MS),
@@ -533,13 +546,21 @@ export class Issuer {
     const resourceScopes = grantableScopes(agent).filter((scope) =>
       requested.split(" ").includes(scope),
     );
+    const resource =
+      params.resource === this.#settings.resource + "/media"
+        ? params.resource
+        : this.#settings.resource;
     if (resourceScopes.length)
-      grant.addResourceScope(
-        params.resource === this.#settings.resource + "/media"
-          ? params.resource
-          : this.#settings.resource,
-        resourceScopes.join(" "),
+      grant.addResourceScope(resource, resourceScopes.join(" "));
+    // An unavailable requested scope needs an explicit denial or the provider repeats consent.
+    const refused = requested
+      .split(" ")
+      .filter(
+        (scope) =>
+          ["read", "media", "control"].includes(scope) &&
+          !resourceScopes.some((granted) => granted === scope),
       );
+    if (refused.length) grant.rejectResourceScope(resource, refused.join(" "));
     for (const scope of requested.split(" ")) {
       if (OPENID_SCOPES.has(scope)) {
         grant.addOIDCScope(scope);

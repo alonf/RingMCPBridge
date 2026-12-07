@@ -11,8 +11,14 @@ import { listedOnly } from "./listed-input.ts";
 import { errorResult } from "./read-tools.ts";
 
 const prepare = z.strictObject({
-  action: z.enum(["arm_away", "arm_home"]),
-  location_id: z.string().min(1).max(400),
+  action: z.enum(["arm_away", "arm_home", "light_on", "light_off"]),
+  location_id: z.string().min(1).max(400).optional(),
+  device_id: z.string().min(1).max(400).optional(),
+  auto_off_s: z
+    .int()
+    .min(1)
+    .max(2 ** 32 - 1)
+    .optional(),
   execution: z.enum(["interactive", "automatic"]).optional(),
 });
 const confirm = z.strictObject({ token: z.string().min(1).max(8192) });
@@ -21,7 +27,8 @@ export function registerControl(
   server: McpServer,
   control: Control,
   caller: ControlCaller,
-  stillAuthorized: () => Promise<boolean>,
+  stillAuthorized: (needsControl?: boolean) => Promise<boolean>,
+  canControl: boolean,
   clock: Clock,
 ) {
   const reply = async (
@@ -76,22 +83,44 @@ export function registerControl(
     "prepare_action",
     {
       description:
-        "Preview an Arm Away or Arm Home request for an owned household. Away to Home requires a separate owner decision.",
+        "Preview arming an owned household or switching a supported camera’s built-in light. Away to Home requires a separate owner decision.",
       inputSchema: listedOnly(prepare),
     },
     (raw, ctx) => {
       const parsed = prepare.safeParse(raw);
-      return parsed.success
-        ? reply(() =>
-            control.prepare(
-              caller,
-              parsed.data.location_id,
-              parsed.data.action,
-              parsed.data.execution ?? "interactive",
-              ctx.mcpReq.signal,
-            ),
-          )
-        : Promise.resolve(bad());
+      if (!parsed.success) return Promise.resolve(bad());
+      const { action, location_id, device_id, execution, auto_off_s } =
+        parsed.data;
+      if (action === "light_on" || action === "light_off") {
+        if (
+          !device_id ||
+          execution === "automatic" ||
+          (action === "light_off" && auto_off_s !== undefined)
+        )
+          return Promise.resolve(bad());
+        return reply(() =>
+          control.prepareLight(
+            caller,
+            action,
+            device_id,
+            location_id,
+            auto_off_s,
+            canControl,
+            ctx.mcpReq.signal,
+          ),
+        );
+      }
+      if (!location_id || device_id !== undefined || auto_off_s !== undefined)
+        return Promise.resolve(bad());
+      return reply(() =>
+        control.prepare(
+          caller,
+          location_id,
+          action,
+          execution ?? "interactive",
+          ctx.mcpReq.signal,
+        ),
+      );
     },
   );
   server.registerTool(

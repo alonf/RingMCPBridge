@@ -1,5 +1,7 @@
 import {
   executeArm,
+  CameraLights,
+  type SetCameraLight,
   type ArmModeHandler,
 } from "../connector/managers/execute/index.ts";
 import type { DirectHomeRead } from "../connector/clients/core-link/index.ts";
@@ -33,6 +35,7 @@ import type { SigningKeyPair } from "../utilities/security/index.ts";
 
 /** The home side's Ring port and key: from the Secrets File in production, or a simulated home. */
 export interface LocalHome {
+  readonly setLight?: SetCameraLight;
   readonly armAway?: ArmModeHandler;
   readonly armHome?: ArmModeHandler;
   readonly directRead?: DirectHomeRead;
@@ -52,6 +55,7 @@ export interface LocalHome {
 
 /** What the home part's components are built over. */
 export interface HomeAssemblyOptions {
+  readonly setLight?: SetCameraLight | undefined;
   readonly armAway?: ArmModeHandler | undefined;
   readonly armHome?: ArmModeHandler | undefined;
   readonly directRead?: DirectHomeRead | undefined;
@@ -101,15 +105,28 @@ export function assembleHome(options: HomeAssemblyOptions): HomeAssembly {
     pushOn: options.push !== undefined,
     ...(options.history === undefined ? {} : { history: options.history }),
   });
+  const arm = executeArm(
+    options.ring,
+    { arm_away: options.armAway, arm_home: options.armHome },
+    options.outbox,
+    clock,
+  );
+  const lights =
+    options.setLight &&
+    new CameraLights(options.ring, options.setLight, options.outbox, clock);
   const coreLink = new CoreLink({
-    executeArm:
-      options.armAway || options.armHome
-        ? executeArm(
-            options.ring,
-            { arm_away: options.armAway, arm_home: options.armHome },
-            options.outbox,
-            clock,
-          )
+    executeControl:
+      arm.actions.length || lights
+        ? {
+            actions: [
+              ...arm.actions,
+              ...(lights ? (["light_on", "light_off"] as const) : []),
+            ],
+            run: (command, signal) =>
+              "device_id" in command
+                ? (lights?.run(command, signal) ?? Promise.resolve("not_done"))
+                : arm.run(command, signal),
+          }
         : undefined,
     directRead: options.directRead,
     mediaSource: options.mediaSource,
@@ -121,7 +138,12 @@ export function assembleHome(options: HomeAssemblyOptions): HomeAssembly {
     clock,
     logger,
   });
-  const scheduler = new HomeScheduler({ ingest, clock, logger });
+  const scheduler = new HomeScheduler({
+    ingest,
+    clock,
+    logger,
+    ...(lights && { restoreLights: (s) => lights.restoreDue(s) }),
+  });
   const pushListener =
     options.push === undefined
       ? undefined

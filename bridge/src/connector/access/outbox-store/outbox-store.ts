@@ -190,6 +190,87 @@ export class OutboxStore {
     );
   }
 
+  async setLightDeadline(
+    home: string,
+    device: string,
+    timer: { due: number; commandId: string } | undefined,
+    signal: AbortSignal,
+  ) {
+    if (!timer) {
+      await this.#layer.run(
+        statement(
+          "DELETE FROM light_auto_off WHERE location_id=@home AND device_id=@device",
+          { home, device },
+        ),
+        signal,
+      );
+    } else {
+      await this.#layer.run(
+        statement(
+          "INSERT INTO light_auto_off(location_id,device_id,due_at,command_id) VALUES(@home,@device,@due,@commandId) ON CONFLICT(location_id,device_id) DO UPDATE SET due_at=excluded.due_at,command_id=excluded.command_id",
+          { home, device, ...timer },
+        ),
+        signal,
+      );
+    }
+  }
+  async dueLights(signal: AbortSignal) {
+    const rows = await this.#layer.all(
+      statement(
+        "SELECT location_id,device_id,command_id FROM light_auto_off WHERE due_at<=@now ORDER BY due_at",
+        { now: this.#clock.now() },
+      ),
+      signal,
+    );
+    return rows.map((row) => ({
+      home: String(row.location_id),
+      device: String(row.device_id),
+      commandId: String(row.command_id),
+    }));
+  }
+
+  async finishLightTimer(
+    home: string,
+    device: string,
+    commandId: string,
+    switched: boolean,
+    signal: AbortSignal,
+  ) {
+    const now = this.#clock.now();
+    const at = new Date(now).toISOString();
+    const id = commandId + "-auto-off";
+    await this.#layer.transaction(async (tx) => {
+      const removed = await tx.run(
+        statement(
+          "DELETE FROM light_auto_off WHERE location_id=@home AND device_id=@device AND command_id=@commandId",
+          { home, device, commandId },
+        ),
+        signal,
+      );
+      if (!removed) return;
+      await tx.run(
+        statement(INSERT_EVENT, {
+          message_id: id,
+          created_at: now,
+          body: JSON.stringify({
+            event_id: id,
+            location_id: home,
+            device_id: device,
+            kind: "light.auto_off",
+            occurred_at: at,
+            received_at: at,
+            summary: switched
+              ? "The home connector turned off the camera light."
+              : "The camera light was already off when its timer was checked.",
+            from_history: false,
+            data: { command_id: commandId, switched },
+          }),
+        }),
+        signal,
+      );
+    }, signal);
+  }
+
   async savedEventRules(signal: AbortSignal) {
     const row = await this.#layer.get(
       statement("SELECT rules FROM home_event_rules WHERE id=1", {}),

@@ -307,7 +307,39 @@ export async function startCoreService(
   const download =
     readItem && getRequestListener((request) => readItem(request));
   const controlLimit = new ReadLimit(settings.controlsPerHour ?? 20, clock);
+  async function controlStateFresh(signal: AbortSignal) {
+    const stored = await core.state.health(signal);
+    const health =
+      stored &&
+      healthAsOf(stored, clock.now(), {
+        homeOfflineAfterMs: settings.staleAfterMs,
+      });
+    return (
+      health?.home_link_status === "up" &&
+      health.ring_session_status === "ok" &&
+      health.stale_since === undefined &&
+      health.refresh_owed_since === undefined
+    );
+  }
   const control = new Control({
+    light: async (id, signal) => {
+      const camera = await core.state.device(id, signal);
+      if (
+        !camera?.online ||
+        (camera.type !== "camera" && camera.type !== "doorbell") ||
+        typeof camera.state.light_on !== "boolean"
+      )
+        return undefined;
+      const location = await core.state.location(camera.location_id, signal);
+      if (location?.ownership !== "owned" || !(await controlStateFresh(signal)))
+        return undefined;
+      return {
+        home: camera.location_id,
+        name: camera.name,
+        zone: location.time_zone,
+        on: camera.state.light_on,
+      };
+    },
     publicUrl,
     store,
     secrets: resources.secrets,
@@ -317,19 +349,7 @@ export async function startCoreService(
     household: async (home, signal) => {
       const location = await core.state.location(home, signal);
       if (location?.ownership !== "owned") return undefined;
-      const stored = await core.state.health(signal);
-      const health =
-        stored &&
-        healthAsOf(stored, clock.now(), {
-          homeOfflineAfterMs: settings.staleAfterMs,
-        });
-      if (
-        health?.home_link_status !== "up" ||
-        health.ring_session_status !== "ok" ||
-        health.stale_since !== undefined ||
-        health.refresh_owed_since !== undefined
-      )
-        return undefined;
+      if (!(await controlStateFresh(signal))) return undefined;
       const devices = await core.state.devices({ location_id: home }, signal);
       if (
         devices.some(

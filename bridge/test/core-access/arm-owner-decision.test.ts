@@ -18,7 +18,7 @@ describeStoreMatrix("owner approval for Arm Home", (backend) => {
     const caller = { owner: "owner", client: "agent" };
     let mode: "disarmed" | "home" | "away" = "away";
     const send = vi.fn(() => Promise.resolve("done" as const));
-    const session = { supportsArm: () => true, sendArm: send };
+    const session = { supportsControl: () => true, sendControl: send };
     const control = new Control({
       store,
       clock,

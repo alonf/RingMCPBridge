@@ -66,6 +66,8 @@ export interface RingClientCameraData {
 
 /** What a camera or doorbell reports: the fields the mapping reads. */
 export interface RingClientCameraFields {
+  readonly hasLight?: boolean;
+  readonly data?: { readonly led_status?: unknown };
   readonly id: number;
   readonly name: string;
   readonly isDoorbot: boolean;
