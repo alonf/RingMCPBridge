@@ -25,3 +25,7 @@ On 7 December 2026 the two Vitest suites passed 26 tests using loopback HTTP, sy
 ## V05 · Carried advisory checks
 
 All three cases reproduced on 7 December 2026 with synthetic fixtures. A persisted event with an unavailable device label produced zero webhook deliveries after all retry delays. A cap-only camera edit persisted the new value but created no second owner audit row. The signed-in owner submitted a valid form for 32 configured receivers and received HTTP 413. These failing assertions cover FR-010, FR-035 and FR-039 respectively. RW owns the corrections and reruns.
+
+### RW · Delivery and camera permissions
+
+Commit `b687721` preserves the three failing tests. With the fixes applied, the authorized event reached the webhook and stream once each after the optional label retries ran out. The SQLite audit recorded the battery cap changing from 6 to 7 and recorded no duplicate when 7 was saved again. The signed-in owner's camera form saved all 32 receiver selections. The camera endpoint still rejected a body over 256 KiB with HTTP 413. These checks used a fake clock, synthetic events and a local test server.

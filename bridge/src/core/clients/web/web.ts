@@ -120,6 +120,8 @@ const TIME_ZONE_MAX_LENGTH = 64;
 const TIME_ZONE_CHOICES: readonly string[] = Intl.supportedValuesOf("timeZone");
 /** The largest form body taken [P]: the forms hold a few short fields. */
 const FORM_BODY_LIMIT_BYTES = 4 * 1024;
+// A camera row can include the URL of each approved receiving service.
+const CAMERA_FORM_BODY_LIMIT_BYTES = 256 * 1024;
 
 const HTTP_SEE_OTHER = 303;
 const HTTP_UNAUTHORIZED = 401;
@@ -271,7 +273,10 @@ export class Web {
       app.use(
         path,
         bodyLimit({
-          maxSize: FORM_BODY_LIMIT_BYTES,
+          maxSize:
+            path === MEDIA_SETTINGS
+              ? CAMERA_FORM_BODY_LIMIT_BYTES
+              : FORM_BODY_LIMIT_BYTES,
           onError: (context) =>
             this.#refuse(context, "This form is too large.", {
               status: HTTP_PAYLOAD_TOO_LARGE,

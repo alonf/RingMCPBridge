@@ -224,6 +224,7 @@ export class MediaPermissions {
           },
           signal,
         );
+      let capChanged = false;
       if (change.batteryCap !== undefined) {
         if (
           !Number.isInteger(change.batteryCap) ||
@@ -239,7 +240,8 @@ export class MediaPermissions {
           },
           signal,
         );
-        if (Number(old?.value ?? 6) !== change.batteryCap) {
+        capChanged = Number(old?.value ?? 6) !== change.batteryCap;
+        if (capChanged) {
           await tx.run(
             upsertStatement(tx.dialect, {
               table: "setting",
@@ -257,11 +259,12 @@ export class MediaPermissions {
         }
       }
       const at = this.now();
-      if (inserted || updated || personUpdated) {
+      if (inserted || updated || personUpdated || capChanged) {
         await recordOwnerMediaChange(
           tx,
           {
             action: "camera_settings",
+            batteryCap: change.batteryCap ?? null,
             home,
             camera,
             enabled,

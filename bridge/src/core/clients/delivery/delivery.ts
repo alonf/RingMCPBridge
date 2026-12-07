@@ -438,7 +438,7 @@ export class Delivery {
     const context = await this.#retryLookup(
       event,
       "event_context",
-      async () => {
+      async (_retrying, finalAttempt) => {
         if (!(await mayPush())) {
           this.#logger.info("delivery_skipped", {
             event_id: event.event_id,
@@ -447,11 +447,19 @@ export class Delivery {
           });
           return undefined;
         }
-        const label =
-          event.device_id === undefined
-            ? undefined
-            : await this.#options.deviceLabel(event.device_id, signal);
-        return { label };
+        try {
+          const label =
+            event.device_id === undefined
+              ? undefined
+              : await this.#options.deviceLabel(event.device_id, signal);
+          return { label };
+        } catch (error) {
+          if (!finalAttempt || signal.aborted) throw error;
+          this.#logger.warn("delivery_label_unavailable", {
+            event_id: event.event_id,
+          });
+          return { label: undefined };
+        }
       },
     );
     if (!context || signal.aborted) return;
@@ -530,13 +538,13 @@ export class Delivery {
   async #retryLookup<T>(
     event: StoredEvent,
     lookup: "event_context" | "stream_preference" | "subscriptions",
-    read: (retrying: boolean) => Promise<T>,
+    read: (retrying: boolean, finalAttempt: boolean) => Promise<T>,
   ): Promise<T | undefined> {
     const signal = this.#stopping.signal;
     for (let attempt = 0; ; attempt++) {
       try {
         signal.throwIfAborted();
-        return await read(attempt > 0);
+        return await read(attempt > 0, attempt === RETRY_DELAYS_MS.length);
       } catch {
         if (signal.aborted) return;
         this.#logger.warn("delivery_lookup_failed", {

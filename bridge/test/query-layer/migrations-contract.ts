@@ -41,6 +41,7 @@ const EXPECTED_TABLES: Readonly<
     ["sound", false],
     ["person_action", false],
     ["camera_key", false],
+    ["battery_cap", false],
   ],
   camera_media_policy: [
     ["camera_key", true],

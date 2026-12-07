@@ -8,6 +8,7 @@ type OwnerChange =
       home: string;
       camera: string;
       enabled: number;
+      batteryCap: number | null;
       sound: number;
       personAction: EventAction;
     }
@@ -34,10 +35,12 @@ export async function recordOwnerMediaChange(
 ) {
   await tx.run(
     {
-      sql: "INSERT INTO owner_media_change(change_id,ts,action,location_id,device_id,receiver_id,enabled,sound,person_action,camera_key) VALUES (@id,@at,@action,@home,@camera,@receiver,@enabled,@sound,@person,@cameraKey)",
+      sql: "INSERT INTO owner_media_change(change_id,ts,action,location_id,device_id,receiver_id,enabled,sound,person_action,camera_key,battery_cap) VALUES (@id,@at,@action,@home,@camera,@receiver,@enabled,@sound,@person,@cameraKey,@batteryCap)",
       params: {
         id: randomUUID(),
         at,
+        batteryCap:
+          change.action === "camera_settings" ? change.batteryCap : null,
         action: change.action,
         home: "home" in change ? change.home : null,
         camera: "camera" in change ? change.camera : null,

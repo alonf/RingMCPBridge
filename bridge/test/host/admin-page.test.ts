@@ -244,6 +244,14 @@ describe("the admin page end to end", () => {
     expect(saved.match(/Allowed · Photos and clips/g)).toHaveLength(
       receivers.length,
     );
+    body.append("receiver[]", "a".repeat(256 * 1024));
+    const oversized = await fetch(core.url + "/admin/cameras", {
+      method: "POST",
+      redirect: "manual",
+      headers: { cookie: owner, origin: core.url },
+      body,
+    });
+    expect(oversized.status).toBe(413);
   });
   it("enforces the deployment policy on shared camera forms and explains an unconfirmed save", async () => {
     const directory = await mkdtemp(join(tmpdir(), "shared-camera-policy-"));

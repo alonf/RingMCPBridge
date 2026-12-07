@@ -44,12 +44,15 @@ describeStoreMatrix("per-camera media approval", (backend) => {
       );
       const rows = await db.all(
         {
-          sql: "SELECT ts FROM owner_media_change WHERE location_id=@home AND device_id=@camera AND action=@action ORDER BY ts",
+          sql: "SELECT ts,battery_cap FROM owner_media_change WHERE location_id=@home AND device_id=@camera AND action=@action ORDER BY ts",
           params: { home: "home", camera: "camera", action: "camera_settings" },
         },
         signal,
       );
-      expect(rows).toEqual([{ ts: 1000 }, { ts: 2000 }]);
+      expect(rows).toEqual([
+        { ts: 1000, battery_cap: 6 },
+        { ts: 2000, battery_cap: 7 },
+      ]);
     } finally {
       await db.close();
     }
