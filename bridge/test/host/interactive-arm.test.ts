@@ -48,9 +48,14 @@ async function setupArm(homeEnabled: boolean, lightsEnabled = false) {
     .mockResolvedValue(undefined);
   const armHome = vi.fn<typeof arm>().mockResolvedValue(undefined);
   const setLight = vi.fn<SetCameraLight>().mockResolvedValue(undefined);
+  const homeCleanups: Cleanups = [];
+  const stopHome = async () => {
+    for (const stop of homeCleanups.splice(0).reverse()) await stop();
+  };
+  cleanups.push(stopHome);
   await linkTestHome(
     core,
-    cleanups,
+    homeCleanups,
     {
       locations: [
         {
@@ -115,8 +120,79 @@ async function setupArm(homeEnabled: boolean, lightsEnabled = false) {
     endpoint,
     call,
     accessToken,
+    stopHome,
   };
 }
+
+it("withdraws controls and rejects an outstanding confirmation when the replacement home omits control capabilities", async () => {
+  const { core, agent, call, arm, stopHome, signal, store } =
+    await setupArm(false);
+  const { state, links } = core.running.core;
+  await vi.waitFor(
+    async () => {
+      expect((await state.health(signal))?.ring_session_status).toBe("ok");
+    },
+    { timeout: 25_000 },
+  );
+  const toolNames = async () =>
+    (await agent.client.listTools({})).tools.map((tool) => tool.name);
+  expect(await toolNames()).toEqual(
+    expect.arrayContaining(["prepare_action", "confirm_action"]),
+  );
+  const request = { action: "arm_away", location_id: "owned" };
+  const preview = await call("prepare_action", request);
+  expect(preview.structuredContent).toMatchObject({
+    data: { status: "awaiting_confirmation" },
+  });
+  const {
+    data: { token },
+  } = preview.structuredContent as { data: { token: string } };
+  await stopHome();
+  await eventually(() => links.pairedSession === undefined);
+  // Omitting the optional handlers sends the hello used before controls shipped.
+  await linkTestHome(core, cleanups, {
+    locations: [
+      {
+        location_id: "owned",
+        name: "Replacement fixture",
+        time_zone: "UTC",
+        ownership: "owned",
+        alarm_mode: "home",
+      },
+    ],
+    devices: [],
+  });
+  await eventually(
+    async () =>
+      links.pairedSession?.isOpen === true &&
+      (await state.location("owned", signal))?.name === "Replacement fixture",
+  );
+  const replacement = links.pairedSession;
+  if (!replacement)
+    throw new Error("Expected the enrolled replacement session.");
+  const dispatch = vi.spyOn(replacement, "sendControl");
+  const names = await toolNames();
+  expect(names).toContain("get_overview");
+  expect(names).not.toContain("prepare_action");
+  expect(names).not.toContain("confirm_action");
+  expect(
+    (await call("get_overview", { location_id: "owned" })).structuredContent,
+  ).toMatchObject({ data: { alarm_mode: "home" } });
+  await expect(call("prepare_action", request)).rejects.toThrow(
+    /Tool prepare_action not found/,
+  );
+  await expect(call("confirm_action", { token })).rejects.toThrow(
+    /Tool confirm_action not found/,
+  );
+  expect(dispatch).not.toHaveBeenCalled();
+  expect(arm).not.toHaveBeenCalled();
+  expect(
+    await store.all(
+      { sql: "SELECT command_id FROM control_command", params: {} },
+      signal,
+    ),
+  ).toEqual([]);
+}, 60_000);
 it.each(["grant revocation", "lease loss"] as const)(
   "records a confirmed Arm as not done when %s occurs immediately before dispatch",
   async (cause) => {
