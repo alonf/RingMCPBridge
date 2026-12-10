@@ -219,12 +219,14 @@ export class CoreSession {
   }
   async sendControl(
     cmd: ControlCommand,
+    authorized: () => Promise<boolean>,
     current: () => boolean,
     signal: AbortSignal,
   ): Promise<ArmOutcome> {
     if (
       !this.supportsControl(cmd.action) ||
       !(await this.#activeKey()) ||
+      !(await authorized()) ||
       !current()
     )
       return "not_done";

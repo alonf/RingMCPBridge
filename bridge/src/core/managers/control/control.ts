@@ -77,6 +77,7 @@ export interface ControlSession {
   supportsControl(action: ControlCommand["action"]): boolean;
   sendControl(
     command: ControlCommand,
+    authorized: () => Promise<boolean>,
     current: () => boolean,
     signal: AbortSignal,
   ): Promise<ArmOutcome>;
@@ -511,6 +512,7 @@ export class Control {
         timeout.promise,
         session.sendControl(
           command,
+          () => stillAuthorized(isLight),
           () =>
             this.options.session() === session &&
             clock.now() < Math.min(deadline, c.expires),
