@@ -99,14 +99,102 @@ async function setupArm(homeEnabled: boolean, lightsEnabled = false) {
     async () => !!(await core.running.core.state.location("owned", signal)),
   );
   const endpoint = new URL("/mcp", core.url);
-  const agent = await connectOverHttp(endpoint, {
-    accessToken: await linkAgent(endpoint),
-  });
+  const accessToken = await linkAgent(endpoint);
+  const agent = await connectOverHttp(endpoint, { accessToken });
   cleanups.push(() => agent.close());
   const call = (name: string, args: Record<string, unknown>) =>
     agent.client.callTool({ name, arguments: args });
-  return { store, core, arm, armHome, setLight, signal, agent, endpoint, call };
+  return {
+    store,
+    core,
+    arm,
+    armHome,
+    setLight,
+    signal,
+    agent,
+    endpoint,
+    call,
+    accessToken,
+  };
 }
+it.each(["grant revocation", "lease loss"] as const)(
+  "records a confirmed Arm as not done when %s occurs immediately before dispatch",
+  async (cause) => {
+    const { core, store, arm, agent, endpoint, call, signal, accessToken } =
+      await setupArm(false);
+    const { grants, lease, links, state } = core.running.core;
+    await vi.waitFor(
+      async () => {
+        expect((await state.health(signal))?.ring_session_status).toBe("ok");
+      },
+      { timeout: 25_000 },
+    );
+    const preview = await call("prepare_action", {
+      action: "arm_away",
+      location_id: "owned",
+    });
+    expect(preview.structuredContent).toMatchObject({
+      data: { status: "awaiting_confirmation" },
+    });
+    const {
+      data: { token },
+    } = preview.structuredContent as { data: { token: string } };
+    const session = links.pairedSession;
+    if (!session) throw new Error("Expected the simulated home session.");
+    const send = session.sendControl.bind(session);
+    const dispatch = vi
+      .spyOn(session, "sendControl")
+      .mockImplementationOnce(async (...args) => {
+        if (cause === "lease loss") {
+          await lease.stop();
+        } else {
+          const grant = await grants.find("AccessToken", accessToken, signal);
+          if (typeof grant?.grantId !== "string")
+            throw new Error("Missing simulated client grant.");
+          await grants.revokeGrant(grant.grantId, signal);
+        }
+        return send(...args);
+      });
+    const pending = new AbortController();
+    const reply = agent.client.callTool(
+      { name: "confirm_action", arguments: { token } },
+      { signal: pending.signal },
+    );
+    // Revocation can close the response stream. Observe execution from the core.
+    void reply.catch(() => undefined);
+    try {
+      const rows = () =>
+        store.all(
+          { sql: "SELECT outcome FROM control_command", params: {} },
+          signal,
+        );
+      await vi.waitFor(
+        async () => {
+          expect((await rows())[0]?.outcome).toMatch(/^(done|not_done)$/);
+        },
+        { timeout: 5000 },
+      );
+      expect(dispatch).toHaveBeenCalledTimes(1);
+      expect(arm).not.toHaveBeenCalled();
+      expect(await rows()).toEqual([{ outcome: "not_done" }]);
+      if (cause === "lease loss") {
+        expect((await reply).structuredContent).toMatchObject({
+          data: { outcome: "not_done" },
+        });
+      } else {
+        const response = await fetch(endpoint, {
+          method: "POST",
+          headers: { authorization: "Bearer " + accessToken },
+        });
+        expect(response.status).toBe(401);
+      }
+    } finally {
+      pending.abort();
+      await reply.catch(() => undefined);
+    }
+  },
+  45_000,
+);
 it("requires control consent before a confirmed built-in light command reaches the enrolled connector", async () => {
   const { endpoint, call, setLight, signal, core } = await setupArm(
     false,
