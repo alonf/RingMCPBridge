@@ -258,7 +258,7 @@ export class OutboxStore {
     home: string,
     device: string,
     commandId: string,
-    switched: boolean,
+    result: "done" | "already_off" | "unknown" | "not_done",
     signal: AbortSignal,
   ) {
     const now = this.#clock.now();
@@ -284,11 +284,21 @@ export class OutboxStore {
             kind: "light.auto_off",
             occurred_at: at,
             received_at: at,
-            summary: switched
-              ? "The home connector turned off the camera light."
-              : "The camera light was already off when its timer was checked.",
+            summary: {
+              done: "The home connector turned off the camera light.",
+              already_off:
+                "The camera light was already off when its timer was checked.",
+              unknown:
+                "The timer expired. The camera light change could not be confirmed.",
+              not_done:
+                "The timer expired. The camera light was not turned off.",
+            }[result],
             from_history: false,
-            data: { command_id: commandId, switched },
+            data: {
+              command_id: commandId,
+              outcome: result,
+              ...(result !== "unknown" && { switched: result === "done" }),
+            },
           }),
         }),
         signal,

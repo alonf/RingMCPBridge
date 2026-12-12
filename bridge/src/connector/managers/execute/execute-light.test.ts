@@ -7,6 +7,65 @@ import { OutboxStore } from "../../access/outbox-store/index.ts";
 import { FakeClock } from "../../../utilities/clock/index.ts";
 import { CameraLights } from "./execute-light.ts";
 
+it("keeps an ambiguous timed switch-off across restart without sending it again", async () => {
+  const clock = new FakeClock(1000);
+  const signal = new AbortController().signal;
+  const folder = await mkdtemp(join(tmpdir(), "light-receipt-"));
+  const path = join(folder, "connector.db");
+  const commandId = randomUUID();
+  const ring = {
+    locations: () =>
+      Promise.resolve([
+        {
+          location_id: "home",
+          name: "Home",
+          ownership: "owned" as const,
+          time_zone: "UTC",
+        },
+      ]),
+    devices: () =>
+      Promise.resolve([
+        {
+          location_id: "home",
+          device_id: "camera",
+          name: "Camera",
+          type: "camera" as const,
+          online: true,
+          power_mode: "wired" as const,
+          state: { light_on: true },
+        },
+      ]),
+  };
+  const write = vi.fn(() => Promise.reject(new Error("Lost reply")));
+  let store = await OutboxStore.open({ path, clock }, signal);
+  try {
+    await store.setLightDeadline(
+      "home",
+      "camera",
+      { due: clock.now(), commandId },
+      signal,
+    );
+    const finish = vi
+      .spyOn(store, "finishLightTimer")
+      .mockRejectedValueOnce(new Error("Connector interrupted"));
+    await expect(
+      new CameraLights(ring, write, store, clock).restoreDue(signal),
+    ).rejects.toThrow();
+    finish.mockRestore();
+    await store.close();
+    store = await OutboxStore.open({ path, clock }, signal);
+    await new CameraLights(ring, write, store, clock).restoreDue(signal);
+    expect(write).toHaveBeenCalledTimes(1);
+    const events = await store.takeDueEvents(signal);
+    expect(events.map((e) => e.body.data)).toEqual([
+      { command_id: commandId, outcome: "unknown" },
+    ]);
+  } finally {
+    await store.close();
+    await rm(folder, { recursive: true, force: true });
+  }
+});
+
 it("restores only the owned camera at its original deadline after reopening the connector database", async () => {
   const clock = new FakeClock(100_000);
   const signal = new AbortController().signal;

@@ -11,7 +11,8 @@ export type SetCameraLight = (
   device: string,
   on: boolean,
   signal: AbortSignal,
-) => Promise<void>;
+  deadline?: number,
+) => Promise<void> | Promise<boolean>;
 type LightStore = Pick<
   OutboxStore,
   | "claimArm"
@@ -100,7 +101,19 @@ export class CameraLights {
           return outcome;
         }
         outcome = "unknown";
-        await this.apply(home, device, on, signal);
+        const applied = await this.apply(
+          home,
+          device,
+          on,
+          signal,
+          Math.min(Date.parse(cmd.deadline_at), due ?? Infinity),
+        );
+        if (applied === false) {
+          outcome = "not_done";
+          if (on && due !== undefined)
+            await this.store.setLightDeadline(home, device, undefined, signal);
+          return outcome;
+        }
         outcome = "done";
         if (!on)
           await this.store.setLightDeadline(home, device, undefined, signal);
@@ -117,6 +130,29 @@ export class CameraLights {
       return outcome;
     });
   }
+  async #timerResult(
+    home: string,
+    device: string,
+    commandId: string,
+    current: boolean,
+    signal: AbortSignal,
+  ) {
+    const timerId = commandId + "-auto-off";
+    const prior = await this.store.claimArm(timerId, signal);
+    let result: ArmOutcome | "already_off" = prior ?? "already_off";
+    if (prior === undefined && current) {
+      try {
+        result =
+          (await this.apply(home, device, false, signal)) === false
+            ? "not_done"
+            : "done";
+      } catch {
+        result = "unknown";
+      }
+      await this.store.finishArm(timerId, result, signal);
+    }
+    return result;
+  }
   restoreDue(signal: AbortSignal): Promise<void> {
     return this.#serialize(async () => {
       const failures: unknown[] = [];
@@ -128,12 +164,18 @@ export class CameraLights {
           const current = await this.#current(home, device, signal);
           if (current === undefined) continue;
           signal.throwIfAborted();
-          if (current) await this.apply(home, device, false, signal);
-          await this.store.finishLightTimer(
+          const result = await this.#timerResult(
             home,
             device,
             commandId,
             current,
+            signal,
+          );
+          await this.store.finishLightTimer(
+            home,
+            device,
+            commandId,
+            result,
             signal,
           );
         } catch (error) {

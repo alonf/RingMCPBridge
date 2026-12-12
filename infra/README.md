@@ -63,6 +63,17 @@ gh workflow run deploy.yml --ref $branch -f action=deploy -f image_tag='<previou
 
 Wait for smoke to pass and rerun the home updater. Database recovery is a separate operation.
 
+## Enable confirmed controls on a hybrid connector
+
+After the core and home connector run matching releases that support controls, choose the capabilities to enable in `/etc/ring-bridge/bridge.env` on the home VM. Both default to `false`.
+
+| Setting | Set to `true` to enable |
+| --- | --- |
+| `BRIDGE_ARM_ENABLED` | Confirmed Arm Home and Arm Away for an owned household. Changing Away to Home requires confirmation. |
+| `BRIDGE_CAMERA_LIGHT_ENABLED` | Confirmed on, off and timed operation of supported Ring cameras' built-in lights. The client also needs the `control` scope. |
+
+Check that `ring-bridge-start` passes both settings to Docker. On older VMs, update the launcher's Docker arguments from [the VM setup script](home/new-connector-vm.ps1) before restarting the connector. An image upgrade alone leaves the installed launcher in place. Run `ring-bridge-start`, check `get_health`, then inspect authenticated `tools/list` for `prepare_action` and `confirm_action`. If a command reports an unknown outcome, check the current device state before issuing another command.
+
 ## Configure official Ring callbacks
 
 Open the private app's **Account linking** page, enter the four URLs and save. [Ring Developer Console](https://developer.amazon.com/ring/console/apps)

@@ -54,6 +54,10 @@ export class AlarmDevices {
     return devices.filter((device) => !this.#removed.has(device.data.zid));
   }
 
+  listed(): readonly RingClientDevice[] {
+    return this.current([...this.#known.values()]);
+  }
+
   /** Stops watching the lists and every device. */
   stop(): void {
     for (const subscription of this.#lists.splice(0)) {

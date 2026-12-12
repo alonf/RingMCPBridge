@@ -21,6 +21,8 @@ import type { HomeFileSettings } from "./home-files.ts";
 
 /** Where the home keeps its secrets, and the system ffmpeg. */
 export interface RingHomeSettings extends HomeFileSettings {
+  readonly armEnabled?: boolean;
+  readonly lightEnabled?: boolean;
   readonly eventRules?: readonly EventRule[] | undefined;
   readonly ffmpegPath: string;
 }
@@ -59,6 +61,13 @@ export async function openRingHome(
     join(settings.dataDir, "capture-usage.sqlite"),
   );
   return {
+    ...(settings.armEnabled && {
+      armHome: (home, signal, source, deadline) =>
+        ring.arm(home, "home", signal, source, deadline),
+      armAway: (home, signal, source, deadline) =>
+        ring.arm(home, "away", signal, source, deadline),
+    }),
+    ...(settings.lightEnabled && { setLight: ring.setCameraLight.bind(ring) }),
     directRead: (request, signal) => {
       if (request.operation === "history")
         return directHistory(ring, request, ring.eventRules, signal).catch(

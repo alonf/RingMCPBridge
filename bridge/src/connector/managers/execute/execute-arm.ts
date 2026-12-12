@@ -9,7 +9,9 @@ import type {
 export type ArmModeHandler = (
   locationId: string,
   signal: AbortSignal,
-) => Promise<void>;
+  source: "disarmed" | "home" | "away",
+  deadline: number,
+) => Promise<void> | Promise<boolean>;
 /** Claim the command durably before the physical call. An interrupted claim stays unknown. */
 export function executeArm(
   ring: Pick<RingPort, "locations" | "devices">,
@@ -49,8 +51,13 @@ export function executeArm(
           clock.now() < Date.parse(cmd.deadline_at)
         ) {
           outcome = "unknown";
-          await apply(cmd.location_id, signal);
-          outcome = "done";
+          const applied = await apply(
+            cmd.location_id,
+            signal,
+            cmd.source_mode,
+            Date.parse(cmd.deadline_at),
+          );
+          outcome = applied === false ? "not_done" : "done";
         }
       } catch {
         // A failed precheck is not_done. Once the call starts its effect may be unknown.

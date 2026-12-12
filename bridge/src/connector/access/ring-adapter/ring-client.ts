@@ -152,6 +152,18 @@ export interface RingClientAsset {
 
 /** One location. */
 export interface RingClientLocation {
+  readonly receivedAssetDeviceLists?: readonly string[];
+  readonly offlineAssets?: readonly string[];
+  readonly securityPanel?: RingClientDevice & {
+    setInfo(body: {
+      command: {
+        v1: {
+          commandType: "security-panel.switch-mode";
+          data: { mode: "some" | "all" };
+        }[];
+      };
+    }): Promise<void>;
+  };
   getCameraEvents?(options: {
     limit: number;
     pagination_key?: string;
@@ -175,7 +187,9 @@ export interface RingClientLocation {
    * Whether the library's live connection for the location is open, now and on each change. It
    * starts `false`, before the first connection, and goes `false` while the library reconnects.
    */
-  readonly onConnected: RingClientStream<boolean>;
+  readonly onConnected: RingClientStream<boolean> & {
+    readonly value?: boolean | undefined;
+  };
   /**
    * The hubs the live connection serves: set by the library as it connects, absent before. A
    * session for any other asset is ignored, as the library ignores it.
@@ -206,6 +220,10 @@ export interface RingClientLocation {
 
 /** The client: the owner's Ring account. */
 export interface RingClient {
+  /** Acquire session credentials separately so a slow refresh cannot start an expired write. */
+  prepareLightWrite?(): Promise<
+    (id: number, on: boolean, signal: AbortSignal) => Promise<boolean>
+  >;
   /** The locations, built once on the first call: later calls return the same objects. */
   getLocations(): Promise<readonly RingClientLocation[]>;
   /** Every device on the account, fresh from Ring: one call. */

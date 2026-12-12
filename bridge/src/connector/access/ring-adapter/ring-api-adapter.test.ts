@@ -4,7 +4,7 @@
 // since DRIFT-001-41, how it follows alarm devices added and removed in Ring; since DRIFT-001-80,
 // how it reads each hub's rooms.
 import type { EventRule } from "../../../utilities/config/index.ts";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { FakeClock } from "../../../utilities/clock/index.ts";
 import { Logger } from "../../../utilities/logging/index.ts";
 import type { RingClientCameraEvent } from "./ring-client.ts";
@@ -96,6 +96,88 @@ async function failureOf(
 function never(): AbortSignal {
   return new AbortController().signal;
 }
+
+describe("owned-home Ring writes", () => {
+  it("sends one mode command without bypass, observes its mode, and refuses stale targets", async () => {
+    const { adapter, clock, client } = setup();
+    const home = client.locationsList[0];
+    if (!home) throw new Error("Missing home fixture");
+    const panel = home.devicesStream.value?.find(
+      (d) => d.data.deviceType === "security-panel",
+    ) as FakeDevice;
+    const source = panel.data;
+    const write = vi.fn(
+      (body: { command: { v1: { data: { mode: string } }[] } }) => {
+        panel.stream.emit({
+          ...source,
+          mode: body.command.v1[0]?.data.mode ?? "none",
+        });
+        return Promise.resolve();
+      },
+    );
+    Object.assign(panel, { setInfo: write });
+    Object.assign(home, {
+      securityPanel: panel,
+      offlineAssets: [],
+      receivedAssetDeviceLists: [panel.assetId],
+    });
+    home.connectedStream.emit(true);
+    await driveFakeClock(clock, adapter.locations(never()));
+    const run = (
+      id: string,
+      mode: "home" | "away",
+      from: "disarmed" | "home",
+      deadline = clock.now() + 60000,
+    ) => driveFakeClock(clock, adapter.arm(id, mode, never(), from, deadline));
+    expect(await run(home.id, "home", "disarmed")).toBe(true);
+    expect(await run(home.id, "away", "home")).toBe(true);
+    expect(write.mock.calls.map(([body]) => body.command.v1)).toEqual([
+      [{ commandType: "security-panel.switch-mode", data: { mode: "some" } }],
+      [{ commandType: "security-panel.switch-mode", data: { mode: "all" } }],
+    ]);
+    expect(await run(home.id, "home", "disarmed")).toBe(false);
+    panel.stream.emit(source);
+    expect(await run(home.id, "home", "disarmed", clock.now())).toBe(false);
+    expect(await run("loc-2", "home", "disarmed")).toBe(false);
+    home.connectedStream.emit(false);
+    expect(await run(home.id, "home", "disarmed")).toBe(false);
+    expect(write).toHaveBeenCalledTimes(2);
+    adapter.close();
+  });
+
+  it("limits light writes to a current owned capable camera and preserves upstream outcomes", async () => {
+    const { adapter, clock, client } = setup();
+    const home = client.locationsList[0];
+    if (!home) throw new Error("Missing home fixture");
+    const camera = home.cameras[0];
+    if (!camera) throw new Error("Missing camera fixture");
+    Object.assign(camera, { hasLight: true, data: { led_status: "off" } });
+    client.upstreamCameras = [{ ...FAKE_DOORBELL, location_id: home.id }];
+    const write = vi.fn<() => Promise<boolean>>().mockResolvedValue(true);
+    Object.assign(client, { prepareLightWrite: () => Promise.resolve(write) });
+    await driveFakeClock(clock, adapter.locations(never()));
+    const run = (id = home.id) =>
+      driveFakeClock(
+        clock,
+        adapter.setCameraLight(id, String(camera.id), true, never()),
+      );
+    expect(await run()).toBe(true);
+    write.mockResolvedValueOnce(false);
+    expect(await run()).toBe(false);
+    write.mockRejectedValueOnce(ringHttpError(429));
+    expect(await run()).toBe(false);
+    write.mockRejectedValueOnce(new Error("Lost response"));
+    await expect(run()).rejects.toBeInstanceOf(RingAdapterError);
+    expect(await run("loc-2")).toBe(false);
+    Object.assign(camera, { hasLight: false });
+    expect(await run()).toBe(false);
+    Object.assign(camera, { hasLight: true });
+    client.upstreamCameras = [{ ...FAKE_DOORBELL, location_id: "loc-2" }];
+    expect(await run()).toBe(false);
+    expect(write).toHaveBeenCalledTimes(4);
+    adapter.close();
+  });
+});
 
 describe("RingApiAdapter reads", () => {
   it("maps locations, telling owned from shared, with the alarm mode where there is an alarm", async () => {

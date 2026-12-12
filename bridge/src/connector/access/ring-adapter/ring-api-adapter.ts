@@ -34,6 +34,7 @@ import type { Cancel, Clock } from "../../../utilities/clock/index.ts";
 import type { Logger } from "../../../utilities/logging/index.ts";
 import { Secret } from "../../../utilities/security/index.ts";
 import { AlarmDevices } from "./alarm-devices.ts";
+import { armPanel } from "./arm-panel.ts";
 import { HubSessions } from "./hub-sessions.ts";
 import { RING_CALL_LIMITS } from "./call-limits.ts";
 import type { RingCallGate } from "./call-limits.ts";
@@ -791,6 +792,121 @@ export class RingApiAdapter implements RingPort, RingPushPort, RingHistoryPort {
   }
   directCall<T>(signal: AbortSignal, work: () => Promise<T>) {
     return this.#call(signal, work);
+  }
+
+  // Validate the target inside the shared gate: reads, backoff and an earlier pending call
+  // can consume the deadline or change the source after Execute's initial checks.
+  async #controlWrite(
+    signal: AbortSignal,
+    deadline: number,
+    select: () => ((bounded: AbortSignal) => Promise<boolean>) | undefined,
+  ) {
+    const attempt = { started: false };
+    try {
+      return await this.#call(
+        signal,
+        async () => {
+          const remaining = deadline - this.#clock.now();
+          if (
+            remaining <= 0 ||
+            signal.aborted ||
+            this.#closing.signal.aborted ||
+            this.#status !== "ok"
+          )
+            return false;
+          const write = select();
+          if (!write) return false;
+          const bounded = AbortSignal.any([
+            signal,
+            this.#closing.signal,
+            AbortSignal.timeout(Math.min(remaining, this.#timeoutMs)),
+          ]);
+          attempt.started = true;
+          return write(bounded);
+        },
+        false,
+      );
+    } catch (error) {
+      if (
+        !attempt.started ||
+        (error instanceof RingAdapterError && error.httpStatus === 429)
+      )
+        return false;
+      throw error;
+    }
+  }
+
+  arm(
+    home: string,
+    destination: "home" | "away",
+    signal: AbortSignal,
+    source: NonNullable<RingLocation["alarm_mode"]>,
+    deadline: number,
+  ) {
+    return this.#controlWrite(signal, deadline, () => {
+      const location = this.#locations.get(home);
+      const panel = location?.securityPanel;
+      if (
+        !location ||
+        !panel ||
+        !this.#owns(location) ||
+        !location.hasAlarmBaseStation ||
+        location.onConnected.value !== true ||
+        !location.receivedAssetDeviceLists?.includes(panel.assetId) ||
+        location.offlineAssets?.includes(panel.assetId) !== false ||
+        alarmModeOf(panel.data.mode) !== source
+      )
+        return;
+      const listed = this.#alarmDevices.get(home)?.listed();
+      if (
+        !listed?.includes(panel) ||
+        listed.some((device) => {
+          const entry = deviceEntry(device.data, home);
+          return (
+            entry?.type === "contact" &&
+            (!entry.online || entry.state.open !== false)
+          );
+        })
+      )
+        return;
+      return async (bounded) => {
+        await armPanel(panel, destination === "home" ? "some" : "all", bounded);
+        return true;
+      };
+    });
+  }
+
+  async setCameraLight(
+    home: string,
+    device: string,
+    on: boolean,
+    signal: AbortSignal,
+    deadline = this.#clock.now() + this.#timeoutMs,
+  ) {
+    const location = this.#locations.get(home);
+    if (!location || !this.#owns(location) || !this.#client.prepareLightWrite)
+      return false;
+    const prepare = this.#client.prepareLightWrite.bind(this.#client);
+    let camera: RingClientCamera | undefined;
+    let write: Awaited<ReturnType<typeof prepare>>;
+    try {
+      camera = await this.directCamera(home, device, signal);
+      if (!camera?.hasLight || camera.isOffline) return false;
+      write = await this.#call(signal, prepare, FROM_MEMORY);
+    } catch {
+      return false;
+    }
+    // After dispatch, a lost reply must reach Execute as an unknown outcome.
+    return this.#controlWrite(signal, deadline, () => {
+      if (
+        !this.#owns(location) ||
+        camera.isOffline ||
+        !camera.hasLight ||
+        camera.data?.led_status !== (on ? "off" : "on")
+      )
+        return;
+      return (bounded) => write(camera.id, on, bounded);
+    });
   }
   async cameraHistoryPage(
     home: string,

@@ -63,3 +63,11 @@ In a separate run the core gave up its lease at the same point. The signed-in cl
 ## C01 · Connector compatibility
 
 On 10 December 2026 one authenticated MCP client prepared Arm Away on a simulated home and kept its connection while a replacement connector enrolled. The replacement sent the hello shape used at `77cf043`, which omits `control_actions`. The client read the replacement's Home mode through `get_overview`. Discovery omitted `prepare_action` and `confirm_action`. Direct calls to both returned tool-not-found, including confirmation with the token issued before the change. The core recorded zero commands, dispatched none to the replacement, and the original fake alarm received zero calls. This exercises the earlier wire format with the current simulator. [Compatibility regression](../../../../../bridge/test/host/interactive-arm.test.ts)
+
+## C01 · Hybrid connector writes
+
+On 12 December 2026, simulated panels accepted the Home and Away commands without a sensor bypass. An interrupted panel observation released the listener after one write. A mocked HTTPS transport returned 429, 504 and a lost reply in separate runs. Each made one request. The connector passed 429 to the shared backoff logic. A timer whose acknowledgement was lost survived reopening SQLite without a second light command. Both controls defaulted to disabled and the connector exposed only the configured handlers.
+
+The full Vitest run passed 1,806 tests and skipped 199. After moving light dispatch outside the precheck error handler, 139 focused tests passed across eight files, including authenticated MCP and connector tests. TypeScript and dependency checks passed. These tests used simulated devices. Physical alarm and light operation remain unverified.
+
+[Panel observation](../../../../../bridge/src/connector/access/ring-adapter/arm-panel.test.ts) · [Light transport](../../../../../bridge/src/connector/access/ring-adapter/camera-light-write.test.ts) · [Timer recovery](../../../../../bridge/src/connector/managers/execute/execute-light.test.ts)
