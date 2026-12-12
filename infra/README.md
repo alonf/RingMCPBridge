@@ -63,16 +63,25 @@ gh workflow run deploy.yml --ref $branch -f action=deploy -f image_tag='<previou
 
 Wait for smoke to pass and rerun the home updater. Database recovery is a separate operation.
 
-## Enable confirmed controls on a hybrid connector
+## Enable controls on a hybrid connector
 
 After the core and home connector run matching releases that support controls, choose the capabilities to enable in `/etc/ring-bridge/bridge.env` on the home VM. Both default to `false`.
 
 | Setting | Set to `true` to enable |
 | --- | --- |
-| `BRIDGE_ARM_ENABLED` | Confirmed Arm Home and Arm Away for an owned household. Changing Away to Home requires confirmation. |
+| `BRIDGE_ARM_ENABLED` | Any signed-in agent, including a read-only or media-only connection, can request Arm Home or Arm Away for an owned household. Explicit automatic requests can execute immediately. Away to Home always requires a separate owner decision. |
 | `BRIDGE_CAMERA_LIGHT_ENABLED` | Confirmed on, off and timed operation of supported Ring cameras' built-in lights. The client also needs the `control` scope. |
 
 Check that `ring-bridge-start` passes both settings to Docker. On older VMs, update the launcher's Docker arguments from [the VM setup script](home/new-connector-vm.ps1) before restarting the connector. An image upgrade alone leaves the installed launcher in place. Run `ring-bridge-start`, check `get_health`, then inspect authenticated `tools/list` for `prepare_action` and `confirm_action`. If a command reports an unknown outcome, check the current device state before issuing another command.
+
+### Receive automatic arming notices
+
+Agents and other services with read access can subscribe to signed `ring.event` webhooks or use the authenticated MCP event stream. Each mediator can relay notices through its own channel. Use `get_events` with a saved cursor for catch-up. Match the household by `location_id`, correlate both events by `control.command_id`, and deduplicate by `event_id`.
+
+- `control.arm_advance` identifies the intended action. This is an informational notice. Ring applies its configured exit delay.
+- `control.arm_outcome` carries `control.outcome` and `control.advance_notice`. A failed advance notice does not cancel an authorized command.
+
+The requester receives the command result and both notice statuses. A webhook returning HTTP 2xx establishes acceptance by a mediator. A stream write alone leaves receipt unconfirmed. If no eligible mediator is connected, the bridge records a failed attempt. The owner can check current alarm mode independently through `get_overview`.
 
 ## Configure official Ring callbacks
 

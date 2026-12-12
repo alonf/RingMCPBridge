@@ -21,6 +21,7 @@ type ErrorCode =
 
 const CONFIRM_MS = 120_000;
 const EXECUTE_MS = 60_000;
+const NOTICE_TIMEOUT_MS = 2_000;
 const baseClaims = z.strictObject({
   id: z.uuid(),
   client: z.string(),
@@ -32,6 +33,7 @@ const baseClaims = z.strictObject({
 const armClaims = baseClaims.extend({
   action: z.enum(["arm_away", "arm_home"]),
   source: z.enum(["disarmed", "home", "away"]),
+  automatic: z.literal(true).optional(),
 });
 const lightClaims = baseClaims.extend({
   action: z.enum(["light_on", "light_off"]),
@@ -82,7 +84,24 @@ export interface ControlSession {
     signal: AbortSignal,
   ): Promise<ArmOutcome>;
 }
+type NoticeStatus = "accepted" | "failed" | "unconfirmed";
+interface ArmNotice {
+  kind: "control.arm_advance" | "control.arm_outcome";
+  location_id: string;
+  summary: string;
+  data: {
+    command_id: string;
+    action: ArmCommand["action"];
+    outcome?: ArmOutcome;
+    advance_notice?: NoticeStatus;
+  };
+}
 export interface ControlOptions {
+  notice?: (
+    notice: ArmNotice,
+    signal: AbortSignal,
+    acknowledged: () => void,
+  ) => Promise<NoticeStatus>;
   store: QueryLayer;
   secrets: CoreSecrets;
   clock: Clock;
@@ -126,6 +145,8 @@ function claimCommand(
         owner_id: claim.owner,
         location_id: claim.home,
         action: claim.action,
+        execution_mode:
+          "automatic" in claim && claim.automatic ? "automatic" : "interactive",
         outcome,
         prepared_at: claim.issued,
         updated_at: at,
@@ -168,6 +189,7 @@ export class Control {
     action: ArmCommand["action"],
     execution: "interactive" | "automatic",
     signal: AbortSignal,
+    stillAuthorized?: () => Promise<boolean>,
   ) {
     const key = await this.#key(signal);
     const household = await this.options.household(home, signal);
@@ -179,11 +201,6 @@ export class Control {
     const { mode: source, zone } = household;
     const destination = action === "arm_away" ? "away" : "home";
     const ownerRequired = action === "arm_home" && source === "away";
-    if (execution === "automatic" && !ownerRequired)
-      throw new ControlRefusal(
-        "ACTION_DISABLED",
-        "Automatic arming is unavailable for this request.",
-      );
     const plan = {
       action,
       location_id: home,
@@ -202,6 +219,7 @@ export class Control {
     const now = this.options.clock.now();
     const claim: Claims = {
       ...caller,
+      ...(execution === "automatic" && { automatic: true as const }),
       source,
       home,
       action,
@@ -209,6 +227,28 @@ export class Control {
       issued: now,
       expires: now + CONFIRM_MS,
     };
+    if (execution === "automatic" && !ownerRequired) {
+      if (!stillAuthorized)
+        throw new ControlRefusal(
+          "ACTION_DISABLED",
+          "Automatic arming is unavailable.",
+        );
+      const result = await this.#execute(claim, stillAuthorized, signal);
+      if (!("advance_notice" in result.data)) throw invalid();
+      const { command_id, outcome, advance_notice, outcome_notice } =
+        result.data;
+      return {
+        zone,
+        data: {
+          status: "executed" as const,
+          plan,
+          command_id,
+          outcome,
+          advance_notice,
+          outcome_notice,
+        },
+      };
+    }
     if (ownerRequired)
       await this.options.store.transaction(async (tx) => {
         await tx.run(
@@ -405,6 +445,38 @@ export class Control {
     signal: AbortSignal,
   ) {
     const c = await this.#verify(caller, token, signal);
+    return this.#execute(c, stillAuthorized, signal);
+  }
+
+  async #notify(notice: ArmNotice): Promise<NoticeStatus> {
+    const notify = this.options.notice;
+    if (!notify) return "failed";
+    const controller = new AbortController();
+    const receipt = { acknowledged: false };
+    const timeout = Promise.withResolvers<NoticeStatus>();
+    const cancel = this.options.clock.schedule(NOTICE_TIMEOUT_MS, () => {
+      timeout.resolve(receipt.acknowledged ? "accepted" : "unconfirmed");
+      controller.abort();
+    });
+    try {
+      return await Promise.race([
+        notify(notice, controller.signal, () => {
+          receipt.acknowledged = true;
+        }),
+        timeout.promise,
+      ]);
+    } catch {
+      return receipt.acknowledged ? "accepted" : "failed";
+    } finally {
+      cancel();
+    }
+  }
+
+  async #execute(
+    c: Claims,
+    stillAuthorized: (needsControl?: boolean) => Promise<boolean>,
+    signal: AbortSignal,
+  ) {
     const session = this.options.session();
     if (!session?.keyId || !session.supportsControl(c.action))
       throw new ControlRefusal(
@@ -418,6 +490,12 @@ export class Control {
     const household = isLight
       ? undefined
       : await this.options.household(c.home, signal);
+    const automatic = !isLight && c.automatic === true;
+    if (automatic && !this.options.notice)
+      throw new ControlRefusal(
+        "ACTION_DISABLED",
+        "Automatic arming is unavailable.",
+      );
     const zone = isLight ? light?.zone : household?.zone;
     if (
       !zone ||
@@ -481,6 +559,30 @@ export class Control {
           slot.retryAfterS,
         );
     }, signal);
+
+    const targetName = c.action === "arm_home" ? "Home" : "Away";
+    const label =
+      "Automatic Arm " +
+      targetName +
+      " for " +
+      (household?.name ?? "").slice(0, 200);
+    const advanceAt = clock.now();
+    const advance = automatic
+      ? await this.#notify({
+          kind: "control.arm_advance",
+          location_id: c.home,
+          summary: label + " requested.",
+          data: { command_id: c.id, action: c.action },
+        })
+      : undefined;
+    if (advance)
+      await store.run(
+        {
+          sql: "UPDATE control_command SET advance_notice=@notice,advance_notice_at=@at WHERE command_id=@id",
+          params: { notice: advance, id: c.id, at: advanceAt },
+        },
+        AbortSignal.timeout(10000),
+      );
     const deadline = started + EXECUTE_MS;
     const controller = new AbortController();
     const timeout = Promise.withResolvers<"unknown">();
@@ -512,13 +614,22 @@ export class Control {
         timeout.promise,
         session.sendControl(
           command,
-          () => stillAuthorized(isLight),
+          async () => {
+            if (automatic) {
+              const latest = await this.options.household(c.home, signal);
+              if (latest?.mode !== c.source) return false;
+            }
+            return stillAuthorized(isLight);
+          },
           () =>
             this.options.session() === session &&
             clock.now() < Math.min(deadline, c.expires),
           AbortSignal.any([signal, controller.signal]),
         ),
       ]);
+    } catch (error) {
+      if (!automatic) throw error;
+      outcome = "unknown";
     } finally {
       cancel();
       await store.run(
@@ -528,6 +639,38 @@ export class Control {
         },
         AbortSignal.timeout(10000),
       );
+    }
+    if (automatic && advance) {
+      const outcomeAt = clock.now();
+      const after = await this.#notify({
+        kind: "control.arm_outcome",
+        location_id: c.home,
+        summary:
+          label + " returned " + outcome + ". Advance notice: " + advance + ".",
+        data: {
+          command_id: c.id,
+          action: c.action,
+          outcome,
+          advance_notice: advance,
+        },
+      });
+      await store.run(
+        {
+          sql: "UPDATE control_command SET outcome_notice=@notice,outcome_notice_at=@at WHERE command_id=@id",
+          params: { notice: after, id: c.id, at: outcomeAt },
+        },
+        AbortSignal.timeout(10000),
+      );
+      return {
+        zone,
+        data: {
+          command_id: c.id,
+          action: c.action,
+          outcome,
+          advance_notice: advance,
+          outcome_notice: after,
+        },
+      };
     }
     if (controller.signal.aborted)
       throw new ControlRefusal(

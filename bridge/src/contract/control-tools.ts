@@ -38,7 +38,7 @@ export const prepareActionTool = {
   name: "prepare_action",
   scope: "control" as const,
   description: toolDescription(
-    "Preview arming an owned household or switching a supported camera’s built-in light. Away to Home requires a separate owner decision.",
+    "Preview arming an owned household or switching a supported camera’s built-in light. Set execution to automatic only to arm immediately. Away to Home always requires a separate owner decision. Check the command outcome separately from notice delivery.",
   ),
   input: z.strictObject({
     action,
@@ -74,6 +74,8 @@ export const confirmActionTool = {
     z.object({
       action,
       ...result,
+      advance_notice: notice.optional(),
+      outcome_notice: notice.optional(),
       auto_off_at: utcTime(
         "The home connector’s switch-off deadline.",
       ).optional(),

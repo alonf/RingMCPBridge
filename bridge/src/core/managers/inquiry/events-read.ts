@@ -13,7 +13,10 @@
 //   keeps its own cursor from `next_cursor`.
 // - FR-036 permits stored shared-household events. Each event carries its Ring location ID.
 import { formatInTimeZone, formatUtc } from "../../../utilities/clock/index.ts";
-import { MAX_EVENTS_PER_READ } from "../../access/event-log/index.ts";
+import {
+  armNoticeOf,
+  MAX_EVENTS_PER_READ,
+} from "../../access/event-log/index.ts";
 import type { EventLog, StoredEvent } from "../../access/event-log/index.ts";
 import type { CursorStore } from "../../access/subscriptions/index.ts";
 import { PRIORITY_ORDER } from "../../engines/classify/index.ts";
@@ -34,6 +37,7 @@ export interface EventsRequest {
 
 /** An event as an agent reads it: the log's fields, the device's name, and local times. */
 export interface InquiryEvent {
+  readonly control?: NonNullable<ReturnType<typeof armNoticeOf>>;
   readonly event_id: string;
   readonly seq: number;
   readonly location_id: string;
@@ -295,6 +299,7 @@ async function toEvent(
   const label =
     row.device_id === undefined ? undefined : await deviceLabel(row.device_id);
   const ringKind = row.data?.ring_kind;
+  const control = armNoticeOf(row);
   return {
     event_id: row.event_id,
     seq: row.seq,
@@ -314,6 +319,7 @@ async function toEvent(
             ...(label.room === undefined ? {} : { room: label.room }),
           },
         }),
+    ...(control && { control }),
     ...(row.recovered && { recovered: row.recovered }),
     summary: row.summary,
     ...(row.late ? { late: true as const } : {}),

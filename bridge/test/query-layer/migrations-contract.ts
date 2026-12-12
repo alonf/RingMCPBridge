@@ -56,6 +56,11 @@ const EXPECTED_TABLES: Readonly<
       "result_outcome",
       "result_at",
       "result_received_at",
+      "execution_mode",
+      "advance_notice",
+      "outcome_notice",
+      "advance_notice_at",
+      "outcome_notice_at",
     ].map((name) => [name, false] as const),
   ],
   owner_media_change: [

@@ -113,7 +113,9 @@ export class EventWriter {
     if (
       !fits(event) ||
       event.kind === "bridge.events_recovered" ||
-      event.kind === "control.result"
+      event.kind === "control.result" ||
+      event.kind === "control.arm_advance" ||
+      event.kind === "control.arm_outcome"
     ) {
       return { kind: "refused" };
     }

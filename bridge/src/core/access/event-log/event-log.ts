@@ -64,6 +64,22 @@ export interface EventRecord {
   readonly data?: Readonly<Record<string, unknown>>;
 }
 
+const armNoticeData = z.object({
+  command_id: z.uuid(),
+  action: z.enum(["arm_home", "arm_away"]),
+  outcome: z.enum(["done", "not_done", "unknown"]).optional(),
+  advance_notice: z.enum(["accepted", "failed", "unconfirmed"]).optional(),
+});
+
+export function armNoticeOf(event: Pick<EventRecord, "kind" | "data">) {
+  if (
+    event.kind !== "control.arm_advance" &&
+    event.kind !== "control.arm_outcome"
+  )
+    return undefined;
+  return armNoticeData.safeParse(event.data).data;
+}
+
 /** An event as the log holds it. */
 export interface StoredEvent extends EventRecord {
   readonly recovered?: z.infer<typeof RECOVERED_DETAIL>;

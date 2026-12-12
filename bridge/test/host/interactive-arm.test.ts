@@ -25,16 +25,22 @@ afterEach(async () => {
   for (const stop of cleanups.splice(0).reverse()) await stop();
 });
 
-async function setupArm(homeEnabled: boolean, lightsEnabled = false) {
+async function setupArm(
+  homeEnabled: boolean,
+  lightsEnabled = false,
+  allScopes = false,
+) {
   const signal = new AbortController().signal;
   const store = openSqliteQueryLayer(":memory:", { clock: new SystemClock() });
   const issuer = memorySecrets(signingKeyDocument([generateSigningKey()]));
   const signingKey = new Secret(randomBytes(32).toString("base64"));
   const core = await startTestCore(cleanups, {
     store,
-    agents: lightsEnabled
-      ? [{ ...OTHER_AGENT, scopes: ["read", "control"] }]
-      : [OTHER_AGENT],
+    agents: allScopes
+      ? [{ ...OTHER_AGENT, scopes: ["read", "media", "control"] }]
+      : lightsEnabled
+        ? [{ ...OTHER_AGENT, scopes: ["read", "control"] }]
+        : [OTHER_AGENT],
     secrets: {
       ...issuer,
       read: (name, s) =>
@@ -563,6 +569,104 @@ it("requires an owner decision for this exact Away to Home transition", async ()
     confirm(first.token),
   ]);
   expect(results.filter((r) => !r.isError)).toHaveLength(1);
+  expect(results.find((r) => !r.isError)?.structuredContent).toMatchObject({
+    data: {
+      outcome: "done",
+      advance_notice: "unconfirmed",
+      outcome_notice: "unconfirmed",
+    },
+  });
   expect(armHome.mock.calls.map(([id]) => id)).toEqual(["owned", "away"]);
   expect(arm).not.toHaveBeenCalled();
 }, 40000);
+
+it("lets read, media and control clients request automatic arming while preserving Away to Home approval and readable notices", async () => {
+  const { core, endpoint, armHome, signal, call } = await setupArm(
+    true,
+    false,
+    true,
+  );
+  await vi.waitFor(
+    async () => {
+      expect(
+        (await core.running.core.state.health(signal))?.ring_session_status,
+      ).toBe("ok");
+    },
+    { timeout: 25000 },
+  );
+  const request = {
+    action: "arm_home",
+    execution: "automatic",
+    location_id: "owned",
+  };
+  expect((await fetch(endpoint, { method: "POST" })).status).toBe(401);
+  for (const scope of ["read", "media", "control"]) {
+    const connection = await connectOverHttp(endpoint, {
+      accessToken: await linkAgent(endpoint, undefined, scope),
+    });
+    cleanups.push(() => connection.close());
+    const invoke = (args: Record<string, unknown>) =>
+      connection.client.callTool({ name: "prepare_action", arguments: args });
+    const before = armHome.mock.calls.length;
+    expect((await invoke({ ...request, location_id: "shared" })).isError).toBe(
+      true,
+    );
+    expect(
+      (await invoke({ ...request, execution: "interactive" }))
+        .structuredContent,
+    ).toMatchObject({ data: { status: "awaiting_confirmation" } });
+    for (const execution of ["automatic", "interactive"]) {
+      const pending = await invoke({
+        ...request,
+        location_id: "away",
+        execution,
+      });
+      expect(pending.structuredContent).toMatchObject({
+        data: {
+          status: "awaiting_confirmation",
+        },
+      });
+      const { data } = pending.structuredContent as {
+        data: { token: string; confirmation_url: string };
+      };
+      expect(data.confirmation_url).toContain("/admin/confirm/");
+      const refused = await connection.client.callTool({
+        name: "confirm_action",
+        arguments: { token: data.token },
+      });
+      expect(refused.structuredContent).toMatchObject({
+        error: { code: "CONFIRMATION_INVALID" },
+      });
+    }
+    expect(armHome.mock.calls.length).toBe(before);
+    const result = await invoke(request);
+    expect(result.structuredContent).toMatchObject({
+      data: {
+        status: "executed",
+        outcome: "done",
+        advance_notice: "unconfirmed",
+        outcome_notice: "unconfirmed",
+      },
+    });
+    expect(armHome.mock.calls.length).toBe(before + 1);
+    const { data } = result.structuredContent as {
+      data: { command_id: string };
+    };
+    const history = await call("get_events", { location_id: "owned" });
+    const { data: page } = history.structuredContent as {
+      data: { events: { kind: string; control?: { command_id: string } }[] };
+    };
+    const notices = page.events.filter(
+      (e) => e.control?.command_id === data.command_id,
+    );
+    expect(notices.map((e) => e.kind)).toEqual([
+      "control.arm_advance",
+      "control.arm_outcome",
+    ]);
+    expect(notices[1]?.control).toMatchObject({
+      action: "arm_home",
+      outcome: "done",
+      advance_notice: "unconfirmed",
+    });
+  }
+}, 60000);

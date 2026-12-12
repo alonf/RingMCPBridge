@@ -322,6 +322,11 @@ export async function startCoreService(
     );
   }
   const control = new Control({
+    notice: async (notice, signal, acknowledged) => {
+      const stored = await core.links.activeEvents?.armNotice(notice, signal);
+      if (!stored) return "failed";
+      return delivery.armNotice(stored.event, signal, acknowledged);
+    },
     light: async (id, signal) => {
       const camera = await core.state.device(id, signal);
       if (

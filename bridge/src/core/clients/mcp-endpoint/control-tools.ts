@@ -116,6 +116,7 @@ export function registerControl(
           action,
           execution ?? "interactive",
           ctx.mcpReq.signal,
+          stillAuthorized,
         ),
       );
     },

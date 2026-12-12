@@ -4,6 +4,7 @@
 
 /** The log and the DTOs it declares. */
 export {
+  armNoticeOf,
   EventLog,
   EventLogError,
   FIRST_LOG_EPOCH,

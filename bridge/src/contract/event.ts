@@ -109,6 +109,16 @@ export const eventShape = z
           "true when the event was recovered after a gap, or reached the core more than 2 minutes after the home received it. Late events are not pushed one by one; one bridge.events_recovered event is pushed instead. Absent means false.",
       })
       .optional(),
+    control: z
+      .object({
+        command_id: z.uuid(),
+        action: z.enum(["arm_home", "arm_away"]),
+        outcome: z.enum(["done", "not_done", "unknown"]).optional(),
+        advance_notice: z
+          .enum(["accepted", "failed", "unconfirmed"])
+          .optional(),
+      })
+      .optional(),
     recovered: recoveredSummary.optional(),
     ring_kind: ringText(
       "Ring's own name for an event kind the bridge does not know. Present only when kind is ring.other.",

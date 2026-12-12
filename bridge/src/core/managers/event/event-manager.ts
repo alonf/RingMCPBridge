@@ -292,6 +292,30 @@ export class EventManager implements EventIntake {
     });
   }
 
+  /** The caller awaits the first delivery reports, so it dispatches this event exactly once. */
+  async armNotice(
+    notice: Pick<EventRecord, "summary" | "location_id" | "data"> & {
+      kind: "control.arm_advance" | "control.arm_outcome";
+    },
+    signal: AbortSignal,
+  ) {
+    return this.#serially(signal, async () => {
+      const now = this.#options.clock.now();
+      const record: EventRecord = {
+        ...notice,
+        event_id: randomUUID(),
+        priority: "MEDIUM",
+        late: false,
+        occurred_at: now,
+        received_at: now,
+      };
+      return this.#options.store.transaction(
+        (sql) => this.#systemEvent(sql, record, signal, "owned"),
+        signal,
+      );
+    });
+  }
+
   async controlResult(
     result: ControlReceipt,
     receivedAt: number,

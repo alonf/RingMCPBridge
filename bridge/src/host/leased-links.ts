@@ -59,6 +59,9 @@ export class LeasedLinks {
     this.#options = options;
   }
 
+  get activeEvents() {
+    return this.#options.lease.held ? this.#term?.event : undefined;
+  }
   get pairedSession() {
     return this.#options.lease.held
       ? this.#term?.link.currentSession

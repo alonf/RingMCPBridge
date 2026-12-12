@@ -2,7 +2,7 @@
 // is pushed (HIGH and MEDIUM, never LOW or late), the Standard Webhooks signature, retries with
 // the same event id and a fresh signature, 410 and 413, one subscription never holding another,
 // expiry, and a log of identifiers and the delay only.
-import { createHmac } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   DELIVERY_KEY_NAME,
@@ -1020,4 +1020,37 @@ describe("Delivery: pushing events", () => {
 
     expect(test.eventsTo("/hook")).toHaveLength(0);
   });
+});
+
+it("fans out an automatic arm notice to eligible mediators and counts only acknowledged webhooks as accepted", async () => {
+  const h = await harness();
+  await h.subscribe("/first");
+  await h.subscribe("/second");
+  await h.subscribe("/revoked");
+  h.disallowed.add("client-/revoked");
+  h.answers.set("/first", () => Promise.resolve({ status: 403, body: "" }));
+  const listener = vi.fn();
+  const stop = h.delivery.listen(listener, "reader");
+  const event = stored({
+    kind: "control.arm_advance",
+    priority: "MEDIUM",
+    data: {
+      command_id: randomUUID(),
+      action: "arm_home",
+    },
+  });
+  expect(await h.delivery.armNotice(event, never)).toBe("accepted");
+  expect(h.eventsTo("/first")).toHaveLength(1);
+  expect(h.eventsTo("/second")).toHaveLength(1);
+  expect(h.eventsTo("/revoked")).toHaveLength(0);
+  expect(listener).toHaveBeenCalledWith(
+    expect.objectContaining({ control: event.data }),
+  );
+  h.disallowed.add("client-/second");
+  expect(await h.delivery.armNotice(event, never)).toBe("unconfirmed");
+  stop();
+  expect(await h.delivery.armNotice(event, never)).toBe("failed");
+  h.owned.clear();
+  expect(await h.delivery.armNotice(event, never)).toBe("failed");
+  expect(h.eventsTo("/first")).toHaveLength(3);
 });

@@ -1039,6 +1039,44 @@
                     "type": "boolean",
                     "description": "true when the event was recovered after a gap, or reached the core more than 2 minutes after the home received it. Late events are not pushed one by one; one bridge.events_recovered event is pushed instead. Absent means false."
                   },
+                  "control": {
+                    "type": "object",
+                    "properties": {
+                      "command_id": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "arm_home",
+                          "arm_away"
+                        ]
+                      },
+                      "outcome": {
+                        "type": "string",
+                        "enum": [
+                          "done",
+                          "not_done",
+                          "unknown"
+                        ]
+                      },
+                      "advance_notice": {
+                        "type": "string",
+                        "enum": [
+                          "accepted",
+                          "failed",
+                          "unconfirmed"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "command_id",
+                      "action"
+                    ],
+                    "additionalProperties": false
+                  },
                   "recovered": {
                     "type": "object",
                     "properties": {
@@ -2546,6 +2584,22 @@
                 "done",
                 "not_done",
                 "unknown"
+              ]
+            },
+            "advance_notice": {
+              "type": "string",
+              "enum": [
+                "accepted",
+                "failed",
+                "unconfirmed"
+              ]
+            },
+            "outcome_notice": {
+              "type": "string",
+              "enum": [
+                "accepted",
+                "failed",
+                "unconfirmed"
               ]
             },
             "auto_off_at": {
