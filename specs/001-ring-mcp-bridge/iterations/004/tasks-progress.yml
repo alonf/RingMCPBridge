@@ -1,7 +1,7 @@
 schema: "v1"
 feature: "001-ring-mcp-bridge"
 iteration: "004"
-updated_at: "2026-12-07T16:51:40.7667303Z"
+updated_at: "2026-12-12T19:52:55.7380552Z"
 tasks:
   D01:
     title: "Prove protected fresh sign-in and synthetic PIN input in Dot"
@@ -17,9 +17,9 @@ tasks:
     blocked_reason: ""
   C01:
     title: "Prepare and confirm owned-home Arm and built-in lights, execute once with capability checks and local timers"
-    status: "in-progress"
+    status: "done"
     started_at: "2026-12-07T16:51:40.7579512Z"
-    completed_at: ""
+    completed_at: "2026-12-12T19:52:55.7185930Z"
     blocked_reason: ""
   C02:
     title: "Support explicit automatic Arm and before/after notice outcomes"

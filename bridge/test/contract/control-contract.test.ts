@@ -16,6 +16,19 @@ it("models the legacy interactive request, owner page and separate automatic not
   expect(
     prepareActionTool.input.parse({ action: "arm_home", location_id: "test" }),
   ).toEqual({ action: "arm_home", location_id: "test" });
+  const automatic = {
+    action: "arm_away",
+    location_id: "test",
+    execution: "automatic",
+  };
+  expect(prepareActionTool.input.parse(automatic)).toEqual(automatic);
+  expect(
+    prepareActionTool.input.safeParse({ ...automatic, execution: "auto" })
+      .success,
+  ).toBe(false);
+  expect(confirmActionTool.input.parse({ token: "synthetic" })).toEqual({
+    token: "synthetic",
+  });
   const at = "2026-01-01T00:00:00.000Z";
   const envelope = { as_of: at, as_of_local: at, freshness: "live" };
   const validate = (data: unknown) =>

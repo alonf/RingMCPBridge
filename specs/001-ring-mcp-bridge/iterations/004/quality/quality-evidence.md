@@ -71,3 +71,11 @@ On 12 December 2026, simulated panels accepted the Home and Away commands withou
 The full Vitest run passed 1,806 tests and skipped 199. After moving light dispatch outside the precheck error handler, 139 focused tests passed across eight files, including authenticated MCP and connector tests. TypeScript and dependency checks passed. These tests used simulated devices. Physical alarm and light operation remain unverified.
 
 [Panel observation](../../../../../bridge/src/connector/access/ring-adapter/arm-panel.test.ts) · [Light transport](../../../../../bridge/src/connector/access/ring-adapter/camera-light-write.test.ts) · [Timer recovery](../../../../../bridge/src/connector/managers/execute/execute-light.test.ts)
+
+## C01 · Acceptance reconciliation
+
+On 12 December 2026 the [connector check](../../../../../bridge/src/connector/managers/execute/execute-arm.test.ts) changed the household from owned to shared during the contact check while retaining the expected alarm mode. The result was `not_done` with zero simulated alarm calls. A separate case changed only the source mode and also refused dispatch.
+
+The [public contract check](../../../../../bridge/test/contract/public-contract.test.ts) resolved both input and both reply references from the [004 schema index](../../../contracts/iteration-004-controls.schema.json) and compared the targets with the generated definitions. The [control examples](../../../../../bridge/test/contract/control-contract.test.ts) cover legacy and explicit automatic requests, the private owner link, confirmation, and notice outcomes. A separate local JSON Schema 2020-12 structural check against the published files accepted six valid examples and rejected an invalid execution mode and a missing outcome notice. Format validation was disabled in that separate check.
+
+The full suite passed 1,809 tests with 199 skipped. The earlier C01 entries chronicle intermediate milestones. The hybrid connector and late-result checks above complete the simulated C01 scope. C02 owns automatic execution and notice delivery. Live controls require separate owner authorization.
