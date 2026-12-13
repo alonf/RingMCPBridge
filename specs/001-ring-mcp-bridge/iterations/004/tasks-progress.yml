@@ -1,13 +1,13 @@
 schema: "v1"
 feature: "001-ring-mcp-bridge"
 iteration: "004"
-updated_at: "2026-12-13T00:22:36.7545385Z"
+updated_at: "2026-12-13T01:04:21.8765663Z"
 tasks:
   D01:
     title: "Prove protected fresh sign-in and synthetic PIN input in Dot"
-    status: "pending"
-    started_at: ""
-    completed_at: ""
+    status: "done"
+    started_at: "2026-12-13T01:04:21.8566286Z"
+    completed_at: "2026-12-13T01:04:21.8566286Z"
     blocked_reason: ""
   D02:
     title: "Measure LOW event cost, media destinations and owner playback consumption"
