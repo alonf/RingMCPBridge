@@ -1,7 +1,8 @@
 // The live sign-in (T028) against a stubbed `fetch` that answers as Ring's token endpoint does: a
 // 412 when a code is needed, a 400 "Verification Code…" for a wrong one, and the token at last. No
 // request leaves the machine, and no real credentials are used.
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { Socket } from "node:net";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Secret } from "../../../utilities/security/index.ts";
 import { openRingLogin } from "./ring-login.live.ts";
 import { RingLoginError } from "./ring-login.ts";
@@ -51,6 +52,15 @@ function ringAnswers(...answers: Response[]): SeenRequest[] {
 
 const logins: RingLogin[] = [];
 
+// A client transport change must never send even synthetic credentials outside the test.
+beforeEach(() => {
+  vi.spyOn(Socket.prototype, "connect").mockImplementation(() => {
+    throw new Error(
+      "Unexpected network connection during simulated Ring sign-in",
+    );
+  });
+});
+
 function login(): RingLogin {
   const opened = openRingLogin(HARDWARE_ID);
   logins.push(opened);
@@ -62,6 +72,7 @@ afterEach(() => {
     opened.close();
   }
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 describe("the live Ring sign-in", () => {
@@ -125,6 +136,19 @@ describe("the live Ring sign-in", () => {
     const step = await login().begin(EMAIL, new Secret(PASSWORD));
 
     expect(step.kind).toBe("signed_in");
+  });
+
+  it("refuses a successful response without a refresh token", async () => {
+    const seen = ringAnswers(
+      answer(200, { access_token: "a", expires_in: 3600 }),
+    );
+
+    await expect(
+      login().begin(EMAIL, new Secret(PASSWORD)),
+    ).rejects.toMatchObject({
+      kind: "refused",
+    });
+    expect(seen).toHaveLength(1);
   });
 
   it("asks for a code with its own words when Ring does not say where it went", async () => {
