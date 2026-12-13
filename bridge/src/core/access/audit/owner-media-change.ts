@@ -1,3 +1,4 @@
+import { recordAudit } from "./integrity.ts";
 import { randomUUID } from "node:crypto";
 import type { SqlSession } from "../../../utilities/query-layer/index.ts";
 import type { EventAction } from "../../../utilities/config/index.ts";
@@ -33,11 +34,25 @@ export async function recordOwnerMediaChange(
   at: number,
   signal: AbortSignal,
 ) {
+  const id = randomUUID();
+  await recordAudit(
+    tx,
+    {
+      kind: "configuration",
+      reference: id,
+      subject: "owner",
+      action: change.action,
+      ts: at,
+      ...("home" in change && change.home && { location: change.home }),
+      ...("receiver" in change && { client: change.receiver }),
+    },
+    signal,
+  );
   await tx.run(
     {
       sql: "INSERT INTO owner_media_change(change_id,ts,action,location_id,device_id,receiver_id,enabled,sound,person_action,camera_key,battery_cap) VALUES (@id,@at,@action,@home,@camera,@receiver,@enabled,@sound,@person,@cameraKey,@batteryCap)",
       params: {
-        id: randomUUID(),
+        id,
         at,
         batteryCap:
           change.action === "camera_settings" ? change.batteryCap : null,

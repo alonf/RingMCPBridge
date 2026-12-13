@@ -493,6 +493,19 @@ it("delivers the eventual execution report after reconnect without sending anoth
           signal,
         );
         expect(row).toEqual({ outcome: "unknown", result_outcome: "done" });
+        const audit = await store.all(
+          {
+            sql: "SELECT action,result FROM audit_entry WHERE event_id=@id AND kind='control' ORDER BY seq",
+            params: { id: command_id },
+          },
+          signal,
+        );
+        expect(audit).toEqual(
+          expect.arrayContaining([
+            { action: "outcome", result: "unknown" },
+            { action: "receipt.arm_away", result: "done" },
+          ]),
+        );
       },
       { timeout: 20000 },
     );

@@ -30,6 +30,7 @@ import type { LeaseTiming } from "../core/access/lease/index.ts";
 import type { SettingsStore } from "../core/access/settings/index.ts";
 import { McpEndpoint } from "../core/clients/mcp-endpoint/index.ts";
 import type { AccessTokens } from "../core/clients/mcp-endpoint/index.ts";
+import { AuditMonitor } from "../core/access/audit/index.ts";
 import type { Cancel, Clock } from "../utilities/clock/index.ts";
 import type { Settings } from "../utilities/config/index.ts";
 import { createLinkPair } from "../utilities/link-transport/index.ts";
@@ -141,11 +142,24 @@ export async function startAllInOne(
   const homePart = new HomePart(dataDir, core, parts, settings.eventRules);
   core.start();
   homePart.follow();
+  // Local mode verifies SQLite on its own. It never constructs an Azure adapter.
+  const audit = new AuditMonitor(layer, clock);
+  const cancelAudit = clock.every(60000, () => {
+    if (!core.links.serving) return;
+    void audit.run().then(() => {
+      const sample = audit.sample();
+      if (sample.audit_mismatch) logger.error("audit_chain_mismatch");
+      else if (sample.audit_lag_ms > 3600000)
+        logger.error("audit_check_unavailable");
+    });
+  });
   logger.info("bridge_started", { mode: "all_in_one" });
   return {
     endpoint,
     core,
     stop: async () => {
+      cancelAudit();
+      await audit.stop();
       await homePart.stop();
       await core.stop();
       await layer.close();

@@ -1,6 +1,8 @@
+import { identifier } from "./integrity.ts";
 import type { SqlSession } from "../../../utilities/query-layer/index.ts";
 
 export interface ActivityFilter {
+  readonly category?: "commands" | "audit-90d" | "audit-1y";
   readonly client?: string;
   readonly outcome?: string;
   readonly before?: { at: number; id: string };
@@ -14,6 +16,51 @@ export async function readActivity(
 ) {
   const top = db.dialect === "tsql" ? "TOP (21) " : "";
   const limit = db.dialect === "sqlite" ? " LIMIT 21" : "";
+  if (filter.category && filter.category !== "commands") {
+    const conditions = ["chain=@chain"];
+    if (filter.client) conditions.push("(client_id=@client OR sub=@subject)");
+    if (filter.outcome) conditions.push("result=@outcome");
+    if (filter.before) conditions.push("seq<@before");
+    const entries = await db.all(
+      {
+        sql:
+          "SELECT " +
+          top +
+          "seq,ts,kind,action,result,client_id,sub,location_id,event_id FROM audit_entry WHERE " +
+          conditions.join(" AND ") +
+          " ORDER BY seq DESC" +
+          limit,
+        params: {
+          chain: filter.category,
+          ...(filter.client && {
+            client: identifier(filter.client),
+            subject: identifier(filter.client),
+          }),
+          ...(filter.outcome && { outcome: filter.outcome }),
+          ...(filter.before && { before: Number(filter.before.id) }),
+        },
+      },
+      signal,
+    );
+    const rows = entries.slice(0, PAGE).map((row) => ({
+      id: String(row.seq),
+      at: Number(row.ts),
+      client: String(row.client_id ?? "—"),
+      home: String(row.location_id ?? "—"),
+      action: String(row.kind) + " · " + String(row.action ?? "—"),
+      outcome: String(row.result ?? "Recorded"),
+      subject: String(row.sub ?? "—"),
+      reference: String(row.event_id ?? "—"),
+    }));
+    const last = rows.at(-1);
+    return {
+      rows,
+      next:
+        entries.length > PAGE && last
+          ? { at: last.at, id: last.id }
+          : undefined,
+    };
+  }
   const where = ["1=1"];
   if (filter.client) where.push("client_id=@client");
   if (filter.outcome) where.push("outcome=@outcome");

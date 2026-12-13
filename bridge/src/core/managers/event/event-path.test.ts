@@ -5,7 +5,7 @@
 // its own order. The link's side of the ack is in Connector Link's tests.
 import { randomUUID } from "node:crypto";
 import { MediaPermissions } from "../../access/settings/index.ts";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -590,27 +590,11 @@ describe("Event: the event path (T047)", () => {
   it("keeps the 30-day boundary, removes older events and preserves the sequence after purge", async () => {
     const test = await withHome();
     const day = 86_400_000;
+    const now = vi.spyOn(test.clock, "now").mockReturnValue(START - 31 * day);
     await test.event.event(event("old"), SESSION, never);
+    now.mockReturnValue(START - 30 * day);
     await test.event.event(event("boundary"), SESSION, never);
-    for (const [id, age] of [
-      ["old", 31],
-      ["boundary", 30],
-    ] as const) {
-      await test.layer.run(
-        {
-          sql: "UPDATE event SET stored_at=@time WHERE event_id=@id",
-          params: { time: START - age * day, id },
-        },
-        never,
-      );
-      await test.layer.run(
-        {
-          sql: "UPDATE audit_entry SET ts=@at WHERE event_id=@id",
-          params: { at: START - age * day, id },
-        },
-        never,
-      );
-    }
+    now.mockRestore();
     await test.event.maintenance(never);
     expect(await test.auditCount()).toBe(1);
     await test.event.event(event("new"), SESSION, never);

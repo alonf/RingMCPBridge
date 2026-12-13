@@ -1,3 +1,4 @@
+import { recordAudit } from "../../access/audit/index.ts";
 // The Event manager's intake (CP-11a, T018): it applies what the home sends to State and keeps the
 // bridge's health with the Health engine, publishing each change of status on Pub/Sub.
 //
@@ -363,13 +364,27 @@ export class EventManager implements EventIntake {
         if (!claimed) return undefined;
         const command = await sql.get(
           {
-            sql: "SELECT location_id,action FROM control_command WHERE command_id=@id",
+            sql: "SELECT location_id,action,client_id,owner_id FROM control_command WHERE command_id=@id",
             params: { id: result.command_id },
           },
           signal,
         );
         if (!command)
           throw new Error("The command receipt lost its command row.");
+        await recordAudit(
+          sql,
+          {
+            kind: "control",
+            ts: receivedAt,
+            action: "receipt." + String(command.action),
+            reference: params.id,
+            result: result.outcome,
+            client: String(command.client_id),
+            subject: String(command.owner_id),
+            location: String(command.location_id),
+          },
+          signal,
+        );
         const record: EventRecord = {
           event_id: randomUUID(),
           location_id: String(command.location_id),

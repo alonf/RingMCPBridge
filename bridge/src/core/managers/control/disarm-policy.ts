@@ -1,3 +1,4 @@
+import { recordAudit } from "../../access/audit/index.ts";
 import { randomBytes, randomUUID, scrypt, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import type { Clock } from "../../../utilities/clock/index.ts";
@@ -154,6 +155,16 @@ export class DisarmPolicy {
       return await this.#store.transaction(async (tx) => {
         const current = await read(tx, signal, true);
         if (current?.revision !== revision) return false;
+        await recordAudit(
+          tx,
+          {
+            kind: "configuration",
+            ts: this.#clock.now(),
+            action: "pin_changed",
+            subject: owner,
+          },
+          signal,
+        );
         await write(tx, { ...current, ready: true }, this.#clock.now(), signal);
         return true;
       }, signal);
@@ -183,6 +194,17 @@ export class DisarmPolicy {
         return false;
       state.enabled = state.enabled.filter((id) => id !== home);
       if (enabled) state.enabled.push(home);
+      await recordAudit(
+        tx,
+        {
+          kind: "configuration",
+          ts: this.#clock.now(),
+          action: enabled ? "enable_disarm" : "disable_disarm",
+          subject: owner,
+          location: home,
+        },
+        signal,
+      );
       state.generation = randomUUID();
       await write(tx, state, this.#clock.now(), signal);
       return true;
@@ -255,6 +277,23 @@ export class DisarmPolicy {
           state.lockedUntil = now + LOCK_MS;
           state.generation = randomUUID();
         }
+        await recordAudit(
+          tx,
+          {
+            kind: "security",
+            ts: now,
+            action: "disarm_pin",
+            result: correct
+              ? "approved"
+              : state.lockedUntil
+                ? "locked"
+                : "rejected",
+            location: home,
+            subject: owner,
+            reference: id,
+          },
+          finish,
+        );
         await write(tx, state, now, finish);
         return correct ? true : { remaining: MAX_TRIES - state.failed };
       }, finish);

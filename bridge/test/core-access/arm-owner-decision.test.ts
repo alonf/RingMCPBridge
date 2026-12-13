@@ -385,6 +385,17 @@ describeStoreMatrix("automatic arm dispatch guards", (backend) => {
         },
       });
       expect(notices.at(-1)).toMatchObject({ outcome: "unknown" });
+      const acknowledgements = await store.all(
+        {
+          sql: "SELECT action,result FROM audit_entry WHERE kind='notice' ORDER BY seq",
+          params: {},
+        },
+        signal,
+      );
+      expect(acknowledgements.slice(-2)).toEqual([
+        { action: "advance_notice", result: "accepted" },
+        { action: "outcome_notice", result: "unconfirmed" },
+      ]);
       expect(physical).toHaveBeenCalledTimes(2);
     } finally {
       await store.close();

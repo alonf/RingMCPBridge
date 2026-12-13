@@ -1,3 +1,4 @@
+import { recordAudit } from "../audit/index.ts";
 // Settings (CP-16, T022): what the core keeps about who may use it. It owns three tables, and no
 // row, column or statement leaves it (CD4, DS6):
 // - `agent`: the listed agents, seeded from deployment configuration (PT-18). A seed replaces the
@@ -314,6 +315,22 @@ export class SettingsStore {
           );
           await withdrawReceiverIn(tx, id, now, signal);
         }
+        await recordAudit(
+          tx,
+          {
+            kind: "configuration",
+            ts: now,
+            subject: "owner",
+            client: id,
+            action:
+              change.kind === "control"
+                ? change.enabled
+                  ? "control_enabled"
+                  : "control_disabled"
+                : "revoke",
+          },
+          signal,
+        );
       }
       return true;
     }, signal);
@@ -475,6 +492,29 @@ export class SettingsStore {
         const revokedKeyIds = others.map(
           (other) => parseRow(KEY_ID_ROW, other, "connector").key_id,
         );
+        await recordAudit(
+          session,
+          {
+            kind: "security",
+            ts: now,
+            action: "enroll_connector",
+            subject: "owner",
+            reference: keyId,
+          },
+          signal,
+        );
+        for (const reference of revokedKeyIds)
+          await recordAudit(
+            session,
+            {
+              kind: "security",
+              ts: now,
+              action: "revoke_connector",
+              subject: "owner",
+              reference,
+            },
+            signal,
+          );
         return { kind: "approved", revokedKeyIds };
       }, signal),
     );
@@ -598,19 +638,32 @@ export class SettingsStore {
     const zones = new Map(await this.locationTimeZones(signal));
     zones.set(locationId, timeZone);
     await this.#guard(signal, "The time zone could not be saved.", () =>
-      this.#store.run(
-        upsertStatement(this.#store.dialect, {
-          table: "setting",
-          key: ["name"],
-          values: {
-            name: TIME_ZONES,
-            value: JSON.stringify(Object.fromEntries(zones)),
-            updated_at: this.#clock.now(),
+      this.#store.transaction(async (tx) => {
+        await recordAudit(
+          tx,
+          {
+            kind: "configuration",
+            location: locationId,
+            subject: "owner",
+            action: "time_zone",
+            ts: this.#clock.now(),
           },
-          onConflict: "update",
-        }),
-        signal,
-      ),
+          signal,
+        );
+        await tx.run(
+          upsertStatement(this.#store.dialect, {
+            table: "setting",
+            key: ["name"],
+            values: {
+              name: TIME_ZONES,
+              value: JSON.stringify(Object.fromEntries(zones)),
+              updated_at: this.#clock.now(),
+            },
+            onConflict: "update",
+          }),
+          signal,
+        );
+      }, signal),
     );
   }
 

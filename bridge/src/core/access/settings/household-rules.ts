@@ -1,3 +1,4 @@
+import { recordAudit } from "../audit/index.ts";
 import { createHash } from "node:crypto";
 import {
   eventRulesSetting,
@@ -59,6 +60,18 @@ export function changeHouseholdRule(
         values: { name: NAME, value, updated_at: now },
         onConflict: "update",
       }),
+      signal,
+    );
+    await recordAudit(
+      sql,
+      {
+        kind: "configuration",
+        subject: "owner",
+        action: remove ? "remove_rule" : "save_rule",
+        reference: rulesRevision(rules),
+        location: rule.location_id,
+        ts: now,
+      },
       signal,
     );
     return "saved" as const;

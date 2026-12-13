@@ -597,22 +597,32 @@ export class Web {
     const filter = z
       .object({
         client: z.string().max(400).default(""),
-        outcome: z.enum(["", "done", "not_done", "unknown"]).default(""),
+        category: z
+          .enum(["commands", "audit-90d", "audit-1y"])
+          .default("commands"),
+        outcome: z
+          .string()
+          .regex(/^[a-z_]{0,64}$/)
+          .default(""),
         at: z.coerce.number().int().nonnegative().optional(),
-        id: z.uuid().optional(),
+        id: z
+          .union([z.uuid(), z.string().regex(/^[1-9][0-9]{0,14}$/)])
+          .optional(),
       })
       .safeParse(context.req.query());
     if (!filter.success) return undefined;
-    const { client, outcome, at, id } = filter.data;
+    const { client, outcome, at, id, category } = filter.data;
+    if (id && (category === "commands") !== id.includes("-")) return undefined;
     const page = await read(
       {
         client,
+        category,
         outcome,
         ...(at !== undefined && id && { before: { id, at } }),
       },
       AbortSignal.timeout(MANAGER_TIMEOUT_MS),
     );
-    return historyPage(page, client, outcome, !!id);
+    return historyPage(page, client, outcome, !!id, category);
   }
   async #connections(session: OwnerSession) {
     const { admin, control } = this.#dependencies;

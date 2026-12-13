@@ -584,14 +584,26 @@ export async function verifyEventHandoff(
   });
   if (!directory) {
     await withShareDeadline(async (expire) => {
-      const run = store.run.bind(store);
+      const transaction = store.transaction.bind(store);
       const onAudit = vi.fn(expire);
       const write = vi
-        .spyOn(store, "run")
-        .mockImplementation((query, signal) => {
-          if (query.sql.startsWith("INSERT INTO media_access_log")) onAudit();
-          return run(query, signal);
-        });
+        .spyOn(store, "transaction")
+        .mockImplementation((work, signal) =>
+          transaction(
+            (tx) =>
+              work({
+                dialect: tx.dialect,
+                get: tx.get.bind(tx),
+                all: tx.all.bind(tx),
+                run(query, abort) {
+                  if (query.sql.startsWith("INSERT INTO media_access_log"))
+                    onAudit();
+                  return tx.run(query, abort);
+                },
+              }),
+            signal,
+          ),
+        );
       try {
         expect((await share("photo")).structuredContent).toMatchObject({
           error: { code: "ACTION_DISABLED" },

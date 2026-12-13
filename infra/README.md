@@ -122,6 +122,22 @@ Allow the tester account in the private app, select devices in Ring and complete
 | Event recovery after a core restart | Each reader saves its own `next_cursor` for each household after processing a page. After a restart call `get_events` with that cursor and the same filters, process pages through `has_more: false`, and deduplicate by `event_id` across push and pull. A committed event can miss its webhook when the core stops. Webhook retries do not survive a restart. |
 | Operator alerts | Use Azure Monitor's **Test action group** and check receipt on each configured channel. Verify a real fired/resolved rule evaluation separately. |
 
+### Manage connections and investigate an action
+
+Open `/admin#connections` after signing in as the owner. Check the effective rights for the intended connection and household. Shared homes are read-only. Disabling control for one connection persists across restarts. Restoring it is limited by the configured permissions. Revoking a connection also removes its media approvals. Read the confirmation carefully before revoking all connections. Risky edits require a recent sign-in and the displayed confirmation text.
+
+Open `/admin#activity` and select a history. The command view preserves the first outcome alongside any later connector report. An unknown outcome can mean the action happened but the reply was lost. Check current state before making a new request. An accepted notice means a mediator acknowledged it. Only the recipient can verify display.
+
+Use the control and media audit for confirmations, outcomes and access, or security and settings for PIN attempts, enrollment and permission changes. Filter by connection ID or outcome and use **Older entries** to page. Timestamps are UTC. Never put a PIN, access token or signed URL in a search.
+
+### Check the audit copy before rollout
+
+The hybrid template adds private containers `audit-90d` and `audit-1y` with protected append writes and expiry rules. Review the storage account's existing lifecycle policy before deploying, because Azure applies one policy per account. The pilot policies remain unlocked. Restrict administrative access to changing these policies and check the effective roles. The application uses managed identity and conditional appends. Its existing account-wide contributor role also supports media deletion. Do not treat this as proof of a locked policy or an append-only identity.
+
+The core keeps an independent hash chain per retention class. Previously stored events stay readable until expiry and predate the verification anchor. Only control and media entries (90 days) and security and configuration entries (365 days) go to the daily append blobs. The 30-day event chain and local-only installations have no external copy.
+
+For hybrid operation verify that the health rule receives `audit_mismatch` and `audit_lag_ms`. A mismatch or delay over one hour triggers the existing out-of-band rule. For a mismatch preserve both copies and stop relying on the affected history until independently reconciled. For lag, check managed identity access, storage reachability and policy configuration. The copier retries a matching prefix automatically. Never clear the cursor, overwrite the blob or remove a retention policy to quiet an alert.
+
 ## Find and test the media tool
 
 Ordinary sign-in at `/mcp` requests only `read`. Use the opt-in URL `https://<core-host>/mcp/media` for agents that need recorded event media or on-demand camera capture. It requests `read media`. The URL selects the sign-in flow. Access still requires a listed client, the owner's explicit consent and owner authentication.

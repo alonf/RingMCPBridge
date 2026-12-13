@@ -138,12 +138,14 @@ export function historyPage(
   client: string,
   outcome: string,
   older: boolean,
+  category = "commands",
 ) {
   const next =
     history.next &&
     new URLSearchParams({
       client,
       outcome,
+      category,
       at: String(history.next.at),
       id: history.next.id,
     });
@@ -155,6 +157,20 @@ export function historyPage(
     <h2 id="activity-title">Control activity</h2>
     <form action="/admin#activity" method="get" class="filters">
       <label
+        >History<select name="category">
+          ${[
+            ["commands", "Control commands"],
+            ["audit-90d", "Control and media audit"],
+            ["audit-1y", "Security and settings audit"],
+          ].map(
+            ([key, title]) =>
+              html`<option value="${key}" ${category === key ? "selected" : ""}>
+                ${title}
+              </option>`,
+          )}
+        </select></label
+      >
+      <label
         >Connection ID<input
           name="client"
           maxlength="400"
@@ -163,7 +179,7 @@ export function historyPage(
       /></label>
       <label
         >Outcome<select name="outcome">
-          ${["", "done", "not_done", "unknown"].map((value) => html`<option value="${value}" ${outcome === value ? "selected" : ""}>${value.replaceAll("_", " ") || "All outcomes"}</option>`)}
+          ${["", "done", "not_done", "unknown", "allowed", "denied", "accepted", "unconfirmed", "confirmed", "approved", "locked", "rejected", "owner_declined"].map((value) => html`<option value="${value}" ${outcome === value ? "selected" : ""}>${value.replaceAll("_", " ") || "All outcomes"}</option>`)}
         </select></label
       >
       <button type="submit">Search</button>
@@ -172,7 +188,7 @@ export function historyPage(
       Times in UTC. Accepted means a mediator acknowledged a notice. Delivery to
       a person remains unverified.
     </p>
-    ${history.rows.length ? "" : html`<p>No matching commands.</p>`}
+    ${history.rows.length ? "" : html`<p>No matching entries.</p>`}
     ${history.rows.map(
       (row) =>
         html`<details class="command">
@@ -184,23 +200,32 @@ export function historyPage(
           <dl>
             <dt>Household</dt>
             <dd>${row.home}</dd>
-            <dt>Command</dt>
-            <dd>${row.id}</dd>
-            <dt>Advance notice</dt>
-            <dd>${row.advance}</dd>
-            <dt>Original outcome</dt>
-            <dd>${row.outcome}</dd>
-            <dt>Outcome notice</dt>
-            <dd>${row.after}</dd>
-            <dt>Connector report</dt>
-            <dd>
-              ${row.reported}
-              ${row.reportedAt ? new Date(row.reportedAt).toISOString() : ""}
-            </dd>
+            ${
+              "reference" in row
+                ? html`<dt>Sequence</dt>
+                    <dd>${row.id}</dd>
+                    <dt>Subject</dt>
+                    <dd>${row.subject}</dd>
+                    <dt>Reference</dt>
+                    <dd>${row.reference}</dd>`
+                : html`<dt>Command</dt>
+                    <dd>${row.id}</dd>
+                    <dt>Advance notice</dt>
+                    <dd>${row.advance}</dd>
+                    <dt>Original outcome</dt>
+                    <dd>${row.outcome}</dd>
+                    <dt>Outcome notice</dt>
+                    <dd>${row.after}</dd>
+                    <dt>Connector report</dt>
+                    <dd>
+                      ${row.reported}
+                      ${row.reportedAt ? new Date(row.reportedAt).toISOString() : ""}
+                    </dd>`
+            }
           </dl>
         </details>`,
     )}
-    ${older ? html`<a href="/admin?${new URLSearchParams({ client, outcome }).toString()}#activity">Newest entries</a> · ` : ""}
+    ${older ? html`<a href="/admin?${new URLSearchParams({ client, outcome, category }).toString()}#activity">Newest entries</a> · ` : ""}
     ${next ? html`<a href="/admin?${next.toString()}#activity">Older entries</a>` : "End of results"}
   </section>`;
 }

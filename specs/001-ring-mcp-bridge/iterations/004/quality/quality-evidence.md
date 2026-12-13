@@ -148,3 +148,22 @@ SQLite and fake-provider tests cover persisted control restrictions, revocation 
 ### V02 — provisional cost evidence, 13 December 2026
 
 Azure Cost Management daily PreTaxCost for the bridge resource group in November totaled USD 12.005647 across 18 usage dates, 13–30 November inclusive. This is below USD 30 for the observed partial month. Usage dates alone do not establish uptime or reconcile the closed invoice. Invoice reconciliation and the other field checks remain open.
+
+### V02 — soak and clocks, 13 December 2026
+
+For the unique bridge App Service in the deployment resource group, 10,085 AppServiceConsoleLogs bridge_health_sample records fall within the seven days starting 2026-11-30 21:27:34 UTC. The first was 1.593 seconds after the start and the last 5.628 seconds before the end. The maximum interval was 92.909 seconds. No sample reported Ring session lost. On 6 December, 16:45–16:47 UTC, three samples reported the home offline, up to 284.945 seconds. At 16:48 UTC the session was unavailable. All other session samples were OK. This corroborates continuity of reporting. The owner still needs to confirm whether any manual login occurred.
+
+On 13 December three interleaved read-only measurements compared UTC milliseconds from the trusted VM via SSH with the HTTP Date of the deployed core liveness endpoint. Subtracting the local request intervals and allowing one second of HTTP quantization gave an intersection of −269 to +424 ms (VM minus HTTPS). This bounds current host versus HTTP clock offset only. A front end can supply Date. No simultaneous application timestamps from the end of the soak were available.
+
+Open evidence includes ten owner-observed delivery timings, the matching bridge p95, actual alert email arrival alongside SMS within 15 minutes, login confirmation, end-of-soak clock evidence and invoice reconciliation. V03 still requires the owner's scheduled restart with both clients. No restart was performed.
+
+## A01 · Audit and operational alerts, 13 December 2026
+
+Control claims, confirmations, notices, original outcomes and connector reports use the command ID. The reconnect scenario records unknown followed by a separate successful report. An acknowledgement from a mediator says nothing about human receipt. Media distinguishes owner playback from a receiver operation. Household edits, connection changes, grant changes, enrollment, PIN setup and attempts have separate security or configuration entries. The audit stores identifiers and dispositions. The OAuth test compares creation and revocation references and rejects copied bearer or payload data.
+
+- SQLite tests covered expiry by retention class, validation after trimming a prefix, modified data, tail deletion and the absence of a copy cursor for local mode. See [chain and archive tests](../../../../../bridge/test/core-access/audit-integrity.test.ts).
+- A simulated loss of acknowledgement after an append left the cursor behind. Restart matched the existing bytes and advanced without duplication. A separate [adapter test](../../../../../bridge/test/core-access/audit-append.test.ts) checked the exact append offset after a partial batch, a repeated batch and refusal of conflicting bytes.
+- The monitor reported lag above 3,600,000 ms during an interrupted copy and reported mismatched bytes on the next daily comparison. The health tests supply the lost Ring session sample. The [Azure rule](../../../../../infra/modules/bridge-health.kql) uses those fields alongside the existing offline and backlog checks. The Bicep build passed locally. No live alert, policy, connector or equipment changes were made.
+- Daily verification checks the retained prefix against its anchor and the two hybrid archive streams. Pre-migration event rows precede verification. Pilot retention policies are unlocked. Review the [deployment conditions](../../../../../infra/README.md#check-the-audit-copy-before-rollout) before release. The storage identity's existing media permissions remain broad. A live Azure check of the retention policies, append conditions and alert evaluation is outstanding. The SQL Server matrix was skipped locally.
+
+Final local run with coverage passed 1,837 tests with 209 skipped. Coverage was 94.14% of lines and 87.20% of branches. Browser suite passed 156 tests. The 87 contract checks passed against baseline 77cf043. TypeScript, full ESLint, Prettier, dependency checks and Markdown lint passed. These results do not replace Claude's review of the new implementation.

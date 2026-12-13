@@ -70,6 +70,30 @@ async function expectStoreError(
 requireSqlServerInCi();
 
 describeStoreMatrix("Grants", (store) => {
+  it("links grant creation to revocation without copying a bearer or payload into the audit", async () => {
+    const { grants, layer } = await setUp();
+    const grant = "synthetic-consent";
+    await grants.upsert(
+      "Grant",
+      grant,
+      { accountId: "owner", clientId: "demo-client", privateField: TOKEN },
+      HOUR_S,
+      never(),
+    );
+    await grants.revokeGrant(grant, never());
+    const rows = await layer.all(
+      {
+        sql: "SELECT * FROM audit_entry WHERE chain='audit-1y' ORDER BY seq",
+        params: {},
+      },
+      never(),
+    );
+    expect(rows.map((r) => r.action)).toEqual(["grant_saved", "grant_revoked"]);
+    expect(rows[0]?.client_id).toBe("demo-client");
+    expect(rows[0]?.event_id).toBe(rows[1]?.event_id);
+    expect(JSON.stringify(rows)).not.toContain(TOKEN);
+    expect(JSON.stringify(rows)).not.toContain(grant);
+  });
   async function setUp(): Promise<{
     grants: GrantsStore;
     layer: QueryLayer;

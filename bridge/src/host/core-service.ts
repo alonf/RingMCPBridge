@@ -100,7 +100,9 @@ const READINESS_DATABASE_TIMEOUT_MS = 2_000;
 const DOWNLOAD_SHUTDOWN_TIMEOUT_MS = 30_000;
 
 /** What the core service is made over. */
+import { AuditMonitor, type AuditArchive } from "../core/access/audit/index.ts";
 export interface CoreServiceResources {
+  readonly auditArchive?: AuditArchive;
   readonly mediaObjects?: MediaObjects;
   readonly eventMediaSource?: EventMediaSource;
   /** The core's database, not yet migrated. Closed by `stop`. */
@@ -153,6 +155,7 @@ export async function startCoreService(
   const signal = new AbortController().signal;
   const publicUrl = settings.core.publicUrl;
   await runMigrations(store, CORE_MIGRATIONS, { clock }, signal);
+  const monitor = new AuditMonitor(store, clock, resources.auditArchive);
   const core = assembleCore({
     ...(resources.mediaObjects && { mediaObjects: resources.mediaObjects }),
     store,
@@ -160,7 +163,7 @@ export async function startCoreService(
     logger,
     settings,
     reportMonitorSample: (sample) => {
-      logger.heartbeat(sample);
+      logger.heartbeat({ ...sample, ...monitor.sample() });
     },
     ...(resources.leaseHolder === undefined
       ? {}
@@ -526,6 +529,11 @@ export async function startCoreService(
 
   let stopping: Promise<void> | undefined;
   core.start();
+  const tick = () => {
+    if (core.links.serving) void monitor.run();
+  };
+  const cancelAudit = clock.every(60000, tick);
+  tick();
   const address = await listen(server, settings.core.port);
   logger.info("bridge_started", { mode: "core" });
 
@@ -535,6 +543,8 @@ export async function startCoreService(
     readiness,
     stop: () => {
       stopping ??= (async () => {
+        cancelAudit();
+        await monitor.stop();
         keys.stop();
         await mcp.stop();
         await delivery.stop();

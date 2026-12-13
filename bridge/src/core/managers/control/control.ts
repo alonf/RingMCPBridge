@@ -1,3 +1,4 @@
+import { recordAudit } from "../../access/audit/index.ts";
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import type { DisarmPolicy } from "./disarm-policy.ts";
 import { z } from "zod";
@@ -130,7 +131,15 @@ export interface ControlOptions {
     client: string,
   ) => { allowed: true } | { allowed: false; retryAfterS: number };
 }
-function claimCommand(
+function identity(c: Claims) {
+  return {
+    client: c.client,
+    subject: c.owner,
+    reference: c.id,
+    location: c.home,
+  };
+}
+async function claimCommand(
   tx: SqlSession,
   claim: Claims,
   outcome: "unknown" | "not_done",
@@ -138,7 +147,7 @@ function claimCommand(
   signal: AbortSignal,
   connectorKey?: string,
 ) {
-  return tx.run(
+  const count = await tx.run(
     upsertStatement(tx.dialect, {
       table: "control_command",
       key: ["command_id"],
@@ -159,6 +168,38 @@ function claimCommand(
     }),
     signal,
   );
+  if (count) {
+    const automatic = "automatic" in claim && claim.automatic;
+    await recordAudit(
+      tx,
+      {
+        ...identity(claim),
+        kind: "control",
+        ts: at,
+        action: claim.action,
+        result:
+          outcome === "not_done"
+            ? outcome
+            : automatic
+              ? "automatic"
+              : "claimed",
+      },
+      signal,
+    );
+    if (!automatic && outcome !== "not_done")
+      await recordAudit(
+        tx,
+        {
+          ...identity(claim),
+          kind: "confirmation",
+          ts: at,
+          action: claim.action,
+          result: "confirmed",
+        },
+        signal,
+      );
+  }
+  return count;
 }
 export class Control {
   private readonly options: ControlOptions;
@@ -523,8 +564,8 @@ export class Control {
       return (
         this.disarm?.approve(id, owner, target.home, pin ?? "", signal) ?? false
       );
-    return (
-      (await this.options.store.run(
+    return this.options.store.transaction(async (tx) => {
+      const changed = await tx.run(
         {
           sql: "UPDATE arm_owner_decision SET decision=@decision WHERE command_id=@id AND owner_id=@owner AND decision=@pending AND expires_at>@now",
           params: {
@@ -538,8 +579,24 @@ export class Control {
           },
         },
         signal,
-      )) === 1
-    );
+      );
+      if (changed !== 1) return false;
+      await recordAudit(
+        tx,
+        {
+          kind: "confirmation",
+          reference: id,
+          subject: owner,
+          client: target.client,
+          location: target.home,
+          action: target.disarm ? "disarm" : "arm_home",
+          result: approve ? "owner_approved" : "owner_declined",
+          ts: this.options.clock.now(),
+        },
+        signal,
+      );
+      return true;
+    }, signal);
   }
   #verify(caller: ControlCaller, token: string, key: Buffer) {
     const [body, mac, extra] = token.split(".");
@@ -722,13 +779,25 @@ export class Control {
         })
       : undefined;
     if (advance)
-      await store.run(
-        {
+      await store.transaction(async (tx) => {
+        const writeSignal = AbortSignal.timeout(10000);
+        const update = {
           sql: "UPDATE control_command SET advance_notice=@notice,advance_notice_at=@at WHERE command_id=@id",
           params: { notice: advance, id: c.id, at: advanceAt },
-        },
-        AbortSignal.timeout(10000),
-      );
+        };
+        await tx.run(update, writeSignal);
+        await recordAudit(
+          tx,
+          {
+            ...identity(c),
+            kind: "notice",
+            ts: update.params.at,
+            action: "advance_notice",
+            result: update.params.notice,
+          },
+          writeSignal,
+        );
+      }, AbortSignal.timeout(10000));
     const deadline = started + EXECUTE_MS;
     const controller = new AbortController();
     const timeout = Promise.withResolvers<"unknown">();
@@ -788,13 +857,25 @@ export class Control {
       outcome = "unknown";
     } finally {
       cancel();
-      await store.run(
-        {
+      await store.transaction(async (tx) => {
+        const writeSignal = AbortSignal.timeout(10000);
+        const update = {
           sql: "UPDATE control_command SET outcome=@outcome,updated_at=@at WHERE command_id=@id",
           params: { id: c.id, outcome, at: clock.now() },
-        },
-        AbortSignal.timeout(10000),
-      );
+        };
+        await tx.run(update, writeSignal);
+        await recordAudit(
+          tx,
+          {
+            ...identity(c),
+            kind: "control",
+            ts: update.params.at,
+            action: "outcome",
+            result: update.params.outcome,
+          },
+          writeSignal,
+        );
+      }, AbortSignal.timeout(10000));
     }
     if (automatic && advance) {
       const outcomeAt = clock.now();
@@ -810,13 +891,25 @@ export class Control {
           advance_notice: advance,
         },
       });
-      await store.run(
-        {
+      await store.transaction(async (tx) => {
+        const writeSignal = AbortSignal.timeout(10000);
+        const update = {
           sql: "UPDATE control_command SET outcome_notice=@notice,outcome_notice_at=@at WHERE command_id=@id",
           params: { notice: after, id: c.id, at: outcomeAt },
-        },
-        AbortSignal.timeout(10000),
-      );
+        };
+        await tx.run(update, writeSignal);
+        await recordAudit(
+          tx,
+          {
+            ...identity(c),
+            kind: "notice",
+            ts: update.params.at,
+            action: "outcome_notice",
+            result: update.params.notice,
+          },
+          writeSignal,
+        );
+      }, AbortSignal.timeout(10000));
       return {
         zone,
         data: {

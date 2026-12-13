@@ -35,8 +35,8 @@ The plan approval covered the [3 December amendment and 4 December clarification
 | C02 | Support explicit automatic Arm and before/after notice outcomes | FR-023, FR-024, FR-030, FR-035 | US4 | 2 | Implementer | bridge/src/core/** | done | Codex | — | — |
 | C03 | Protect private Disarm, enforce lockout, cancel on restart | FR-027, FR-028, FR-041, FR-045 | US5 | 5 | Implementer | bridge/src/** | done | Codex | — | — |
 | U01 | Extend owner admin, PIN management, revoke, effective rights and audit search | FR-031, FR-036, FR-039, FR-040, FR-041 | US5, US6 | 4 | Implementer | bridge/src/core/** | done | Codex | — | — |
-| A01 | Record attributed control and security events, verify chain, ship write-once copy and alert on failure | FR-035, FR-043 | US4, US6 | 6 | Implementer | bridge/src/**, infra/** | planned | Codex | — | — |
-| V02 | Collect original V02 field evidence | FR-009, FR-042, FR-043, SC-001, SC-003, SC-010, SC-011 | US2, US6 | 2 | Implementer | specs/**/quality/** | planned | Codex | — | — |
+| A01 | Record attributed control and security events, verify chain, ship write-once copy and alert on failure | FR-035, FR-043 | US4, US6 | 6 | Implementer | bridge/src/**, infra/** | done | Codex | — | — |
+| V02 | Collect original V02 field evidence | FR-009, FR-042, FR-043, SC-001, SC-003, SC-010, SC-011 | US2, US6 | 2 | Implementer | specs/**/quality/** | in-progress | Codex | — | — |
 | V03 | Measure ChatGPT and Claude catch-up independently after an owner-scheduled restart | FR-011, FR-042 | US2 | 1 | Implementer | specs/**/quality/** | planned | Codex | — | — |
 | V04 | Exercise 64-stream saturation and exact 32 MiB clip acceptance | FR-010, FR-018, FR-020 | US2, US3 | 2 | Implementer | bridge/test/** | done | Codex | — | — |
 | V05 | Reproduce three carried advisory cases and record dispositions | FR-010, FR-020, FR-035, FR-039 | US2, US3, US6 | 2 | Implementer | bridge/test/** | done | Codex | — | — |

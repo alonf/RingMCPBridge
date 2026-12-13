@@ -255,6 +255,12 @@ const EXPECTED_TABLES: Readonly<
   audit_chain: [
     ["chain", true],
     ["next_seq", true],
+    ["head_hash", false],
+    ["base_hash", false],
+    ["base_seq", false],
+    ["copied_seq", false],
+    ["last_day", false],
+    ["next_byte", false],
   ],
   audit_entry: [
     ["chain", true],
@@ -268,6 +274,10 @@ const EXPECTED_TABLES: Readonly<
     ["action", false],
     ["result", false],
     ["ts", true],
+    ["prev_hash", false],
+    ["entry_hash", false],
+    ["archive_day", false],
+    ["archive_byte", false],
   ],
   webhook_subscription: [
     ["sub_id", true],

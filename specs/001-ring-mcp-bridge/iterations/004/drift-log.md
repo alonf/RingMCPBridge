@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 3
-**Resolution rate**: 3/3 dispositions recorded. Verification of the revised Arm rule remains pending.
+**Total drift events**: 4
+**Resolution rate**: 4/4 dispositions recorded. Live Arm verification remains pending.
 **Specification drift**: DRIFT-004-02 amends FR-023 and FR-030 for Away to Home.
 
 ## Events
@@ -55,6 +55,12 @@
 - **Observed**: At `53c4143`, the before-implement sync refused with `iteration-state-truth-gate`. The state page showed `before-implement` while the authority record showed `tasks` and no pending crossing.
 - **Resolution**: On 7 December 2026 Alon authorized the correction with “Set iteration 004 Current Phase to tasks and retry once”. Changed only the Current Phase line in the state page, from `before-implement` to `tasks`.
 - **Class closure**: The existing state-truth gate detects a mismatch before opening the crossing. This records authorization for one sync retry.
+
+### DRIFT-004-04 — Audit anchor and archive progress representation
+
+- **Observed**: On 13 December the A01 implementation of FR-035 and SC-009 reused the locked audit_chain counter row. The feature data model describes an audit_anchor table and per-entry shipped flags.
+- **Resolution**: Keep the sequence and hash immediately before the oldest retained entry in the counter row. Advance the copied sequence only after matching or appending the entire contiguous batch. Store UTC day and byte position with the hashed entry so a lost acknowledgement cannot duplicate a prefix. Legacy event entries stay readable with no claim of historical verification. No change to the retention periods or local-mode cloud exclusion.
+- **Class closure**: The migration contract checks nullable additions in both dialects. Retention, missing tails, altered entries, interrupted appends, conflicting bytes and local mode have regression coverage. Azure policy behavior and the SQL Server matrix still require independent verification.
 
 ### Resolution Strategies (Unused)
 
