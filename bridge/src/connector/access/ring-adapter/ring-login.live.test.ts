@@ -158,6 +158,20 @@ describe("the live Ring sign-in", () => {
     expect(seen).toHaveLength(1);
   });
 
+  it("refuses a wrapped token containing only whitespace after 2FA", async () => {
+    const seen = ringAnswers(
+      answer(412, {}),
+      answer(200, { access_token: "a", refresh_token: "  ", expires_in: 3600 }),
+    );
+    const signIn = login();
+    await signIn.begin(EMAIL, new Secret(PASSWORD));
+
+    await expect(signIn.complete("123456")).rejects.toMatchObject({
+      kind: "refused",
+    });
+    expect(seen).toHaveLength(2);
+  });
+
   it("asks for a code with its own words when Ring does not say where it went", async () => {
     ringAnswers(answer(412, {}));
 
