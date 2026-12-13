@@ -3,6 +3,12 @@ import {
   confirmActionTool,
 } from "../../../contract/index.ts";
 import type { McpServer, CallToolResult } from "@modelcontextprotocol/server";
+import { z } from "zod";
+import {
+  CLIENT_CAPABILITIES_META_KEY,
+  inputRequired,
+  inputResponse,
+} from "@modelcontextprotocol/server";
 import type { Clock } from "../../../utilities/clock/index.ts";
 import { formatUtc, formatInTimeZone } from "../../../utilities/clock/index.ts";
 import {
@@ -13,6 +19,11 @@ import {
 import { listedOnly } from "./listed-input.ts";
 import { errorResult } from "./read-tools.ts";
 
+const urlElicitation = z.object({
+  [CLIENT_CAPABILITIES_META_KEY]: z.object({
+    elicitation: z.object({ url: z.object({}) }),
+  }),
+});
 const prepare = prepareActionTool.input;
 const confirm = confirmActionTool.input;
 /** Register the interactive action supported by this connector for the authenticated owner. */
@@ -23,6 +34,7 @@ export function registerControl(
   stillAuthorized: (needsControl?: boolean) => Promise<boolean>,
   canControl: boolean,
   clock: Clock,
+  modern: boolean,
 ) {
   const reply = async (
     work: () => Promise<{ zone: string; data: Record<string, unknown> }>,
@@ -83,18 +95,36 @@ export function registerControl(
       outputSchema: prepareActionTool.reply,
       inputSchema: listedOnly(prepare),
     },
-    (raw, ctx) => {
+    async (raw, ctx) => {
       const parsed = prepare.safeParse(raw);
-      if (!parsed.success) return Promise.resolve(bad());
+      if (!parsed.success) return bad();
+      const state = ctx.mcpReq.requestState();
+      const responses = ctx.mcpReq.inputResponses;
+      const response = inputResponse(responses, "owner");
+      const resuming =
+        state !== undefined ||
+        responses !== undefined ||
+        !!ctx.mcpReq.droppedInputResponseKeys?.length;
+      const urlCapable =
+        modern && urlElicitation.safeParse(ctx.mcpReq.envelope).success;
       const { action, location_id, device_id, execution, auto_off_s } =
         parsed.data;
+      const resume =
+        urlCapable &&
+        action === "arm_home" &&
+        typeof state === "string" &&
+        state.length <= 8192 &&
+        response.kind === "elicit"
+          ? { token: state, action: response.action }
+          : undefined;
+      if (resuming && !resume) return bad();
       if (action === "light_on" || action === "light_off") {
         if (
           !device_id ||
           execution === "automatic" ||
           (action === "light_off" && auto_off_s !== undefined)
         )
-          return Promise.resolve(bad());
+          return bad();
         return reply(() =>
           control.prepareLight(
             caller,
@@ -108,8 +138,8 @@ export function registerControl(
         );
       }
       if (!location_id || device_id !== undefined || auto_off_s !== undefined)
-        return Promise.resolve(bad());
-      return reply(() =>
+        return bad();
+      const result = await reply(() =>
         control.prepare(
           caller,
           location_id,
@@ -117,8 +147,28 @@ export function registerControl(
           execution ?? "interactive",
           ctx.mcpReq.signal,
           stillAuthorized,
+          resume,
         ),
       );
+      if (resuming || !urlCapable || result.isError) return result;
+      const prepared = prepareActionTool.reply.parse(
+        result.structuredContent,
+      ).data;
+      if (
+        prepared.status !== "awaiting_confirmation" ||
+        !prepared.confirmation_url
+      )
+        return result;
+      return inputRequired({
+        requestState: prepared.token,
+        inputRequests: {
+          owner: inputRequired.elicitUrl({
+            message:
+              "Review the Away to Home change on the bridge and approve or decline it there.",
+            url: prepared.confirmation_url,
+          }),
+        },
+      });
     },
   );
   server.registerTool(

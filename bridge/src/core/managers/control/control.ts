@@ -13,6 +13,7 @@ import type {
   ArmOutcome,
 } from "../../../connector/clients/core-link/messages/index.ts";
 type ErrorCode =
+  | "HUMAN_DECLINED"
   | "ACTION_DISABLED"
   | "CONFIRMATION_INVALID"
   | "RATE_LIMITED"
@@ -190,8 +191,19 @@ export class Control {
     execution: "interactive" | "automatic",
     signal: AbortSignal,
     stillAuthorized?: () => Promise<boolean>,
+    resume?: { token: string; action: "accept" | "decline" | "cancel" },
   ) {
     const key = await this.#key(signal);
+    const prior = resume && this.#verify(caller, resume.token, key);
+    if (
+      prior &&
+      (prior.action !== "arm_home" ||
+        prior.source !== "away" ||
+        prior.home !== home ||
+        prior.action !== action ||
+        (prior.automatic === true) !== (execution === "automatic"))
+    )
+      throw invalid();
     const household = await this.options.household(home, signal);
     if (!this.options.session()?.supportsControl(action) || !household)
       throw new ControlRefusal(
@@ -201,6 +213,16 @@ export class Control {
     const { mode: source, zone } = household;
     const destination = action === "arm_away" ? "away" : "home";
     const ownerRequired = action === "arm_home" && source === "away";
+    if (prior && !ownerRequired) {
+      await this.options.store.run(
+        {
+          sql: "DELETE FROM arm_owner_decision WHERE command_id=@id",
+          params: { id: prior.id },
+        },
+        signal,
+      );
+      throw invalid();
+    }
     const plan = {
       action,
       location_id: home,
@@ -217,7 +239,7 @@ export class Control {
     if (source === destination)
       return { zone, data: { status: "no_change", plan } };
     const now = this.options.clock.now();
-    const claim: Claims = {
+    const claim: Claims = prior ?? {
       ...caller,
       ...(execution === "automatic" && { automatic: true as const }),
       source,
@@ -227,16 +249,47 @@ export class Control {
       issued: now,
       expires: now + CONFIRM_MS,
     };
-    if (execution === "automatic" && !ownerRequired) {
+    // An MCP accept signals intent to open the URL. The independent
+    // decision is consumed atomically with the command claim in #execute.
+    let approved = false;
+    if (prior) {
+      const row = await this.options.store.get(
+        {
+          sql: "SELECT decision FROM arm_owner_decision WHERE command_id=@id AND owner_id=@owner AND client_id=@client AND location_id=@home AND expires_at>@now",
+          params: {
+            id: prior.id,
+            owner: caller.owner,
+            client: caller.client,
+            home,
+            now,
+          },
+        },
+        signal,
+      );
+      if (!row) throw invalid();
+      if (resume.action !== "accept" || row.decision === "declined") {
+        await this.options.store.run(
+          {
+            sql: "DELETE FROM arm_owner_decision WHERE command_id=@id",
+            params: { id: prior.id },
+          },
+          signal,
+        );
+        throw new ControlRefusal(
+          "HUMAN_DECLINED",
+          "The approval request was declined or cancelled.",
+        );
+      }
+      approved = row.decision === "approved";
+    }
+    if (approved || (execution === "automatic" && !ownerRequired)) {
       if (!stillAuthorized)
         throw new ControlRefusal(
           "ACTION_DISABLED",
-          "Automatic arming is unavailable.",
+          "Arm authorization is unavailable.",
         );
       const result = await this.#execute(claim, stillAuthorized, signal);
-      if (!("advance_notice" in result.data)) throw invalid();
-      const { command_id, outcome, advance_notice, outcome_notice } =
-        result.data;
+      const { command_id, outcome } = result.data;
       return {
         zone,
         data: {
@@ -244,12 +297,14 @@ export class Control {
           plan,
           command_id,
           outcome,
-          advance_notice,
-          outcome_notice,
+          ...("advance_notice" in result.data && {
+            advance_notice: result.data.advance_notice,
+            outcome_notice: result.data.outcome_notice,
+          }),
         },
       };
     }
-    if (ownerRequired)
+    if (ownerRequired && !prior)
       await this.options.store.transaction(async (tx) => {
         await tx.run(
           {
@@ -279,7 +334,7 @@ export class Control {
       data: {
         status: "awaiting_confirmation",
         plan,
-        token: signPlan(claim, key),
+        token: resume?.token ?? signPlan(claim, key),
         ...(ownerRequired && {
           confirmation_url: new URL(
             "/admin/confirm/" + claim.id,
@@ -409,8 +464,7 @@ export class Control {
       )) === 1
     );
   }
-  async #verify(caller: ControlCaller, token: string, signal: AbortSignal) {
-    const key = await this.#key(signal);
+  #verify(caller: ControlCaller, token: string, key: Buffer) {
     const [body, mac, extra] = token.split(".");
     if (
       !body ||
@@ -444,7 +498,7 @@ export class Control {
     stillAuthorized: (needsControl?: boolean) => Promise<boolean>,
     signal: AbortSignal,
   ) {
-    const c = await this.#verify(caller, token, signal);
+    const c = this.#verify(caller, token, await this.#key(signal));
     return this.#execute(c, stillAuthorized, signal);
   }
 

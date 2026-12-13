@@ -1,4 +1,8 @@
 import type { SetCameraLight } from "../../src/connector/managers/execute/index.ts";
+import {
+  Client,
+  StreamableHTTPClientTransport,
+} from "@modelcontextprotocol/client";
 import { randomBytes } from "node:crypto";
 import { afterEach, expect, it, vi } from "vitest";
 import { SystemClock } from "../../src/utilities/clock/index.ts";
@@ -8,7 +12,7 @@ import {
   generateSigningKey,
   signingKeyDocument,
 } from "../../src/core/clients/issuer/index.ts";
-import { connectOverHttp } from "../support/index.ts";
+import { connectOverHttp, eraOptions } from "../support/index.ts";
 import {
   eventually,
   OTHER_AGENT,
@@ -669,4 +673,86 @@ it("lets read, media and control clients request automatic arming while preservi
       advance_notice: "unconfirmed",
     });
   }
+}, 60000);
+
+it("resumes a modern Away to Home prompt only with independent approval on the owner page", async () => {
+  const { core, endpoint, accessToken, armHome, signal } = await setupArm(true);
+  const client = new Client(
+    { name: "approval-test", version: "1" },
+    {
+      ...eraOptions("modern"),
+      capabilities: { elicitation: { url: {} } },
+    },
+  );
+  let decision: "accept-only" | "decline" | "approve" = "accept-only";
+  const urls: string[] = [];
+  client.setRequestHandler("elicitation/create", async (request) => {
+    if (request.params.mode !== "url") throw new Error("Expected URL mode");
+    const link = new URL(request.params.url);
+    expect(link.origin).toBe(core.url);
+    expect(link.pathname).toMatch(/^\/admin\/confirm\//);
+    urls.push(link.href);
+    if (decision === "decline") return { action: "decline" as const };
+    if (decision === "approve") {
+      const cookie = await browserOwnerSession(core, link.href);
+      const page = await fetch(link, { headers: { cookie } });
+      const html = await page.text();
+      expect(html).toContain("Test cottage");
+      expect(html).toContain("Away to Home");
+      const csrf = /name="form_token" value="([^"]+)"/.exec(html)?.[1];
+      if (!csrf) throw new Error("Missing form token");
+      const submission = await fetch(link, {
+        method: "POST",
+        headers: { cookie, origin: core.url },
+        body: new URLSearchParams({ form_token: csrf, decision: "approve" }),
+        redirect: "manual",
+      });
+      expect(submission.ok).toBe(true);
+      expect(armHome).not.toHaveBeenCalled();
+    }
+    return { action: "accept" as const };
+  });
+  await client.connect(
+    new StreamableHTTPClientTransport(endpoint, {
+      requestInit: { headers: { authorization: "Bearer " + accessToken } },
+    }),
+  );
+  cleanups.push(() => client.close());
+  await vi.waitFor(
+    async () => {
+      expect(
+        (await core.running.core.state.health(signal))?.ring_session_status,
+      ).toBe("ok");
+    },
+    { timeout: 25000 },
+  );
+  const request = () =>
+    client.callTool({
+      name: "prepare_action",
+      arguments: {
+        action: "arm_home",
+        location_id: "away",
+        execution: "automatic",
+      },
+    });
+  const pending = await request();
+  expect(urls).toHaveLength(1);
+  expect(pending.structuredContent).toMatchObject({
+    data: { status: "awaiting_confirmation", confirmation_url: urls[0] },
+  });
+  decision = "decline";
+  expect((await request()).structuredContent).toMatchObject({
+    error: { code: "HUMAN_DECLINED" },
+  });
+  expect(armHome).not.toHaveBeenCalled();
+  decision = "approve";
+  expect((await request()).structuredContent).toMatchObject({
+    data: {
+      status: "executed",
+      outcome: "done",
+      plan: { action: "arm_home", source_mode: "away", location_id: "away" },
+    },
+  });
+  expect(new Set(urls).size).toBe(3);
+  expect(armHome.mock.calls.map(([id]) => id)).toEqual(["away"]);
 }, 60000);

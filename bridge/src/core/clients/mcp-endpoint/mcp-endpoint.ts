@@ -490,6 +490,7 @@ export class McpEndpoint {
         },
         auth.scopes.includes("control"),
         this.#dependencies.clock,
+        context.era === "modern",
       );
     if (media && clientId && auth?.scopes.includes("media"))
       registerMediaTool(

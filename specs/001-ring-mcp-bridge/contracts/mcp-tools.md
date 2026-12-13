@@ -303,6 +303,7 @@ How a client confirms (IA §Rules 6, IA D8):
 
 - **With elicitation:** the bridge asks the owner directly. For Away to Home the owner-verification rule below also applies. On accept, `prepare_action` returns the result; on decline, `HUMAN_DECLINED`.
 - **Away to Home (interactive or automatic):** show both modes and the named household. Accept an in-client response only when the bridge can verify that the signed-in owner supplied it independently of the calling agent. Otherwise return `awaiting_confirmation` with the private page link. Opening it does nothing. An explicit, protected submission by the same freshly signed-in owner records approval for this exact request. No PIN is needed. If neither route is available, send nothing.
+- **Away to Home with URL elicitation:** A 2026-07-28 client advertising `elicitation.url` receives an `input_required` response containing the private URL and signed request state. On retry, echo that state with the same household, action and execution mode. An `accept` response only signals intent to open the URL. If the owner has yet to submit a decision, the bridge returns the original `awaiting_confirmation` plan and expiry. After approval, a retry or `confirm_action` can consume that decision once. Decline or cancellation ends the request with `HUMAN_DECLINED`. Clients without this capability receive the private link directly.
 - **Without elicitation for other tier-a actions:** the agent shows the summary to the owner, then calls `confirm_action`.
 - **Disarm (004):**
   - switch off: `ACTION_DISABLED`;

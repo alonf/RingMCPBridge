@@ -74,6 +74,10 @@ After the core and home connector run matching releases that support controls, c
 
 Check that `ring-bridge-start` passes both settings to Docker. On older VMs, update the launcher's Docker arguments from [the VM setup script](home/new-connector-vm.ps1) before restarting the connector. An image upgrade alone leaves the installed launcher in place. Run `ring-bridge-start`, check `get_health`, then inspect authenticated `tools/list` for `prepare_action` and `confirm_action`. If a command reports an unknown outcome, check the current device state before issuing another command.
 
+### Approve a change from Away to Home
+
+Check the household and both modes on the private bridge page, sign in when prompted, and approve or decline within two minutes. A compatible MCP client can offer to open the page and resume the request. If it returns `awaiting_confirmation`, finish the same request with `confirm_action` after approval. Opening the link alone leaves the alarm unchanged. Other clients receive a link to the same page.
+
 ### Receive automatic arming notices
 
 Agents and other services with read access can subscribe to signed `ring.event` webhooks or use the authenticated MCP event stream. Each mediator can relay notices through its own channel. Use `get_events` with a saved cursor for catch-up. Match the household by `location_id`, correlate both events by `control.command_id`, and deduplicate by `event_id`.

@@ -57,6 +57,32 @@ describeStoreMatrix("owner approval for Arm Home", (backend) => {
       control.confirm(caller, token, () => Promise.resolve(true), signal);
     try {
       await runMigrations(store, CORE_MIGRATIONS, { clock }, signal);
+      const prompt = await prepare("automatic");
+      const retry = (token: string, home = "loc", automatic = true) =>
+        control.prepare(
+          caller,
+          home,
+          "arm_home",
+          automatic ? "automatic" : "interactive",
+          signal,
+          () => Promise.resolve(true),
+          { token, action: "accept" },
+        );
+      const rejected = { code: "CONFIRMATION_INVALID" };
+      await expect(retry(prompt.token, "other")).rejects.toMatchObject(
+        rejected,
+      );
+      await expect(retry(prompt.token, "loc", false)).rejects.toMatchObject(
+        rejected,
+      );
+      await expect(retry(prompt.token + "x")).rejects.toMatchObject(rejected);
+      await expect(retry(prompt.token)).resolves.toMatchObject({
+        data: { status: "awaiting_confirmation", token: prompt.token },
+      });
+      mode = "disarmed";
+      await expect(retry(prompt.token)).rejects.toMatchObject(rejected);
+      mode = "away";
+      await expect(retry(prompt.token)).rejects.toMatchObject(rejected);
       const declined = await prepare("automatic");
       expect(
         await control.decide(declined.id, "another owner", true, signal),
@@ -67,6 +93,9 @@ describeStoreMatrix("owner approval for Arm Home", (backend) => {
       expect(
         await control.decide(declined.id, caller.owner, true, signal),
       ).toBe(false);
+      await expect(retry(declined.token)).rejects.toMatchObject({
+        code: "HUMAN_DECLINED",
+      });
       await expect(confirm(declined.token)).rejects.toMatchObject({
         code: "CONFIRMATION_INVALID",
       });
@@ -128,6 +157,18 @@ describeStoreMatrix("owner approval for Arm Home", (backend) => {
         code: "CONFIRMATION_INVALID",
       });
       expect(send).toHaveBeenCalledTimes(1);
+      mode = "away";
+      const approved = await prepare();
+      expect(
+        await control.decide(approved.id, caller.owner, true, signal),
+      ).toBe(true);
+      await expect(retry(approved.token, "loc", false)).resolves.toMatchObject({
+        data: { status: "executed", outcome: "done" },
+      });
+      await expect(retry(approved.token, "loc", false)).rejects.toMatchObject(
+        rejected,
+      );
+      expect(send).toHaveBeenCalledTimes(2);
     } finally {
       await store.close();
     }
