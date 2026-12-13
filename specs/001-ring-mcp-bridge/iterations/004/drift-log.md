@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 4
-**Resolution rate**: 4/4 dispositions recorded. Live Arm verification remains pending.
+**Total drift events**: 6
+**Resolution rate**: 4/6 dispositions recorded. The review launch and the dependency exception remain open. Live Arm verification remains pending.
 **Specification drift**: DRIFT-004-02 amends FR-023 and FR-030 for Away to Home.
 
 ## Events
@@ -61,6 +61,20 @@
 - **Observed**: On 13 December the A01 implementation of FR-035 and SC-009 reused the locked audit_chain counter row. The feature data model describes an audit_anchor table and per-entry shipped flags.
 - **Resolution**: Keep the sequence and hash immediately before the oldest retained entry in the counter row. Advance the copied sequence only after matching or appending the entire contiguous batch. Store UTC day and byte position with the hashed entry so a lost acknowledgement cannot duplicate a prefix. Legacy event entries stay readable with no claim of historical verification. No change to the retention periods or local-mode cloud exclusion.
 - **Class closure**: The migration contract checks nullable additions in both dialects. Retention, missing tails, altered entries, interrupted appends, conflicting bytes and local mode have regression coverage. Azure policy behavior and the SQL Server matrix still require independent verification.
+
+### DRIFT-004-05 — Implementation approval could not be verified at review launch
+
+- **Observed**: On 13 December 2026 a live review request with explicit feature and iteration arguments returned `review-campaign-active-iteration-unresolved`. Using the project root and active session resolved iteration 004. Run `run-20261213-154826428-02515cd2` stopped before Claude invocation with `review-budget-verdict-not-confirmed`. No review evidence was produced and no budget was spent.
+- **Evidence**: The ledger records the before-implement verdict for `f17dc59` at 15:36:47 UTC on 7 December. The matching typed message is present in the prior Codex conversation at 15:36:52 UTC. The launcher reported that it could not confirm that message in Claude history. Review-round approval no longer funds a run.
+- **Resolution pending**: Request a fresh typed before-implement confirmation in the active session as directed by the launcher. Retry the governed review after confirmation. Preserve the existing ledger and outstanding field checks.
+- **Class closure**: Verify the review result shows the reviewer was invoked and produced evidence. A successful shell exit alone was insufficient here.
+
+### DRIFT-004-06 — The Ring client has passed the dependency exception threshold
+
+- **Observed**: On 13 December 2026 the [audit exception](../../../../scripts/audit-exceptions.json) still allowed the high advisory for ip through werift 0.22.4. The [supply-chain policy](../../implementation-rules.yml) sets the endpoint at a Ring client shipping werift 0.25. The registry now offers ring-client-api 15.0.0 with werift 0.29.3. The audit gate still accepted the exception.
+- **Evidence**: See the [production dependency check](quality/quality-evidence.md#rv--production-dependency-check-13-december-2026). The isolated candidate lockfile removed the advisory. No application compatibility result is available for that major upgrade.
+- **Resolution pending**: Evaluate the major upgrade and existing overrides, rerun compatibility and regression checks and retire the exception before relying on a clean audit verdict. Keep RV open.
+- **Class closure**: NONE — the current audit gate matches advisory identifiers without checking the upstream release condition. Recheck the written condition at release review.
 
 ### Resolution Strategies (Unused)
 
