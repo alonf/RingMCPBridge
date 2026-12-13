@@ -1,7 +1,7 @@
 schema: "v1"
 feature: "001-ring-mcp-bridge"
 iteration: "004"
-updated_at: "2026-12-13T01:04:21.8765663Z"
+updated_at: "2026-12-13T02:08:03.8084091Z"
 tasks:
   D01:
     title: "Prove protected fresh sign-in and synthetic PIN input in Dot"
@@ -11,9 +11,9 @@ tasks:
     blocked_reason: ""
   D02:
     title: "Measure LOW event cost, media destinations and owner playback consumption"
-    status: "pending"
-    started_at: ""
-    completed_at: ""
+    status: "done"
+    started_at: "2026-12-13T02:08:03.7892869Z"
+    completed_at: "2026-12-13T02:08:03.7892869Z"
     blocked_reason: ""
   C01:
     title: "Prepare and confirm owned-home Arm and built-in lights, execute once with capability checks and local timers"

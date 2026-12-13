@@ -1211,23 +1211,28 @@ describe("post-link event media pilot", () => {
       expect(await probe.run()).toMatchObject({ clip: { status } });
     },
   );
-  it("fetches signed items from a Ring regional download host without forwarding the account credential", async () => {
-    const probe = fixture(
-      200,
-      0,
-      START - 1,
-      "https://download-us-east-1.prod.phoenix.devices.amazon.dev",
-    );
-    expect(await probe.run()).toMatchObject({
-      photo: { status: "available" },
-      clip: { status: "available" },
-    });
-    expect(
-      probe.requests
-        .filter((r) => r.path.includes("/signed/"))
-        .map((r) => r.authorization),
-    ).toEqual([null, null]);
-  });
+  // D02. Synthetic compatibility examples, not an inventory of observed hosts.
+  it.each([
+    "download-us-east-1.prod.phoenix.devices.amazon.dev",
+    "example-test.cloudfront.net",
+    "fixture.s3.amazonaws.com",
+    "fixture.amazonvision.com",
+    "fixture.ring.com",
+  ])(
+    "fetches signed items from %s without forwarding the account credential",
+    async (host) => {
+      const probe = fixture(200, 0, START - 1, "https://" + host);
+      expect(await probe.run()).toMatchObject({
+        photo: { status: "available" },
+        clip: { status: "available" },
+      });
+      expect(
+        probe.requests
+          .filter((r) => r.path.includes("/signed/"))
+          .map((r) => r.authorization),
+      ).toEqual([null, null]);
+    },
+  );
   it("rejects other origins that resemble a Ring download host", async () => {
     const probe = fixture(
       200,

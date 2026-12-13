@@ -105,3 +105,29 @@ The full run passed 1,816 tests with 203 skipped. TypeScript, changed-file lint 
 - Fresh sign-in passed with the [synthetic issuer](../../../../../bridge/test/support/entra-stand-in.test.ts). The bridge accepted the configured owner with auth_time and refused a different account in the same tenant. The issuer and logging suites passed 27 tests. This proves the bridge component only.
 - Run `node --test bridge/dev/protected-input-check.ts` for the [four negative controls](../../../../../bridge/dev/protected-input-check.ts). All passed. Each run generates digits in memory and constructs an English digit-word transcription. Both samples were visible in simulated ordinary transcripts and model inputs. Adding either as an extra PIN field exposed it in serialized MCP arguments before both control schemas rejected it. The structured logger retained the fixture request ID and omitted the unexpected field. This check covers neither arbitrary error text nor client logs.
 - Keep hands-free Disarm pending. C03 must use the private owner page with fresh authentication and explicit approval. Ordinary chat, dictated text and MCP arguments are unsuitable for PIN entry. Revisit with a protected client test session, verifying the same owner and inspecting all four surfaces separately for each input method. Never use a real PIN in this probe.
+
+## D02 · Discovery measurements, 13 December 2026
+
+### LOW delivery work and latency (seed 7, SC-001 and SC-011)
+
+The [sensor burst test](../../../../../bridge/test/host/event-path.test.ts) runs 32 batches of ten eligible LOW motions followed by a HIGH doorbell press. Two signed webhook subscriptions use in-memory SQLite and an in-process callback. Each run checks the exact event set for each client. Reproduce with `node node_modules/vitest/vitest.mjs run bridge/test/host/event-path.test.ts -t "sensor bursts" --reporter=verbose`.
+
+| LOW subscribers | HIGH p95 ms | LOW p95 ms | Webhook posts | Body bytes | Process CPU ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 0 | 14.30 | — | 64 | 19,594 | 374 |
+| 1 | 10.79 | 12.99 | 384 | 114,337 | 452 |
+| 2 | 7.09 | 10.38 | 704 | 209,080 | 359 |
+
+All three runs made 352 device-label lookups and 640 LOW preference checks. Each additional subscriber added 320 posts and 94,743 body bytes. The default case still pays for preference checks. Process CPU includes runtime noise and the fixed run order can favor warm caches. The timings measure stored event to callback invocation, excluding ingestion, external network, headers and client display. They were below 500 ms locally. These samples cannot establish the full SC-001 path or price Azure SQL and egress against the SC-011 monthly ceiling. Keep the current path and compare actual bill and field timing in V02 before estimating an optimization.
+
+### Signed download destinations (seed 8)
+
+[Ring Partner API documentation](https://developer.amazon.com/docs/ring/api-documentation.html) describes a temporary signed redirect from the media API. The API origin api.amazonvision.com is distinct from the redirect destination. The [23 November pilot](../../research.md) records a regional redirect and successful JPEG and MP4 downloads after a compatibility correction. It does not identify a complete set of destination names.
+
+The [redirect fixtures](../../../../../bridge/test/ring-pilot.test.ts) exercise a regional download host under prod.phoenix.devices.amazon.dev and synthetic subdomains of cloudfront.net, amazonaws.com, amazonvision.com and ring.com. Each returns both formats without forwarding the account credential. The regional lookalike is refused. These are compatibility tests. No test host is promoted to a verified production endpoint. The real distribution and bucket inventory remains incomplete. Keep the current policy until a future authorized sample covers snapshot, recorded photo and clip across the supported regions. Retain only the sanitized destination family and outcome, excluding signed URLs, paths, queries and credentials. Estimate any narrowing separately.
+
+### Owner playback and receiver allowance (seed 9)
+
+The [allowance test](../../../../../bridge/test/host/playback-allowance.test.ts) uses the shared download handler, a real rolling limiter at the default 600 per hour, fake time, synthetic identity and clip bytes. With no owner traffic the receiver can fetch 600 times. One full owner GET (200) leaves 599. One full GET and one or nine single-byte range requests (206) leave 598 or 590 respectively. In each case the next receiver GET returns 429 with 3,600 seconds to retry and a different receiver still gets 200.
+
+Each HTTP request for a seek consumes one slot. A browser may satisfy a seek from its buffer. This measures request accounting only. The workload that would exhaust the allowance in normal use is unknown. Keep shared limits for now and use separately attributed owner and receiver activity to assess any real contention before estimating a split.

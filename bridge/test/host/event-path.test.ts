@@ -9,7 +9,10 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { setTimeout as delay } from "node:timers/promises";
 import { Delivery } from "../../src/core/clients/delivery/index.ts";
-import { clientWantsEvent } from "../../src/core/access/settings/index.ts";
+import {
+  clientWantsEvent,
+  savePushRule,
+} from "../../src/core/access/settings/index.ts";
 import {
   DeliveryKeySource,
   SubscriptionsStore,
@@ -251,6 +254,149 @@ async function rig(): Promise<Rig> {
 async function backlog(test: Rig): Promise<number> {
   return (await test.outbox.eventBacklog(never())).count;
 }
+
+// D02 measures dispatch after persistence. No network or real subscription is used.
+it.each([0, 1, 2])(
+  "measures sensor bursts with %i LOW webhook opt-ins",
+  async (optIns) => {
+    const test = await rig();
+    const readers = ["reader-a", "reader-b"];
+    const batches = 32;
+    const sensors = 10;
+    let preferenceReads = 0;
+    let labelReads = 0;
+    let bytes = 0;
+    const starts = new Map<string, number>();
+    const lowStarts = new Map<string, number>();
+    const lowSamples: number[] = [];
+    const samples: number[] = [];
+    const received = new Set<string>();
+    const delivery = new Delivery({
+      subscriptions: new SubscriptionsStore({
+        store: test.layer,
+        clock: test.clock,
+        key: new DeliveryKeySource({
+          secrets: memorySecrets(
+            Buffer.from(generateSealingKey()).toString("base64"),
+          ),
+        }),
+      }),
+      allowedHosts: ["callback.example.test"],
+      transport: (request) => {
+        const data = JSON.parse(request.body) as {
+          challenge?: string;
+          eventId: string;
+        };
+        if (data.challenge)
+          return Promise.resolve({
+            status: 200,
+            body: JSON.stringify({ challenge: data.challenge }),
+          });
+        const begin = starts.get(data.eventId);
+        if (begin !== undefined) samples.push(performance.now() - begin);
+        const lowBegin = lowStarts.get(data.eventId);
+        if (lowBegin !== undefined)
+          lowSamples.push(performance.now() - lowBegin);
+        received.add(String(request.url) + "/" + data.eventId);
+        bytes += Buffer.byteLength(request.body);
+        return Promise.resolve({ status: 204, body: "" });
+      },
+      clientWants: (client, event, fallback, signal) => {
+        if (event.priority === "LOW") preferenceReads++;
+        return clientWantsEvent(test.layer, client, event, fallback, signal);
+      },
+      pushedFrom: () => Promise.resolve(true),
+      clientAllowed: () => Promise.resolve(true),
+      deviceLabel: (id, signal) => {
+        labelReads++;
+        return test.core.state.device(id, signal);
+      },
+      clock: test.clock,
+      logger: test.logger,
+    });
+    cleanups.push(() => delivery.stop());
+    for (const [index, clientId] of readers.entries()) {
+      if (index < optIns)
+        await savePushRule(
+          test.layer,
+          clientId,
+          { location_id: "fixture", priority: "LOW", enabled: true },
+          START,
+          never(),
+        );
+      await delivery.subscribe(
+        {
+          clientId,
+          name: "ring.event",
+          mode: "webhook",
+          url: "https://callback.example.test/" + clientId,
+          secret: new Secret(
+            "whsec_" + Buffer.from(generateSealingKey()).toString("base64"),
+          ),
+        },
+        never(),
+      );
+    }
+    const before = process.cpuUsage();
+    for (let batch = 0; batch < batches; batch++) {
+      for (let sensor = 0; sensor <= sensors; sensor++) {
+        const high = sensor === sensors;
+        const seq = batch * (sensors + 1) + sensor + 1;
+        const id = String(seq);
+        if (high) starts.set(id, performance.now());
+        else lowStarts.set(id, performance.now());
+        delivery.eventStored({
+          epoch: 1,
+          event: {
+            event_id: id,
+            seq,
+            location_id: "fixture",
+            device_id: "sensor-" + String(sensor),
+            kind: high ? "doorbell.ding" : "motion",
+            priority: high ? "HIGH" : "LOW",
+            summary: high ? "Doorbell" : "Motion",
+            occurred_at: START,
+            received_at: START,
+            stored_at: START,
+            late: false,
+          },
+        });
+      }
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    }
+    const cpu = process.cpuUsage(before);
+    expect(preferenceReads).toBe(batches * sensors * readers.length);
+    expect(labelReads).toBe(batches * (sensors + 1));
+    expect(samples).toHaveLength(batches * readers.length);
+    expect(lowSamples).toHaveLength(batches * sensors * optIns);
+    for (const [index, reader] of readers.entries()) {
+      const prefix = "https://callback.example.test/" + reader + "/";
+      for (const id of lowStarts.keys())
+        expect(received.has(prefix + id)).toBe(index < optIns);
+      for (const id of starts.keys())
+        expect(received.has(prefix + id)).toBe(true);
+    }
+    expect(received.size).toBe(samples.length + batches * sensors * optIns);
+    const p95 = samples.sort((a, b) => a - b)[
+      Math.ceil(samples.length * 0.95) - 1
+    ];
+    const lowP95 = lowSamples.sort((a, b) => a - b)[
+      Math.ceil(lowSamples.length * 0.95) - 1
+    ];
+    console.info("D02 dispatch", {
+      optIns,
+      preferenceReads,
+      labelReads,
+      posts: received.size,
+      bytes,
+      p95,
+      lowP95,
+      cpuMs: (cpu.user + cpu.system) / 1000,
+    });
+    expect(p95).toBeLessThanOrEqual(500);
+    if (optIns > 0) expect(lowP95).toBeLessThanOrEqual(500);
+  },
+);
 
 describe("the event path, home to core", () => {
   it("meets the 500 ms receive-to-webhook p95 with two stream readers and a slow preference lookup", async () => {

@@ -8,7 +8,7 @@ The [approved plan](iterations/004/plan.md) assigns 42 points to 13 work items. 
 
 - [x] D01 [US5] [assigned_to: Implementer] [effort: 1] Exercise fresh same-owner sign-in, typed and spoken protected input with synthetic credentials in `bridge/dev/`. Inspect the model input, MCP arguments, logs and transcript for exposure. Record supported, unsupported or inconclusive with evidence in `iterations/004/quality/quality-evidence.md`. If the client cannot prove separation, keep the private page as the supported path and hands-free Disarm pending. (Trace: FR-027, FR-028)
 
-- [ ] D02 [US2] [US3] [assigned_to: Implementer] [effort: 2] In `bridge/test/` compare sensor-heavy LOW opt-in latency and cost, inventory valid upstream media destinations from scrubbed evidence, and measure owner playback/seeks versus receiver quota. Record the three findings independently against the conditions in `iteration-004-seed.md`. Bring any proposed policy or implementation change back for estimation. (Trace: FR-008, FR-014, FR-018, FR-026, SC-001, SC-011)
+- [x] D02 [US2] [US3] [assigned_to: Implementer] [effort: 2] In `bridge/test/` compare sensor-heavy LOW opt-in latency and cost, inventory valid upstream media destinations from scrubbed evidence, and measure owner playback/seeks versus receiver quota. Record the three findings independently against the conditions in `iteration-004-seed.md`. Bring any proposed policy or implementation change back for estimation. (Trace: FR-008, FR-014, FR-018, FR-026, SC-001, SC-011)
 
 ## Household controls and administration
 
