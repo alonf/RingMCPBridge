@@ -196,6 +196,7 @@ const EXPECTED_TABLES: Readonly<
     ["redirect_uris", true],
     ["revoked_at", false],
     ["last_seen_at", false],
+    ["control_disabled_at", false],
   ],
   connector: [
     ["key_id", true],
@@ -392,6 +393,7 @@ const ROWS: Readonly<Record<string, readonly [SqlParams, SqlParams]>> = {
       redirect_uris: '["https://agent.example/callback"]',
       revoked_at: LATER,
       last_seen_at: AS_OF,
+      control_disabled_at: LATER,
     },
     {
       client_id: "https://agent.example/client.json",
@@ -400,6 +402,7 @@ const ROWS: Readonly<Record<string, readonly [SqlParams, SqlParams]>> = {
       redirect_uris: "[]",
       revoked_at: null,
       last_seen_at: null,
+      control_disabled_at: null,
     },
   ],
   connector: [

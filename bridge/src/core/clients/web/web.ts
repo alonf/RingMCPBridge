@@ -61,6 +61,7 @@ import {
 } from "./cookies.ts";
 import { healthPanel, timeIn, UNREADABLE_PANEL } from "./health-panel.ts";
 import type { HealthPanel } from "./health-panel.ts";
+import { connectionCards, historyPage } from "./connection-pages.ts";
 import { OwnerSessions } from "./owner-sessions.ts";
 import type { Notice, OwnerSession } from "./owner-sessions.ts";
 import { pageScript } from "./page-script.ts";
@@ -192,17 +193,25 @@ export interface WebDependencies {
   readonly control?: Pick<Control, "ownerRequest" | "decide"> & {
     readonly disarm?: Control["disarm"];
     readonly disarmCapable?: boolean;
+    readonly armCapable?: boolean;
+    readonly lightCapable?: boolean;
   };
-  readonly households?: (
-    s: AbortSignal,
-  ) => Promise<
-    readonly { location_id: string; name: string; ownership: string }[]
+  readonly households?: (s: AbortSignal) => Promise<
+    readonly {
+      location_id: string;
+      name: string;
+      ownership: string;
+      alarm_mode?: string;
+      as_of?: number;
+    }[]
   >;
   readonly admin: Pick<
     AdminManager,
     "pendingEnrollment" | "approveEnrollment" | "setLocationTimeZone"
   > &
-    Partial<Pick<AdminManager, "deleteCachedMedia">>;
+    Partial<
+      Pick<AdminManager, "deleteCachedMedia" | "connections" | "manageAccess">
+    > & { readonly activity?: AdminManager["activity"] };
   readonly inquiry: Pick<InquiryManager, "getOwnerHealth">;
   readonly ownerSignIn: OwnerSignIn;
   readonly media?: CameraAdmin;
@@ -278,6 +287,7 @@ export class Web {
     for (const path of [
       "/admin/confirm/:id",
       "/admin/disarm",
+      "/admin/connections",
       ADMIN_PATHS.approve,
       ADMIN_PATHS.timeZone,
       ADMIN_PATHS.signOut,
@@ -301,6 +311,9 @@ export class Web {
         }),
       );
     }
+    app.post("/admin/connections", (context) =>
+      this.#manageConnection(context),
+    );
     app.post("/admin/disarm", (context) => this.#manageDisarm(context));
     app.post("/admin/confirm/:id", (context) => this.#armDecision(context));
     app.post(DELETE_MEDIA, (context) => this.#deleteMedia(context));
@@ -529,6 +542,98 @@ export class Web {
       HTTP_SEE_OTHER,
     );
   }
+  async #manageConnection(context: WebContext) {
+    const checked = await this.#sessionForm(
+      context,
+      SESSION_FORM.extend({
+        operation: z.enum(["control", "revoke", "all"]),
+        client: z.string().max(400),
+        confirmation: z.string().max(16),
+        enabled: z.literal("yes").optional(),
+      }).strict(),
+    );
+    if (checked instanceof Response) return checked;
+    const { form, session } = checked;
+    const phrase = { control: "SAVE", revoke: "REVOKE", all: "REVOKE ALL" }[
+      form.operation
+    ];
+    if (
+      !session.subject ||
+      !this.#fresh(session) ||
+      !this.#dependencies.serving() ||
+      form.confirmation !== phrase ||
+      (form.operation === "all") !== (form.client === "") ||
+      (form.operation !== "control" && form.enabled !== undefined)
+    )
+      return this.#refuse(
+        context,
+        "Sign in again and type the security confirmation exactly.",
+      );
+    const change =
+      form.operation === "all"
+        ? { kind: "all" as const }
+        : form.operation === "revoke"
+          ? { kind: "revoke" as const, client: form.client }
+          : {
+              kind: "control" as const,
+              client: form.client,
+              enabled: form.enabled === "yes",
+            };
+    if (
+      !(await this.#dependencies.admin.manageAccess?.(
+        change,
+        AbortSignal.timeout(MANAGER_TIMEOUT_MS),
+      ))
+    )
+      return this.#refuse(
+        context,
+        "The connection or permission is unavailable. Refresh before retrying.",
+      );
+    return context.redirect(ADMIN_PATH + "#connections", HTTP_SEE_OTHER);
+  }
+  async #activity(context: WebContext) {
+    const read = this.#dependencies.admin.activity;
+    if (!read) return undefined;
+    const filter = z
+      .object({
+        client: z.string().max(400).default(""),
+        outcome: z.enum(["", "done", "not_done", "unknown"]).default(""),
+        at: z.coerce.number().int().nonnegative().optional(),
+        id: z.uuid().optional(),
+      })
+      .safeParse(context.req.query());
+    if (!filter.success) return undefined;
+    const { client, outcome, at, id } = filter.data;
+    const page = await read(
+      {
+        client,
+        outcome,
+        ...(at !== undefined && id && { before: { id, at } }),
+      },
+      AbortSignal.timeout(MANAGER_TIMEOUT_MS),
+    );
+    return historyPage(page, client, outcome, !!id);
+  }
+  async #connections(session: OwnerSession) {
+    const { admin, control } = this.#dependencies;
+    if (!session.subject || !admin.connections) return undefined;
+    const signal = AbortSignal.timeout(MANAGER_TIMEOUT_MS);
+    const list = await admin.connections(signal);
+    const status = await control?.disarm?.status(session.subject, signal);
+    const eligible = !!(
+      status?.enabled.length &&
+      status.lockedUntil <= this.#dependencies.clock.now() &&
+      control?.disarmCapable
+    );
+    return connectionCards(
+      list,
+      session.formToken,
+      this.#fresh(session),
+      control?.armCapable === true,
+      control?.lightCapable === true,
+      eligible,
+    );
+  }
   async #manageDisarm(context: WebContext) {
     const checked = await this.#sessionForm(
       context,
@@ -626,6 +731,8 @@ export class Web {
         formToken: session.formToken,
         health: panel,
         disarm: await this.#disarmSettings(session).catch(() => undefined),
+        connections: await this.#connections(session).catch(() => undefined),
+        activity: await this.#activity(context).catch(() => undefined),
         enroll,
         timeZone: zonePanel,
         ...(this.#dependencies.media && {

@@ -2,7 +2,7 @@
 // stores, the managers, the single-instance lease, and the connector link with Event while the
 // lease is held. It reaches no Azure library, oidc-provider or SQL Server driver: those are mode
 // H's, wired in core.ts. Hand-wired, with no container (CD3, CD5).
-import { Audit } from "../core/access/audit/index.ts";
+import { Audit, readActivity } from "../core/access/audit/index.ts";
 import { EventMedia } from "../core/access/media/index.ts";
 import type { MediaObjects } from "../core/access/media/index.ts";
 import { EventLog } from "../core/access/event-log/index.ts";
@@ -129,7 +129,11 @@ export function assembleCore(options: CoreAssemblyOptions): CoreAssembly {
     logger.error("pub_sub_handler_failed", { kind: topic }, error);
   });
   const audit = new Audit({ clock });
-  const admin = new AdminManager({ settings, ...(media && { media }) });
+  const admin = new AdminManager({
+    settings,
+    activity: (filter, signal) => readActivity(store, filter, signal),
+    ...(media && { media }),
+  });
   const cleanup = new AbortController();
   let sweep: Promise<void> | undefined;
   let cancelSweep: (() => void) | undefined;

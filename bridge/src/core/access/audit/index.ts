@@ -16,4 +16,5 @@ export type {
   IngestedEvent,
 } from "./audit.ts";
 
+export { readActivity, type ActivityFilter } from "./activity.ts";
 export { recordOwnerMediaChange } from "./owner-media-change.ts";

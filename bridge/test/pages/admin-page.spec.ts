@@ -435,3 +435,40 @@ test.describe("the home's time zone", () => {
     await checkFrame(page, testInfo);
   });
 });
+
+test("connection permissions and outcome evidence survive keyboard edits and unfolding", async ({
+  page,
+}, testInfo) => {
+  await open(page, "controls=1");
+  await checkFrame(page, testInfo);
+  const section = page.locator("#connections");
+  await expect(section.getByText("Primary assistant")).toBeVisible();
+  const toggle = section.getByText("Change control permission");
+  await toggle.focus();
+  await page.keyboard.press("Enter");
+  const box = section.getByRole("checkbox", { name: "Allow control" });
+  await expect(box).toBeChecked();
+  await box.focus();
+  await page.keyboard.press("Space");
+  await expect(box).not.toBeChecked();
+  const input = section.getByLabel("Type SAVE to confirm");
+  await input.fill("SAV");
+  await checkFrame(page, testInfo);
+  await page.setViewportSize(FOLDED);
+  await page.setViewportSize(UNFOLDED);
+  await expect(input).toHaveValue("SAV");
+  await expect(box).not.toBeChecked();
+  await expect(section.getByText(/Control is outside/)).toBeVisible();
+  const details = page.locator("#activity summary");
+  await details.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#activity dd")).toHaveText([
+    "Example home",
+    "synthetic-command",
+    "accepted",
+    "unknown",
+    "failed",
+    /done/,
+  ]);
+  await checkFrame(page, testInfo);
+});

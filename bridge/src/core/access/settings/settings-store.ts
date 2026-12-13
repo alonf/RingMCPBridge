@@ -65,6 +65,7 @@ export interface AgentSeed {
 
 /** A listed agent. Its scopes come in the order `read`, `media`, `control`, each once. */
 export interface ListedAgent extends AgentSeed {
+  readonly controlDisabled?: true;
   /** When the owner revoked it (FR-031). A revoked agent may not link. */
   readonly revoked_at?: number;
   readonly last_seen_at?: number;
@@ -134,9 +135,9 @@ export interface SettingsStoreOptions {
 
 const SELECT_AGENT_IDS = "SELECT client_id FROM agent ORDER BY client_id";
 const SELECT_AGENT =
-  "SELECT client_id, platform, scopes, redirect_uris, revoked_at, last_seen_at FROM agent WHERE client_id = @client_id";
+  "SELECT client_id, platform, scopes, redirect_uris, revoked_at, last_seen_at, control_disabled_at FROM agent WHERE client_id = @client_id";
 const SELECT_AGENTS =
-  "SELECT client_id, platform, scopes, redirect_uris, revoked_at, last_seen_at FROM agent ORDER BY client_id";
+  "SELECT client_id, platform, scopes, redirect_uris, revoked_at, last_seen_at, control_disabled_at FROM agent ORDER BY client_id";
 const DELETE_AGENT = "DELETE FROM agent WHERE client_id = @client_id";
 const SELECT_KEY =
   "SELECT status, public_key FROM connector WHERE key_id = @key_id";
@@ -179,6 +180,7 @@ const AGENT_ROW = z.object({
   redirect_uris: jsonText(z.array(z.string())),
   revoked_at: storedTime.nullable(),
   last_seen_at: storedTime.nullable(),
+  control_disabled_at: storedTime.nullable(),
 });
 
 const KEY_ROW = z.object({
@@ -267,6 +269,55 @@ export class SettingsStore {
     );
   }
 
+  /** Owner overrides persist across reseeding but cannot grant scopes outside the listing. */
+  async manageAccess(
+    change:
+      | { kind: "control"; client: string; enabled: boolean }
+      | { kind: "revoke"; client: string }
+      | { kind: "all" },
+    signal: AbortSignal,
+  ) {
+    return this.#store.transaction(async (tx) => {
+      const hint = tx.dialect === "tsql" ? " WITH (UPDLOCK,HOLDLOCK)" : "";
+      const rows = await tx.all(
+        statement(SELECT_AGENTS.replace("FROM agent", "FROM agent" + hint), {}),
+        signal,
+      );
+      const targets = rows
+        .map(agentOf)
+        .filter(
+          (agent) =>
+            agent.revoked_at === undefined &&
+            (change.kind === "all" || change.client === agent.client_id),
+        );
+      if (!targets.length) return false;
+      const now = this.#clock.now();
+      for (const target of targets) {
+        const id = target.client_id;
+        if (change.kind === "control") {
+          if (!target.scopes.includes("control") && !target.controlDisabled)
+            return false;
+          await tx.run(
+            statement(
+              "UPDATE agent SET control_disabled_at=@time WHERE client_id=@id",
+              { time: change.enabled ? null : now, id },
+            ),
+            signal,
+          );
+        } else {
+          await tx.run(
+            statement("UPDATE agent SET revoked_at=@now WHERE client_id=@id", {
+              now,
+              id,
+            }),
+            signal,
+          );
+          await withdrawReceiverIn(tx, id, now, signal);
+        }
+      }
+      return true;
+    }, signal);
+  }
   /** The listed agent with this client id, or `undefined` when none is listed. */
   async agent(
     clientId: string,
@@ -655,7 +706,12 @@ function agentOf(row: SqlRow): ListedAgent {
   return {
     client_id: agent.client_id,
     ...(agent.platform === null ? {} : { platform: agent.platform }),
-    scopes: agent.scopes,
+    scopes:
+      agent.control_disabled_at === null
+        ? agent.scopes
+        : agent.scopes.filter((s) => s !== "control"),
+    ...(agent.control_disabled_at !== null &&
+      agent.scopes.includes("control") && { controlDisabled: true as const }),
     redirect_uris: agent.redirect_uris,
     ...(agent.revoked_at === null ? {} : { revoked_at: agent.revoked_at }),
     ...(agent.last_seen_at === null

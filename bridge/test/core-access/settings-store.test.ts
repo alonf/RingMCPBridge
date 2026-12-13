@@ -100,6 +100,48 @@ describeStoreMatrix("Settings", (store) => {
     await layer.run({ sql, params }, never());
   }
 
+  it("limits control to listed scopes and preserves individual and all-client revocation after reseeding", async () => {
+    const { settings, layer } = await setUp();
+    const agents = [
+      { ...CHAT_AGENT, scopes: ["read", "control"] as const },
+      RELAY,
+    ];
+    try {
+      await settings.seedAgents(agents, never());
+      const change = (id: string, enabled: boolean) =>
+        settings.manageAccess(
+          { kind: "control", client: id, enabled },
+          never(),
+        );
+      expect(await change(RELAY.client_id, true)).toBe(false);
+      expect(await change(CHAT_AGENT.client_id, false)).toBe(true);
+      await settings.seedAgents(agents, never());
+      expect(
+        (await settings.agent(CHAT_AGENT.client_id, never()))?.scopes,
+      ).toEqual(["read"]);
+      expect(await change(CHAT_AGENT.client_id, true)).toBe(true);
+      expect(
+        (await settings.agent(CHAT_AGENT.client_id, never()))?.scopes,
+      ).toContain("control");
+      expect(
+        await settings.manageAccess(
+          { kind: "revoke", client: CHAT_AGENT.client_id },
+          never(),
+        ),
+      ).toBe(true);
+      expect(await change(CHAT_AGENT.client_id, true)).toBe(false);
+      expect(
+        (await settings.agent(RELAY.client_id, never()))?.revoked_at,
+      ).toBeUndefined();
+      expect(await settings.manageAccess({ kind: "all" }, never())).toBe(true);
+      await settings.seedAgents(agents, never());
+      expect((await settings.agents(never())).map((a) => a.revoked_at)).toEqual(
+        [START, START],
+      );
+    } finally {
+      await layer.close();
+    }
+  });
   it("lists the configured agents, each scope once in a fixed order", async () => {
     const { settings } = await setUp();
 

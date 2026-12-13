@@ -24,7 +24,8 @@ import {
   ScenarioEngine,
   standardHome,
 } from "../scenarios/index.ts";
-import { eventually, startTestCore } from "./core-fixture.ts";
+import { linkAgent } from "./link-agent.ts";
+import { eventually, startTestCore, OTHER_AGENT } from "./core-fixture.ts";
 import type { Cleanups, StartedCore } from "./core-fixture.ts";
 
 const FIRST_CODE = "7Q4K-29XM";
@@ -551,3 +552,95 @@ describe("the admin page end to end", () => {
     END_TO_END_TIMEOUT_MS,
   );
 });
+
+it("rechecks listed access on an existing grant and requires fresh typed confirmation for revoke one or all", async () => {
+  const core = await startTestCore(cleanups, {
+    agents: [
+      { ...OTHER_AGENT, scopes: ["read", "control"] },
+      {
+        client_id: "observer",
+        scopes: ["read"],
+        redirect_uris: ["https://observer.example.test/callback"],
+      },
+    ],
+  });
+  const token = await linkAgent(
+    new URL("/mcp", core.url),
+    undefined,
+    "read control",
+  );
+  const cookie = await signIn(core);
+  const html = await page(core, cookie);
+  const form = field(html, "form_token");
+  const post = (
+    operation: string,
+    confirmation: string,
+    client = OTHER_AGENT.client_id,
+    csrf = form,
+    origin = core.url,
+  ) =>
+    fetch(core.url + "/admin/connections", {
+      method: "POST",
+      headers: { cookie, origin },
+      body: new URLSearchParams({
+        operation,
+        confirmation,
+        client,
+        form_token: csrf,
+      }),
+      redirect: "manual",
+    });
+  const access = () => core.running.core.settings.agents(never());
+  const read = () =>
+    fetch(core.url + "/mcp", {
+      method: "POST",
+      headers: {
+        authorization: "Bearer " + token,
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/list",
+        params: {},
+      }),
+    });
+  expect(html).toContain("Change control permission");
+  expect(
+    (await post("revoke", "REVOKE", OTHER_AGENT.client_id, "wrong")).status,
+  ).toBe(403);
+  expect(
+    (
+      await post(
+        "revoke",
+        "REVOKE",
+        OTHER_AGENT.client_id,
+        form,
+        "https://other.test",
+      )
+    ).status,
+  ).toBe(403);
+  expect((await post("all", "REVOKE", "")).status).toBe(403);
+  const stale = vi
+    .spyOn(SystemClock.prototype, "now")
+    .mockReturnValue(Date.now() + 300001);
+  try {
+    expect((await post("all", "REVOKE ALL", "")).status).toBe(403);
+  } finally {
+    stale.mockRestore();
+  }
+  expect((await access()).every((a) => a.revoked_at === undefined)).toBe(true);
+  expect((await post("control", "SAVE")).status).toBe(303);
+  expect(
+    (await access()).find((a) => a.client_id === OTHER_AGENT.client_id)?.scopes,
+  ).toEqual(["read"]);
+  expect((await read()).status).toBe(200);
+  expect((await post("revoke", "REVOKE")).status).toBe(303);
+  expect((await read()).status).toBe(401);
+  expect(
+    (await access()).filter((a) => a.revoked_at === undefined),
+  ).toHaveLength(1);
+  expect((await post("all", "REVOKE ALL", "")).status).toBe(303);
+  expect((await access()).every((a) => a.revoked_at !== undefined)).toBe(true);
+}, 30000);

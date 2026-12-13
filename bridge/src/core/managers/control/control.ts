@@ -447,6 +447,15 @@ export class Control {
       },
     };
   }
+  get armCapable() {
+    return (
+      this.options.session()?.supportsControl("arm_home") === true &&
+      this.options.session()?.supportsControl("arm_away") === true
+    );
+  }
+  get lightCapable() {
+    return this.options.session()?.supportsControl("light_on") === true;
+  }
   get disarmCapable() {
     return this.options.session()?.supportsControl("disarm") === true;
   }

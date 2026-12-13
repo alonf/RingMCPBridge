@@ -1,7 +1,7 @@
 schema: "v1"
 feature: "001-ring-mcp-bridge"
 iteration: "004"
-updated_at: "2026-12-13T03:29:02.2412636Z"
+updated_at: "2026-12-13T03:39:43.1255600Z"
 tasks:
   D01:
     title: "Prove protected fresh sign-in and synthetic PIN input in Dot"
@@ -35,9 +35,9 @@ tasks:
     blocked_reason: ""
   U01:
     title: "Extend owner admin, PIN management, revoke, effective rights and audit search"
-    status: "pending"
-    started_at: ""
-    completed_at: ""
+    status: "done"
+    started_at: "2026-12-13T03:39:43.1067020Z"
+    completed_at: "2026-12-13T03:39:43.1067020Z"
     blocked_reason: ""
   A01:
     title: "Record attributed control and security events, verify chain, ship write-once copy and alert on failure"

@@ -152,6 +152,41 @@ function newScenario(query: URLSearchParams): Scenario {
       {
         ...(query.has("cameras") && { media: mediaSettingsScenario() }),
         admin: {
+          ...(query.has("controls") && {
+            connections: () =>
+              Promise.resolve([
+                {
+                  client_id: "fixture-" + "a".repeat(100),
+                  platform: "Primary assistant",
+                  scopes: ["read" as const, "control" as const],
+                  redirect_uris: [],
+                },
+                {
+                  client_id: "observer",
+                  platform: "Observer",
+                  scopes: ["read" as const],
+                  redirect_uris: [],
+                },
+              ]),
+            activity: () =>
+              Promise.resolve({
+                rows: [
+                  {
+                    at: clock.now(),
+                    home: "Example home",
+                    client: "Primary assistant",
+                    id: "synthetic-command",
+                    action: "arm_home",
+                    outcome: "unknown",
+                    reported: "done",
+                    reportedAt: clock.now(),
+                    advance: "accepted",
+                    after: "failed",
+                  },
+                ],
+                next: undefined,
+              }),
+          }),
           deleteCachedMedia: () => Promise.resolve(),
           pendingEnrollment: () => Promise.resolve(scenario.pending),
           approveEnrollment: (keyId) => {

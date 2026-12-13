@@ -19,6 +19,7 @@ import { CAMERA_APPROVAL_IDENTITY } from "./0016-camera-approval-identity.ts";
 import { CAMERA_APPROVAL_REVISION } from "./0017-camera-approval-revision.ts";
 import { MEDIA_DENIAL_REASON } from "./0018-media-denial-reason.ts";
 import { OWNER_MEDIA_BATTERY_CAP } from "./0019-owner-media-battery-cap.ts";
+import { OWNER_CONTROLS } from "./0024-owner-controls.ts";
 import { ARM_NOTICES } from "./0023-arm-notices.ts";
 import { CONTROL_RECEIPTS } from "./0022-control-receipts.ts";
 import { ARM_OWNER_DECISIONS } from "./0021-arm-owner-decisions.ts";
@@ -49,4 +50,5 @@ export const CORE_MIGRATIONS: readonly Migration[] = [
   ARM_OWNER_DECISIONS,
   CONTROL_RECEIPTS,
   ARM_NOTICES,
+  OWNER_CONTROLS,
 ];

@@ -226,11 +226,15 @@ export function adminPage(view: {
   readonly enroll: EnrollPanel;
   readonly timeZone: TimeZonePanel;
   readonly disarm?: Html | undefined;
+  readonly connections?: Html | undefined;
+  readonly activity?: Html | undefined;
   readonly cameras?: Html;
   readonly mediaDelete?: { readonly action: string; readonly fresh: boolean };
   readonly notice: Notice | undefined;
 }): Html {
   const mediaLinks = html`
+    ${view.connections ? html`<li><a href="${view.paths.page}#connections">Connections</a></li>` : ""}
+    ${view.activity ? html`<li><a href="${view.paths.page}#activity">Control activity</a></li>` : ""}
     ${view.disarm ? html`<li><a href="${view.paths.page}#disarm">Alarm controls</a></li>` : ""}
     ${view.cameras !== undefined ? html`<li><a href="${view.paths.page}#cameras">Camera permissions</a></li>` : ""}
     ${view.mediaDelete ? html`<li><a href="${view.paths.page}#media-storage">Cached camera media</a></li>` : ""}
@@ -254,7 +258,8 @@ export function adminPage(view: {
           ${healthSection(view.health, view.paths)}
           ${enrollSection(view.enroll, view.formToken, view.paths)}
           ${timeZoneSection(view.timeZone, view.formToken, view.paths)}
-          ${view.disarm ?? ""} ${view.cameras ?? ""}
+          ${view.disarm ?? ""} ${view.connections ?? ""} ${view.activity ?? ""}
+          ${view.cameras ?? ""}
           ${
             view.mediaDelete
               ? html`<section id="media-storage" class="card">
@@ -341,7 +346,7 @@ export function signedOutHealth(paths: PagePaths): Html {
   </section>`;
 }
 
-/** The freshly signed-in owner chooses one transition for the household shown. */
+/** The bridge PIN applies to the owner. Enabling Disarm is per owned household. */
 export function disarmSettings(view: {
   token: string;
   configured: boolean;
@@ -349,7 +354,13 @@ export function disarmSettings(view: {
   locked: boolean;
   fresh: boolean;
   capable: boolean;
-  homes: readonly { name: string; ownership: string; location_id: string }[];
+  homes: readonly {
+    name: string;
+    ownership: string;
+    location_id: string;
+    alarm_mode?: string;
+    as_of?: number;
+  }[];
 }): Html {
   const field = (operation: string) =>
     html`<input type="hidden" name="form_token" value="${view.token}" /><input
@@ -363,7 +374,11 @@ export function disarmSettings(view: {
           required
       /></label>`;
   const title = view.configured ? "Change PIN" : "Set PIN";
-  return html`<section id="disarm" class="card" aria-labelledby="control-title">
+  return html`<section
+    id="disarm"
+    class="card owner-access"
+    aria-labelledby="control-title"
+  >
     <h2 id="control-title">Alarm controls</h2>
     <p>
       Automatic arm requests are available to signed-in connections for owned
@@ -388,7 +403,12 @@ export function disarmSettings(view: {
                 : "Off";
       return html`<article>
         <h3>${h.name} · ${owned ? "Owned" : "Shared"}</h3>
+        <p class="hint">
+          <bdi>${h.location_id}</bdi> · Alarm: ${h.alarm_mode ?? "unknown"}
+          ${h.as_of ? new Date(h.as_of).toISOString() : ""}
+        </p>
         <p>Disarm · ${reason}</p>
+        ${owned ? html`<a href="#connections">Review connection permissions</a>` : html`<p>Alarm and light controls unavailable.</p>`}
         ${
           owned && view.fresh && (enabled || (view.configured && view.capable))
             ? html`<form method="post" action="/admin/disarm">
@@ -441,6 +461,7 @@ export function disarmSettings(view: {
     }
   </section>`;
 }
+/** The freshly signed-in owner chooses one transition for the household shown. */
 export function armConfirmationPage(view: {
   disarm?: boolean;
   client: string;
