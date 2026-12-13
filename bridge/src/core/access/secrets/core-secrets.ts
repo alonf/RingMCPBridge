@@ -8,10 +8,13 @@ import type { Secret } from "../../../utilities/security/index.ts";
  * - `delivery-sealing-key` (T048): the key that seals each MCP Events subscription's callback and
  *   signing secret in the database, 32 random bytes in base64. Delivery only reads it.
  *
- * `pin-hash` and the others join in later iterations.
+ * `pin-hash` stores the dedicated bridge PIN verifier.
  */
 export type CoreSecretName =
-  "issuer-signing-keys" | "delivery-sealing-key" | "plan-token-key";
+  | "issuer-signing-keys"
+  | "delivery-sealing-key"
+  | "plan-token-key"
+  | "pin-hash";
 
 /**
  * - `found`: the secret's value;

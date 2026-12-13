@@ -47,6 +47,7 @@ export interface OwnerSession {
   readonly formToken: string;
   /** When the owner last entered their credentials, by Entra's account. */
   readonly authenticatedAt: number;
+  readonly subject?: string;
   readonly armDecision?: { readonly id: string; readonly subject: string };
 }
 
@@ -70,6 +71,7 @@ export class OwnerSessions {
   open(
     authenticatedAt: number,
     armDecision?: OwnerSession["armDecision"],
+    subject?: string,
   ): OwnerSession {
     const now = this.#clock.now();
     this.#dropEnded(now);
@@ -85,6 +87,7 @@ export class OwnerSessions {
       formToken: randomText(),
       authenticatedAt,
       ...(armDecision && { armDecision }),
+      ...(subject && { subject }),
     };
     this.#entries.set(session.id, {
       session,

@@ -65,14 +65,24 @@ Wait for smoke to pass and rerun the home updater. Database recovery is a separa
 
 ## Enable controls on a hybrid connector
 
-After the core and home connector run matching releases that support controls, choose the capabilities to enable in `/etc/ring-bridge/bridge.env` on the home VM. Both default to `false`.
+After the core and home connector run matching releases that support controls, choose the capabilities to enable in `/etc/ring-bridge/bridge.env` on the home VM. All three default to `false`.
 
 | Setting | Set to `true` to enable |
 | --- | --- |
 | `BRIDGE_ARM_ENABLED` | Any signed-in agent, including a read-only or media-only connection, can request Arm Home or Arm Away for an owned household. Explicit automatic requests can execute immediately. Away to Home always requires a separate owner decision. |
 | `BRIDGE_CAMERA_LIGHT_ENABLED` | Confirmed on, off and timed operation of supported Ring cameras' built-in lights. The client also needs the `control` scope. |
+| `BRIDGE_DISARM_ENABLED` | Allow an owned home to advertise Disarm support. The owner must separately enable each home and approve every request. |
 
-Check that `ring-bridge-start` passes both settings to Docker. On older VMs, update the launcher's Docker arguments from [the VM setup script](home/new-connector-vm.ps1) before restarting the connector. An image upgrade alone leaves the installed launcher in place. Run `ring-bridge-start`, check `get_health`, then inspect authenticated `tools/list` for `prepare_action` and `confirm_action`. If a command reports an unknown outcome, check the current device state before issuing another command.
+Check that `ring-bridge-start` passes the selected settings to Docker. On older VMs, update the launcher's Docker arguments from [the VM setup script](home/new-connector-vm.ps1) before restarting the connector. An image upgrade alone leaves the installed launcher in place. Run `ring-bridge-start`, check `get_health`, then inspect authenticated `tools/list` for `prepare_action` and `confirm_action`. If a command reports an unknown outcome, check the current device state before issuing another command.
+
+### Optional private Disarm
+
+Leave Disarm disabled until the owner is present for a controlled trial. Local all-in-one mode does not offer it.
+
+1. The standard core identity has read access to Key Vault. Before PIN setup, authorize secret writes only at the individual `pin-hash` scope. Follow [Microsoft's secret-level role assignment instructions](https://learn.microsoft.com/en-us/azure/key-vault/general/rbac-guide) using the deployment outputs `coreIdentityPrincipalId` and `keyVaultName`. If a secret must exist to assign its role, create it once with a non-secret placeholder before first setup. Never replace an existing verifier. Never enter the PIN in the portal or a shell.
+2. After enabling connector support, sign in to `/admin#disarm`. Choose a dedicated 6–8 digit bridge PIN, enter it twice and type **PIN**. A PIN change turns off Disarm for every household. Enable each owned household separately by typing **ENABLE**. To turn it off, type **DISABLE**. These changes require a sign-in less than five minutes old.
+3. Use an authorized connection with the control scope and multi-round URL prompts. Verify the bridge address, sign in again and check the requesting client, household and countdown. Enter the PIN only on the private page and approve the single request. Return to the client to resume it within two minutes. Never dictate or type a PIN into chat. A restart cancels the request.
+4. Five incorrect attempts trigger a HIGH event and lock Disarm for 15 minutes across restarts. After expiry, start a new request. Check the current alarm state before retrying any uncertain outcome.
 
 ### Approve a change from Away to Home
 

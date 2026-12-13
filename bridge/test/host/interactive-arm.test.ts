@@ -3,7 +3,7 @@ import {
   Client,
   StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomInt } from "node:crypto";
 import { afterEach, expect, it, vi } from "vitest";
 import { SystemClock } from "../../src/utilities/clock/index.ts";
 import { openSqliteQueryLayer } from "../../src/utilities/query-layer/index.ts";
@@ -37,6 +37,7 @@ async function setupArm(
   const signal = new AbortController().signal;
   const store = openSqliteQueryLayer(":memory:", { clock: new SystemClock() });
   const issuer = memorySecrets(signingKeyDocument([generateSigningKey()]));
+  let verifier: Secret<string> | undefined;
   const signingKey = new Secret(randomBytes(32).toString("base64"));
   const core = await startTestCore(cleanups, {
     store,
@@ -47,15 +48,27 @@ async function setupArm(
         : [OTHER_AGENT],
     secrets: {
       ...issuer,
+      write: (name, value) => {
+        if (name !== "pin-hash") throw new Error("Unexpected key");
+        verifier = value;
+        return Promise.resolve();
+      },
       read: (name, s) =>
         name === "plan-token-key"
           ? Promise.resolve({ kind: "found", value: signingKey })
-          : issuer.read(name, s),
+          : name === "pin-hash"
+            ? Promise.resolve(
+                verifier
+                  ? { kind: "found", value: verifier }
+                  : { kind: "missing" },
+              )
+            : issuer.read(name, s),
     },
   });
   const arm = vi
     .fn<(id: string, signal: AbortSignal) => Promise<void>>()
     .mockResolvedValue(undefined);
+  const disarm = vi.fn<typeof arm>().mockResolvedValue(undefined);
   const armHome = vi.fn<typeof arm>().mockResolvedValue(undefined);
   const setLight = vi.fn<SetCameraLight>().mockResolvedValue(undefined);
   const homeCleanups: Cleanups = [];
@@ -109,6 +122,7 @@ async function setupArm(
     arm,
     homeEnabled ? armHome : undefined,
     lightsEnabled ? setLight : undefined,
+    allScopes ? disarm : undefined,
   );
   await eventually(
     async () => !!(await core.running.core.state.location("owned", signal)),
@@ -124,6 +138,7 @@ async function setupArm(
     core,
     arm,
     armHome,
+    disarm,
     setLight,
     signal,
     agent,
@@ -755,4 +770,192 @@ it("resumes a modern Away to Home prompt only with independent approval on the o
   });
   expect(new Set(urls).size).toBe(3);
   expect(armHome.mock.calls.map(([id]) => id)).toEqual(["away"]);
+}, 60000);
+
+it("requires an enabled owned home, control, fresh private page and PIN for a single Disarm", async () => {
+  const { core, endpoint, call, disarm, signal } = await setupArm(
+    true,
+    false,
+    true,
+  );
+  await vi.waitFor(
+    async () => {
+      expect(
+        (await core.running.core.state.health(signal))?.ring_session_status,
+      ).toBe("ok");
+    },
+    { timeout: 25000 },
+  );
+  const request = {
+    name: "prepare_action",
+    arguments: { action: "disarm", location_id: "away" },
+  };
+  const disabled = { error: { code: "ACTION_DISABLED" } };
+  const client = new Client(
+    { name: "disarm-test", version: "1" },
+    { ...eraOptions("modern"), capabilities: { elicitation: { url: {} } } },
+  );
+  const token = await linkAgent(endpoint, undefined, "control");
+  const pin = String(randomInt(10000000, 100000000));
+  const csrf = (html: string) => {
+    const field = /name="form_token"\s+value="([^"]+)"/.exec(html)?.[1];
+    if (!field) throw new Error("Missing session token");
+    return field;
+  };
+  const post = (
+    url: string,
+    cookie: string,
+    fields: Record<string, string>,
+    origin = core.url,
+  ) =>
+    fetch(url, {
+      method: "POST",
+      headers: { cookie, origin },
+      body: new URLSearchParams(fields),
+      redirect: "manual",
+    });
+  let prompts = 0;
+  client.setRequestHandler("elicitation/create", async (challenge) => {
+    prompts++;
+    if (challenge.params.mode !== "url") throw new Error("Expected URL");
+    const url = challenge.params.url;
+    const cookie = await browserOwnerSession(core, url);
+    const html = await (await fetch(url, { headers: { cookie } })).text();
+    expect(html).toContain("Disarm this household?");
+    expect(html).toContain("data-remaining-ms");
+    expect(html).toContain("Requested by");
+    expect(html).toContain('type="password"');
+    const fields = { form_token: csrf(html), decision: "approve", pin };
+    if (prompts === 2) {
+      for (let tries = 1; tries <= 5; tries++) {
+        const response = await post(url, cookie, { ...fields, pin: "000000" });
+        expect(response.status).toBe(403);
+        if (tries === 5) expect(await response.text()).toContain("locked");
+      }
+      return { action: "accept" as const };
+    }
+    expect(
+      (await post(url, cookie, { ...fields, form_token: "wrong" })).status,
+    ).toBe(403);
+    expect((await post(url, cookie, fields, "https://other.test")).status).toBe(
+      403,
+    );
+    const stale = vi
+      .spyOn(SystemClock.prototype, "now")
+      .mockReturnValue(Date.now() + 300001);
+    try {
+      expect((await post(url, cookie, fields)).status).toBe(403);
+    } finally {
+      stale.mockRestore();
+    }
+    const wrong = await post(url, cookie, { ...fields, pin: "000000" });
+    expect(wrong.status).toBe(403);
+    expect(await wrong.text()).toContain("remaining: 4");
+    const response = await post(url, cookie, fields);
+    expect(response.status).toBe(200);
+    expect((await response.text()).includes(pin)).toBe(false);
+    expect((await post(url, cookie, fields)).status).toBe(410);
+    expect(disarm).not.toHaveBeenCalled();
+    return { action: "accept" as const };
+  });
+  await client.connect(
+    new StreamableHTTPClientTransport(endpoint, {
+      requestInit: { headers: { authorization: "Bearer " + token } },
+    }),
+  );
+  cleanups.push(() => client.close());
+  expect((await client.callTool(request)).structuredContent).toMatchObject(
+    disabled,
+  );
+  const start = await fetch(core.url + "/admin/sign-in", {
+    redirect: "manual",
+  });
+  const callback = await core.standIn.signInAsOwner(
+    start.headers.get("location") ?? "",
+  );
+  const cookieOf = (response: Response, name: string) =>
+    response.headers
+      .getSetCookie()
+      .find((c) => c.startsWith(name + "="))
+      ?.split(";")[0] ?? "";
+  const end = await fetch(core.url + "/sign-in/return?" + callback.toString(), {
+    headers: { cookie: cookieOf(start, "admin_sign_in") },
+    redirect: "manual",
+  });
+  const cookie = cookieOf(end, "admin_session");
+  const admin = async () =>
+    (await fetch(core.url + "/admin", { headers: { cookie } })).text();
+  const initial = await admin();
+  expect(initial).toContain("Shared · Read only");
+  const formToken = csrf(initial);
+  const management = core.url + "/admin/disarm";
+  const setup = {
+    form_token: formToken,
+    operation: "pin",
+    confirmation: "PIN",
+    pin,
+    repeat: pin,
+  };
+  expect(
+    (await post(management, cookie, { ...setup, form_token: "wrong" })).status,
+  ).toBe(403);
+  expect(
+    (await post(management, cookie, setup, "https://other.test")).status,
+  ).toBe(403);
+  expect(
+    (await post(management, cookie, { ...setup, confirmation: "" })).status,
+  ).toBe(403);
+  expect((await admin()).includes("Bridge PIN · Not set")).toBe(true);
+  const stale = vi
+    .spyOn(SystemClock.prototype, "now")
+    .mockReturnValue(Date.now() + 300001);
+  try {
+    expect((await post(management, cookie, setup)).status).toBe(403);
+  } finally {
+    stale.mockRestore();
+  }
+  expect((await post(management, cookie, setup)).status).toBe(303);
+  const enable = {
+    form_token: formToken,
+    operation: "enable",
+    confirmation: "ENABLE",
+    home: "away",
+  };
+  expect(
+    (await post(management, cookie, { ...enable, home: "shared" })).status,
+  ).toBe(403);
+  expect((await post(management, cookie, enable)).status).toBe(303);
+  expect(
+    (await call(request.name, request.arguments)).structuredContent,
+  ).toMatchObject(disabled);
+  expect(
+    (
+      await client.callTool({
+        ...request,
+        arguments: { ...request.arguments, execution: "automatic" },
+      })
+    ).structuredContent,
+  ).toMatchObject(disabled);
+  const result = await client.callTool(request);
+  expect(JSON.stringify(result).includes(pin)).toBe(false);
+  expect(result.structuredContent).toMatchObject({
+    data: { status: "executed", outcome: "done", plan: { action: "disarm" } },
+  });
+  expect(prompts).toBe(1);
+  expect(disarm.mock.calls.map(([id]) => id)).toEqual(["away"]);
+  expect((await client.callTool(request)).structuredContent).toMatchObject(
+    disabled,
+  );
+  expect(prompts).toBe(2);
+  expect(core.logLines.some((line) => line.includes(pin))).toBe(false);
+  expect(disarm).toHaveBeenCalledTimes(1);
+  const history = await call("get_events", { location_id: "away" });
+  const page = history.structuredContent as {
+    data: { events: { kind: string; priority: string }[] };
+  };
+  expect(
+    page.data.events
+      .filter((e) => e.kind === "security.disarm_locked")
+      .map((e) => e.priority),
+  ).toEqual(["HIGH"]);
 }, 60000);

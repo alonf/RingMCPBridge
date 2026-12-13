@@ -109,9 +109,21 @@ export function registerControl(
         modern && urlElicitation.safeParse(ctx.mcpReq.envelope).success;
       const { action, location_id, device_id, execution, auto_off_s } =
         parsed.data;
+      if (
+        action === "disarm" &&
+        (!urlCapable || !canControl || execution === "automatic")
+      )
+        return errorResult(
+          {
+            code: "ACTION_DISABLED",
+            message: "This connection cannot confirm a disarm.",
+            retryable: false,
+          },
+          clock,
+        );
       const resume =
         urlCapable &&
-        action === "arm_home" &&
+        (action === "arm_home" || action === "disarm") &&
         typeof state === "string" &&
         state.length <= 8192 &&
         response.kind === "elicit"
@@ -164,7 +176,9 @@ export function registerControl(
         inputRequests: {
           owner: inputRequired.elicitUrl({
             message:
-              "Review the Away to Home change on the bridge and approve or decline it there.",
+              action === "disarm"
+                ? "Review the request on the private bridge page. Never enter a PIN in chat."
+                : "Review the Away to Home change on the bridge and approve or decline it there.",
             url: prepared.confirmation_url,
           }),
         },

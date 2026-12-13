@@ -312,3 +312,30 @@ describe("findNarrowing on an output document", () => {
     ).toEqual([]);
   });
 });
+
+it("checks the fields in every fixed anyOf branch and preserves existing enum values", () => {
+  const before = {
+    anyOf: [{ properties: { action: { enum: ["arm"] } } }, { type: "string" }],
+  };
+  const after = {
+    anyOf: [
+      { properties: { action: { enum: ["arm", "disarm"] } } },
+      { type: "string" },
+    ],
+  };
+  expect(changes(before, after, "output")).toEqual([]);
+  expect(changes(after, before, "output")).not.toEqual([]);
+  expect(
+    changes(
+      before,
+      { anyOf: [{ properties: {} }, { type: "string" }] },
+      "output",
+    ),
+  ).not.toEqual([]);
+  expect(
+    changes(before, { anyOf: before.anyOf.slice(1) }, "output"),
+  ).not.toEqual([]);
+  expect(
+    changes(before, { anyOf: before.anyOf.toReversed() }, "output"),
+  ).not.toEqual([]);
+});

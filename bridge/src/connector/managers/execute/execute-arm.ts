@@ -18,12 +18,13 @@ export function executeArm(
   handlers: Readonly<{
     arm_away: ArmModeHandler | undefined;
     arm_home: ArmModeHandler | undefined;
+    disarm?: ArmModeHandler | undefined;
   }>,
   outbox: Pick<OutboxStore, "claimArm" | "finishArm">,
   clock: Clock,
 ): ExecuteArm {
   return {
-    actions: (["arm_away", "arm_home"] as const).filter(
+    actions: (["arm_away", "arm_home", "disarm"] as const).filter(
       (action) => handlers[action] !== undefined,
     ),
     run: async (cmd, signal) => {
@@ -33,13 +34,14 @@ export function executeArm(
       if (prior !== undefined) return prior;
       let outcome: ArmOutcome = "not_done";
       try {
-        const contactsClear = (
-          await ring.devices(cmd.location_id, signal)
-        ).every(
-          (device) =>
-            device.type !== "contact" ||
-            (device.online && device.state.open === false),
-        );
+        const contactsClear =
+          cmd.action === "disarm"
+            ? cmd.source_mode !== "disarmed"
+            : (await ring.devices(cmd.location_id, signal)).every(
+                (device) =>
+                  device.type !== "contact" ||
+                  (device.online && device.state.open === false),
+              );
         const home = (await ring.locations(signal)).find(
           (h) => h.location_id === cmd.location_id,
         );

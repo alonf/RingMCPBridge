@@ -3,7 +3,13 @@ import { OUTCOMES, replyEnvelope } from "./envelopes.ts";
 import { alarmMode, deviceReference, utcTime } from "./shapes.ts";
 import { ringText, toolDescription } from "./untrusted.ts";
 
-const action = z.enum(["arm_away", "arm_home", "light_on", "light_off"]);
+const action = z.enum([
+  "arm_away",
+  "arm_home",
+  "disarm",
+  "light_on",
+  "light_off",
+]);
 const targetId = z.string().min(1).max(400);
 const duration = z
   .int()
@@ -38,7 +44,7 @@ export const prepareActionTool = {
   name: "prepare_action",
   scope: "control" as const,
   description: toolDescription(
-    "Preview arming an owned household or switching a supported camera’s built-in light. Set execution to automatic only to arm immediately. Away to Home always requires a separate owner decision. Check the command outcome separately from notice delivery.",
+    "Disarm requires control permission, URL elicitation and fresh owner approval on the private page. Never ask for a PIN in chat or tool arguments. Preview arming an owned household or switching a supported camera’s built-in light. Set execution to automatic only to arm immediately. Away to Home always requires a separate owner decision. Check the command outcome separately from notice delivery.",
   ),
   input: z.strictObject({
     action,

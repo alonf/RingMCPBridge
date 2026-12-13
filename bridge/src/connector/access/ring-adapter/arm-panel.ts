@@ -4,7 +4,7 @@ import type { RingClientLocation } from "./ring-client.ts";
  * The high-level helper leaves its subscription pending indefinitely when a reply is lost. */
 export async function armPanel(
   panel: NonNullable<RingClientLocation["securityPanel"]>,
-  mode: "some" | "all",
+  mode: "some" | "all" | "none",
   signal: AbortSignal,
 ): Promise<void> {
   signal.throwIfAborted();

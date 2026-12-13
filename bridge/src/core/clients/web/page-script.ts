@@ -21,6 +21,20 @@ export function pageScript(options: {
 }): string {
   return `"use strict";
 (function () {
+  var timer=document.querySelector("[data-remaining-ms]");
+  if(timer){
+    var deadline=Date.now()+Number(timer.getAttribute("data-remaining-ms"));
+    var tick=function(){
+      var seconds=Math.max(0,Math.ceil((deadline-Date.now())/1000));
+      timer.textContent=seconds?seconds+" seconds left":"Request expired";
+      if(seconds){window.setTimeout(tick,250);return;}
+      document.querySelectorAll("button[name=decision],input[name=pin]").forEach(function(field){
+        if(field.type==="password")field.value="";
+        field.disabled=true;
+      });
+    };
+    tick();
+  }
   var root = document.documentElement;
   var themeForm = document.querySelector("form[data-theme-switch]");
   if (themeForm) {

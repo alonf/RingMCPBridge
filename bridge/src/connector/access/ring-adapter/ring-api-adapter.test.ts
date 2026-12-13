@@ -125,8 +125,8 @@ describe("owned-home Ring writes", () => {
     await driveFakeClock(clock, adapter.locations(never()));
     const run = (
       id: string,
-      mode: "home" | "away",
-      from: "disarmed" | "home",
+      mode: "home" | "away" | "disarmed",
+      from: "disarmed" | "home" | "away",
       deadline = clock.now() + 60000,
     ) => driveFakeClock(clock, adapter.arm(id, mode, never(), from, deadline));
     expect(await run(home.id, "home", "disarmed")).toBe(true);
@@ -136,12 +136,17 @@ describe("owned-home Ring writes", () => {
       [{ commandType: "security-panel.switch-mode", data: { mode: "all" } }],
     ]);
     expect(await run(home.id, "home", "disarmed")).toBe(false);
+    expect(await run(home.id, "disarmed", "home")).toBe(false);
+    expect(await run(home.id, "disarmed", "away")).toBe(true);
+    expect(write.mock.calls[2]?.[0].command.v1).toEqual([
+      { commandType: "security-panel.switch-mode", data: { mode: "none" } },
+    ]);
     panel.stream.emit(source);
     expect(await run(home.id, "home", "disarmed", clock.now())).toBe(false);
     expect(await run("loc-2", "home", "disarmed")).toBe(false);
     home.connectedStream.emit(false);
     expect(await run(home.id, "home", "disarmed")).toBe(false);
-    expect(write).toHaveBeenCalledTimes(2);
+    expect(write).toHaveBeenCalledTimes(3);
     adapter.close();
   });
 

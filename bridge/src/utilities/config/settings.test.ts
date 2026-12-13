@@ -435,6 +435,7 @@ describe("the connector's settings", () => {
     const settings = loadSettings(HOME);
 
     expect(settings.mode === "connector" && settings.home).toEqual({
+      disarmEnabled: false,
       armEnabled: false,
       lightEnabled: false,
       coreUrl: "wss://bridge.example.test/link",
@@ -446,11 +447,13 @@ describe("the connector's settings", () => {
 
   it("opts into each home actuator independently and rejects ambiguous switches", () => {
     for (const [key, enabled] of [
+      ["BRIDGE_DISARM_ENABLED", "disarmEnabled"],
       ["BRIDGE_ARM_ENABLED", "armEnabled"],
       ["BRIDGE_CAMERA_LIGHT_ENABLED", "lightEnabled"],
     ] as const) {
       const settings = loadSettings({ ...HOME, [key]: "true" });
       expect(settings.mode === "connector" && settings.home).toMatchObject({
+        disarmEnabled: false,
         armEnabled: false,
         lightEnabled: false,
         [enabled]: true,

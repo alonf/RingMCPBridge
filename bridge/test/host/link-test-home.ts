@@ -42,6 +42,7 @@ export async function linkTestHome(
   armAway?: ArmModeHandler,
   armHome?: ArmModeHandler,
   setLight?: SetCameraLight,
+  disarm?: ArmModeHandler,
 ) {
   const dataDir = await mkdtemp(join(tmpdir(), "ring-bridge-e2e-"));
   cleanups.push(() =>
@@ -92,6 +93,7 @@ export async function linkTestHome(
         ...(partner?.directRead && { directRead: partner.directRead }),
         ...(armAway && { armAway }),
         ...(armHome && { armHome }),
+        ...(disarm && { disarm }),
         ...(setLight && { setLight }),
         ring: new ScenarioEngine(clock, home),
         key,

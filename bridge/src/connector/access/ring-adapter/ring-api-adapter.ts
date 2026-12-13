@@ -838,7 +838,7 @@ export class RingApiAdapter implements RingPort, RingPushPort, RingHistoryPort {
 
   arm(
     home: string,
-    destination: "home" | "away",
+    destination: "home" | "away" | "disarmed",
     signal: AbortSignal,
     source: NonNullable<RingLocation["alarm_mode"]>,
     deadline: number,
@@ -860,17 +860,26 @@ export class RingApiAdapter implements RingPort, RingPushPort, RingHistoryPort {
       const listed = this.#alarmDevices.get(home)?.listed();
       if (
         !listed?.includes(panel) ||
-        listed.some((device) => {
-          const entry = deviceEntry(device.data, home);
-          return (
-            entry?.type === "contact" &&
-            (!entry.online || entry.state.open !== false)
-          );
-        })
+        (destination !== "disarmed" &&
+          listed.some((device) => {
+            const entry = deviceEntry(device.data, home);
+            return (
+              entry?.type === "contact" &&
+              (!entry.online || entry.state.open !== false)
+            );
+          }))
       )
         return;
       return async (bounded) => {
-        await armPanel(panel, destination === "home" ? "some" : "all", bounded);
+        await armPanel(
+          panel,
+          destination === "disarmed"
+            ? "none"
+            : destination === "home"
+              ? "some"
+              : "all",
+          bounded,
+        );
         return true;
       };
     });

@@ -1,5 +1,5 @@
 import { asOf as healthAsOf } from "../core/engines/health/index.ts";
-import { Control } from "../core/managers/control/index.ts";
+import { Control, DisarmPolicy } from "../core/managers/control/index.ts";
 import { clientWantsEvent } from "../core/access/settings/index.ts";
 // Mode H's core as a service (T027 part 4): the HTTP server in front of the core's components. It
 // takes its database, secrets and owner sign-in already made, so the tests start it on SQLite with
@@ -322,6 +322,16 @@ export async function startCoreService(
     );
   }
   const control = new Control({
+    disarm: new DisarmPolicy(
+      store,
+      resources.secrets,
+      clock,
+      async (home, s) => {
+        const events = core.links.activeEvents;
+        if (!events) throw new Error("Security event service unavailable");
+        await events.disarmLocked(home, s);
+      },
+    ),
     notice: async (notice, signal, acknowledged) => {
       const stored = await core.links.activeEvents?.armNotice(notice, signal);
       if (!stored) return "failed";
@@ -351,12 +361,13 @@ export async function startCoreService(
     clock,
     session: () => core.links.pairedSession,
     allowance: (client) => controlLimit.take(client),
-    household: async (home, signal) => {
+    household: async (home, signal, disarming) => {
       const location = await core.state.location(home, signal);
       if (location?.ownership !== "owned") return undefined;
       if (!(await controlStateFresh(signal))) return undefined;
       const devices = await core.state.devices({ location_id: home }, signal);
       if (
+        !disarming &&
         devices.some(
           (d) => d.type === "contact" && (!d.online || d.state.open !== false),
         )
@@ -403,6 +414,7 @@ export async function startCoreService(
     { publicUrl, coreVersion: BRIDGE_VERSION },
     {
       admin: core.admin,
+      households: (s) => core.state.locations(s),
       control,
       ...(media && { media }),
       ...(readItem && {

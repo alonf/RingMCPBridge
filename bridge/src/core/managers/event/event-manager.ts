@@ -293,6 +293,27 @@ export class EventManager implements EventIntake {
   }
 
   /** The caller awaits the first delivery reports, so it dispatches this event exactly once. */
+  async disarmLocked(home: string, signal: AbortSignal) {
+    return this.#serially(signal, async () => {
+      const now = this.#options.clock.now();
+      const record: EventRecord = {
+        event_id: randomUUID(),
+        location_id: home,
+        kind: "security.disarm_locked",
+        summary: "Five incorrect PIN entries. Disarm is locked for 15 minutes.",
+        priority: "HIGH",
+        late: false,
+        occurred_at: now,
+        received_at: now,
+      };
+      const stored = await this.#options.store.transaction(
+        (sql) => this.#systemEvent(sql, record, signal, "owned"),
+        signal,
+      );
+      if (stored) this.#options.events.publish("event.stored", stored);
+    });
+  }
+
   async armNotice(
     notice: Pick<EventRecord, "summary" | "location_id" | "data"> & {
       kind: "control.arm_advance" | "control.arm_outcome";

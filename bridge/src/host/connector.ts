@@ -104,6 +104,7 @@ export async function startConnector(
   const homeSide = assembleHome({
     armAway: home.armAway,
     armHome: home.armHome,
+    disarm: home.disarm,
     setLight: home.setLight,
     directRead:
       directRead &&

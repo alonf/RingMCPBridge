@@ -339,6 +339,7 @@
           "enum": [
             "arm_away",
             "arm_home",
+            "disarm",
             "light_on",
             "light_off"
           ]

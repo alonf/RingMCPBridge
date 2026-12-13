@@ -159,7 +159,7 @@ export interface RingClientLocation {
       command: {
         v1: {
           commandType: "security-panel.switch-mode";
-          data: { mode: "some" | "all" };
+          data: { mode: "some" | "all" | "none" };
         }[];
       };
     }): Promise<void>;

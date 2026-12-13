@@ -67,6 +67,7 @@ import { pageScript } from "./page-script.ts";
 import {
   adminPage,
   armConfirmationPage,
+  disarmSettings,
   CONFIRMATION_MAX_LENGTH,
   MEDIA_DELETE_CONFIRMATION,
   healthSection,
@@ -188,7 +189,15 @@ export interface WebSettings {
 
 /** What Web is wired with. */
 export interface WebDependencies {
-  readonly control?: Pick<Control, "ownerRequest" | "decide">;
+  readonly control?: Pick<Control, "ownerRequest" | "decide"> & {
+    readonly disarm?: Control["disarm"];
+    readonly disarmCapable?: boolean;
+  };
+  readonly households?: (
+    s: AbortSignal,
+  ) => Promise<
+    readonly { location_id: string; name: string; ownership: string }[]
+  >;
   readonly admin: Pick<
     AdminManager,
     "pendingEnrollment" | "approveEnrollment" | "setLocationTimeZone"
@@ -268,6 +277,7 @@ export class Web {
     app.get(HEALTH_PATH, (context) => this.#health(context));
     for (const path of [
       "/admin/confirm/:id",
+      "/admin/disarm",
       ADMIN_PATHS.approve,
       ADMIN_PATHS.timeZone,
       ADMIN_PATHS.signOut,
@@ -291,6 +301,7 @@ export class Web {
         }),
       );
     }
+    app.post("/admin/disarm", (context) => this.#manageDisarm(context));
     app.post("/admin/confirm/:id", (context) => this.#armDecision(context));
     app.post(DELETE_MEDIA, (context) => this.#deleteMedia(context));
     app.post("/admin/event-rule", (context) => this.#eventRule(context));
@@ -518,6 +529,78 @@ export class Web {
       HTTP_SEE_OTHER,
     );
   }
+  async #manageDisarm(context: WebContext) {
+    const checked = await this.#sessionForm(
+      context,
+      SESSION_FORM.extend({
+        operation: z.enum(["pin", "enable", "disable"]),
+        confirmation: z.string().max(12),
+        home: z.string().min(1).max(400).optional(),
+        pin: z
+          .string()
+          .regex(/^\d{6,8}$/)
+          .optional(),
+        repeat: z.string().max(8).optional(),
+      }).strict(),
+    );
+    if (checked instanceof Response) return checked;
+    const { session, form } = checked;
+    const { control, households } = this.#dependencies;
+    const policy = control?.disarm;
+    const owner = session.subject;
+    if (
+      !owner ||
+      !policy ||
+      !households ||
+      !this.#fresh(session) ||
+      !this.#dependencies.serving() ||
+      form.confirmation !== form.operation.toUpperCase()
+    )
+      return this.#refuse(
+        context,
+        "Sign in again and type the confirmation exactly.",
+      );
+    const signal = AbortSignal.timeout(MANAGER_TIMEOUT_MS);
+    if (form.operation === "pin") {
+      if (
+        !form.pin ||
+        form.repeat !== form.pin ||
+        !(await policy.setPin(owner, form.pin, signal))
+      )
+        return this.#refuse(context, "PIN was not saved. Check both entries.");
+    } else {
+      const home = form.home;
+      const enable = form.operation === "enable";
+      if (
+        !home ||
+        (enable &&
+          (!control.disarmCapable ||
+            !(await households(signal)).some(
+              (h) => h.location_id === home && h.ownership === "owned",
+            ))) ||
+        !(await policy.setEnabled(owner, home, enable, signal))
+      )
+        return this.#refuse(
+          context,
+          "This change is unavailable. Check the household, connector and PIN setup.",
+        );
+    }
+    return context.redirect(ADMIN_PATH + "#disarm", HTTP_SEE_OTHER);
+  }
+  async #disarmSettings(session: OwnerSession) {
+    const { control, households } = this.#dependencies;
+    if (!session.subject || !control?.disarm || !households) return undefined;
+    const signal = AbortSignal.timeout(MANAGER_TIMEOUT_MS);
+    const status = await control.disarm.status(session.subject, signal);
+    return disarmSettings({
+      ...status,
+      locked: status.lockedUntil > this.#dependencies.clock.now(),
+      homes: await households(signal),
+      token: session.formToken,
+      capable: control.disarmCapable === true,
+      fresh: this.#fresh(session),
+    });
+  }
   async #page(context: WebContext): Promise<Response> {
     const theme = themeOf(context);
     const session = this.#session(context);
@@ -542,6 +625,7 @@ export class Web {
         theme,
         formToken: session.formToken,
         health: panel,
+        disarm: await this.#disarmSettings(session).catch(() => undefined),
         enroll,
         timeZone: zonePanel,
         ...(this.#dependencies.media && {
@@ -590,6 +674,13 @@ export class Web {
         paths: ADMIN_PATHS,
         theme: themeOf(context),
         formToken: session.formToken,
+        disarm: target.disarm === true,
+        client: target.client,
+        expiresAt: target.expiresAt,
+        remainingMs: Math.max(
+          0,
+          target.expiresAt - this.#dependencies.clock.now(),
+        ),
         home: target.home,
         name: target.name,
       }),
@@ -598,7 +689,10 @@ export class Web {
   async #armDecision(context: WebContext) {
     const checked = await this.#sessionForm(
       context,
-      SESSION_FORM.extend({ decision: z.enum(["approve", "decline"]) }),
+      SESSION_FORM.extend({
+        decision: z.enum(["approve", "decline"]),
+        pin: z.string().max(64).optional(),
+      }),
     );
     if (checked instanceof Response) return checked;
     const id = context.req.param("id");
@@ -619,12 +713,22 @@ export class Web {
       bound.subject,
       approved,
       context.req.raw.signal,
+      checked.form.pin,
     );
+    if (typeof saved === "object")
+      return context.text(
+        saved.remaining === 0
+          ? "Disarm is locked for 15 minutes."
+          : "Incorrect PIN. Attempts remaining: " +
+              String(saved.remaining) +
+              ". Return to the approval page to retry.",
+        403,
+      );
     if (!saved)
       return context.text("This request is unavailable or has expired.", 410);
     return context.text(
       approved
-        ? "Approved. Return to your agent to finish changing from Away to Home."
+        ? "Approved. Return to your agent to finish this request."
         : "Declined. This request is closed.",
     );
   }
@@ -712,6 +816,7 @@ export class Web {
       signIn.armRequestId
         ? { id: signIn.armRequestId, subject: owner.subject }
         : undefined,
+      owner.subject,
     );
     this.#logger.info("web_owner_signed_in");
     context.header(

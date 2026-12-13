@@ -4,7 +4,7 @@ export const RESULT_ACK_CAPABILITY = "control_result_ack_v1";
 export const armCommand = z.strictObject({
   command_id: z.uuid(),
   ack_result: z.literal(true).optional(),
-  action: z.enum(["arm_away", "arm_home"]),
+  action: z.enum(["arm_away", "arm_home", "disarm"]),
   location_id: z.string().min(1).max(400),
   source_mode: z.enum(["disarmed", "home", "away"]),
   bypass: z.array(z.string()).max(0),

@@ -1,4 +1,5 @@
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
+import type { DisarmPolicy } from "./disarm-policy.ts";
 import { z } from "zod";
 import type { Clock } from "../../../utilities/clock/index.ts";
 import {
@@ -32,7 +33,8 @@ const baseClaims = z.strictObject({
   expires: z.int(),
 });
 const armClaims = baseClaims.extend({
-  action: z.enum(["arm_away", "arm_home"]),
+  action: z.enum(["arm_away", "arm_home", "disarm"]),
+  binding: z.string().optional(),
   source: z.enum(["disarmed", "home", "away"]),
   automatic: z.literal(true).optional(),
 });
@@ -92,12 +94,13 @@ interface ArmNotice {
   summary: string;
   data: {
     command_id: string;
-    action: ArmCommand["action"];
+    action: "arm_away" | "arm_home";
     outcome?: ArmOutcome;
     advance_notice?: NoticeStatus;
   };
 }
 export interface ControlOptions {
+  disarm?: DisarmPolicy;
   notice?: (
     notice: ArmNotice,
     signal: AbortSignal,
@@ -112,6 +115,7 @@ export interface ControlOptions {
   household: (
     home: string,
     signal: AbortSignal,
+    disarming?: boolean,
   ) => Promise<
     | { mode: "disarmed" | "home" | "away"; zone: string; name: string }
     | undefined
@@ -165,7 +169,8 @@ export class Control {
     const session = this.options.session();
     return (
       session !== undefined &&
-      (session.supportsControl("arm_away") ||
+      ((!!this.options.disarm && session.supportsControl("disarm")) ||
+        session.supportsControl("arm_away") ||
         session.supportsControl("arm_home") ||
         session.supportsControl("light_on") ||
         session.supportsControl("light_off"))
@@ -190,30 +195,51 @@ export class Control {
     action: ArmCommand["action"],
     execution: "interactive" | "automatic",
     signal: AbortSignal,
-    stillAuthorized?: () => Promise<boolean>,
+    stillAuthorized?: (needsControl?: boolean) => Promise<boolean>,
     resume?: { token: string; action: "accept" | "decline" | "cancel" },
   ) {
     const key = await this.#key(signal);
     const prior = resume && this.#verify(caller, resume.token, key);
+    const disarming = action === "disarm";
+    const binding = disarming
+      ? await this.options.disarm?.binding(caller.owner, home, signal)
+      : undefined;
+    if (
+      disarming &&
+      (execution !== "interactive" ||
+        !binding ||
+        !(await stillAuthorized?.(true)))
+    )
+      throw new ControlRefusal(
+        "ACTION_DISABLED",
+        "Disarm is disabled or temporarily locked.",
+      );
     if (
       prior &&
-      (prior.action !== "arm_home" ||
-        prior.source !== "away" ||
+      ("device" in prior ||
+        (disarming
+          ? prior.binding !== binding
+          : prior.action !== "arm_home" || prior.source !== "away") ||
         prior.home !== home ||
         prior.action !== action ||
         (prior.automatic === true) !== (execution === "automatic"))
     )
       throw invalid();
-    const household = await this.options.household(home, signal);
+    const household = await this.options.household(home, signal, disarming);
     if (!this.options.session()?.supportsControl(action) || !household)
       throw new ControlRefusal(
         "ACTION_DISABLED",
         "This alarm action is unavailable for this household.",
       );
     const { mode: source, zone } = household;
-    const destination = action === "arm_away" ? "away" : "home";
-    const ownerRequired = action === "arm_home" && source === "away";
-    if (prior && !ownerRequired) {
+    const destination = disarming
+      ? "disarmed"
+      : action === "arm_away"
+        ? "away"
+        : "home";
+    const ownerRequired =
+      disarming || (action === "arm_home" && source === "away");
+    if (prior && (!ownerRequired || prior.source !== source)) {
       await this.options.store.run(
         {
           sql: "DELETE FROM arm_owner_decision WHERE command_id=@id",
@@ -227,12 +253,15 @@ export class Control {
       action,
       location_id: home,
       source_mode: source,
-      summary: ownerRequired
-        ? "Change " + household.name + " from Away to Home."
-        : "Arm " + household.name + " in " + destination + " mode.",
-      consequence:
-        (ownerRequired ? "Home mode can leave some sensors unarmed. " : "") +
-        "Ring applies its configured exit delay. Opening a protected contact after the delay can trigger the alarm. Monitoring status is unknown.",
+      summary: disarming
+        ? "Disarm " + household.name + "."
+        : ownerRequired
+          ? "Change " + household.name + " from Away to Home."
+          : "Arm " + household.name + " in " + destination + " mode.",
+      consequence: disarming
+        ? "This stops alarm protection. It may not cancel an existing monitoring response."
+        : (ownerRequired ? "Home mode can leave some sensors unarmed. " : "") +
+          "Ring applies its configured exit delay. Opening a protected contact after the delay can trigger the alarm. Monitoring status is unknown.",
       monitoring: "unknown",
       bypass: [],
     };
@@ -241,6 +270,7 @@ export class Control {
     const now = this.options.clock.now();
     const claim: Claims = prior ?? {
       ...caller,
+      ...(binding && { binding }),
       ...(execution === "automatic" && { automatic: true as const }),
       source,
       home,
@@ -280,7 +310,8 @@ export class Control {
           "The approval request was declined or cancelled.",
         );
       }
-      approved = row.decision === "approved";
+      approved =
+        row.decision === (binding ? "approved:" + binding : "approved");
     }
     if (approved || (execution === "automatic" && !ownerRequired)) {
       if (!stillAuthorized)
@@ -315,7 +346,7 @@ export class Control {
         );
         await tx.run(
           {
-            sql: "INSERT INTO arm_owner_decision(command_id,owner_id,client_id,location_id,source_mode,action,expires_at,decision) VALUES(@id,@owner,@client,@home,@source,@action,@expires,'pending')",
+            sql: "INSERT INTO arm_owner_decision(command_id,owner_id,client_id,location_id,source_mode,action,expires_at,decision) VALUES(@id,@owner,@client,@home,@source,@action,@expires,@decision)",
             params: {
               id: claim.id,
               owner: claim.owner,
@@ -324,6 +355,7 @@ export class Control {
               source,
               action,
               expires: claim.expires,
+              decision: binding ? "pending:" + binding : "pending",
             },
           },
           signal,
@@ -415,31 +447,60 @@ export class Control {
       },
     };
   }
+  get disarmCapable() {
+    return this.options.session()?.supportsControl("disarm") === true;
+  }
+  get disarm() {
+    return this.options.disarm;
+  }
   async ownerRequest(id: string, owner: string, signal: AbortSignal) {
     const row = await this.options.store.get(
       {
-        sql: "SELECT location_id FROM arm_owner_decision WHERE command_id=@id AND owner_id=@owner AND decision='pending' AND expires_at>@now",
+        sql: "SELECT client_id,expires_at,location_id,action,source_mode,decision FROM arm_owner_decision WHERE command_id=@id AND owner_id=@owner AND expires_at>@now",
         params: { id, owner, now: this.options.clock.now() },
       },
       signal,
     );
     if (typeof row?.location_id !== "string") return undefined;
-    const household = await this.options.household(row.location_id, signal);
+    const disarm = row.action === "disarm";
+    const binding = disarm
+      ? await this.disarm?.binding(owner, row.location_id, signal)
+      : undefined;
     if (
-      household?.mode !== "away" ||
-      !this.options.session()?.supportsControl("arm_home")
+      disarm
+        ? !binding || row.decision !== "pending:" + binding
+        : row.action !== "arm_home" || row.decision !== "pending"
+    )
+      return undefined;
+    const household = await this.options.household(
+      row.location_id,
+      signal,
+      disarm,
+    );
+    if (
+      !household ||
+      household.mode !== row.source_mode ||
+      !this.options.session()?.supportsControl(disarm ? "disarm" : "arm_home")
     ) {
       return undefined;
     }
-    return { home: row.location_id, name: household.name };
+    return {
+      home: row.location_id,
+      name: household.name,
+      client: String(row.client_id),
+      expiresAt: Number(row.expires_at),
+      ...(disarm && { disarm: true as const, binding }),
+    };
   }
   async decide(
     id: string,
     owner: string,
     approve: boolean,
     signal: AbortSignal,
+    pin?: string,
   ) {
-    if (!(await this.ownerRequest(id, owner, signal))) {
+    const target = await this.ownerRequest(id, owner, signal);
+    if (!target) {
       await this.options.store.run(
         {
           sql: "DELETE FROM arm_owner_decision WHERE command_id=@id AND owner_id=@owner AND decision='pending'",
@@ -449,14 +510,21 @@ export class Control {
       );
       return false;
     }
+    if (target.disarm && approve)
+      return (
+        this.disarm?.approve(id, owner, target.home, pin ?? "", signal) ?? false
+      );
     return (
       (await this.options.store.run(
         {
-          sql: "UPDATE arm_owner_decision SET decision=@decision WHERE command_id=@id AND owner_id=@owner AND decision='pending' AND expires_at>@now",
+          sql: "UPDATE arm_owner_decision SET decision=@decision WHERE command_id=@id AND owner_id=@owner AND decision=@pending AND expires_at>@now",
           params: {
             id,
             owner,
             now: this.options.clock.now(),
+            pending: target.disarm
+              ? "pending:" + (target.binding ?? "")
+              : "pending",
             decision: approve ? "approved" : "declined",
           },
         },
@@ -499,6 +567,7 @@ export class Control {
     signal: AbortSignal,
   ) {
     const c = this.#verify(caller, token, await this.#key(signal));
+    if (c.action === "disarm") throw invalid();
     return this.#execute(c, stillAuthorized, signal);
   }
 
@@ -543,8 +612,12 @@ export class Control {
       : undefined;
     const household = isLight
       ? undefined
-      : await this.options.household(c.home, signal);
-    const automatic = !isLight && c.automatic === true;
+      : await this.options.household(c.home, signal, c.action === "disarm");
+    const disarming = c.action === "disarm";
+    const armAction =
+      c.action === "arm_away" || c.action === "arm_home" ? c.action : undefined;
+    const automatic =
+      !isLight && armAction !== undefined && c.automatic === true;
     if (automatic && !this.options.notice)
       throw new ControlRefusal(
         "ACTION_DISABLED",
@@ -569,7 +642,7 @@ export class Control {
       }, signal);
       throw invalid();
     }
-    if (!(await stillAuthorized(isLight)))
+    if (!(await stillAuthorized(isLight || disarming)))
       throw new ControlRefusal(
         "ACTION_DISABLED",
         "The connection is no longer authorized.",
@@ -577,10 +650,17 @@ export class Control {
     const { store, clock } = this.options;
     const started = clock.now();
     await store.transaction(async (tx) => {
-      if (c.action === "arm_home" && c.source === "away") {
+      if (
+        disarming &&
+        (!c.binding ||
+          c.binding !==
+            (await this.disarm?.binding(c.owner, c.home, signal, tx)))
+      )
+        throw invalid();
+      if (disarming || (c.action === "arm_home" && c.source === "away")) {
         const consumed = await tx.run(
           {
-            sql: "DELETE FROM arm_owner_decision WHERE command_id=@id AND owner_id=@owner AND client_id=@client AND location_id=@home AND source_mode=@source AND action=@action AND expires_at=@expires AND expires_at>@now AND decision='approved'",
+            sql: "DELETE FROM arm_owner_decision WHERE command_id=@id AND owner_id=@owner AND client_id=@client AND location_id=@home AND source_mode=@source AND action=@action AND expires_at=@expires AND expires_at>@now AND decision=@approved",
             params: {
               id: c.id,
               owner: c.owner,
@@ -589,6 +669,9 @@ export class Control {
               source: c.source,
               action: c.action,
               expires: c.expires,
+              approved: disarming
+                ? "approved:" + (c.binding ?? "")
+                : "approved",
               now: clock.now(),
             },
           },
@@ -626,7 +709,7 @@ export class Control {
           kind: "control.arm_advance",
           location_id: c.home,
           summary: label + " requested.",
-          data: { command_id: c.id, action: c.action },
+          data: { command_id: c.id, action: armAction },
         })
       : undefined;
     if (advance)
@@ -669,11 +752,21 @@ export class Control {
         session.sendControl(
           command,
           async () => {
-            if (automatic) {
-              const latest = await this.options.household(c.home, signal);
+            if (
+              disarming &&
+              c.binding !==
+                (await this.disarm?.binding(c.owner, c.home, signal))
+            )
+              return false;
+            if (automatic || disarming) {
+              const latest = await this.options.household(
+                c.home,
+                signal,
+                c.action === "disarm",
+              );
               if (latest?.mode !== c.source) return false;
             }
-            return stillAuthorized(isLight);
+            return stillAuthorized(isLight || disarming);
           },
           () =>
             this.options.session() === session &&
@@ -703,7 +796,7 @@ export class Control {
           label + " returned " + outcome + ". Advance notice: " + advance + ".",
         data: {
           command_id: c.id,
-          action: c.action,
+          action: armAction,
           outcome,
           advance_notice: advance,
         },
@@ -719,7 +812,7 @@ export class Control {
         zone,
         data: {
           command_id: c.id,
-          action: c.action,
+          action: armAction,
           outcome,
           advance_notice: advance,
           outcome_notice: after,

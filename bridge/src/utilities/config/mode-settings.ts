@@ -70,6 +70,7 @@ export interface CoreHostSettings {
 
 /** The home part (connector). */
 export interface HomeSettings {
+  readonly disarmEnabled?: boolean;
   readonly armEnabled?: boolean;
   readonly lightEnabled?: boolean;
   readonly ringPartnerFile?: string | undefined;
@@ -116,6 +117,7 @@ export const CORE_HOST_VARIABLES = {
 
 /** The variable behind each of the connector's settings. */
 export const HOME_VARIABLES = {
+  disarmEnabled: "BRIDGE_DISARM_ENABLED",
   armEnabled: "BRIDGE_ARM_ENABLED",
   lightEnabled: "BRIDGE_CAMERA_LIGHT_ENABLED",
   ringPartnerFile: "BRIDGE_RING_PARTNER_FILE",
@@ -250,6 +252,7 @@ export const CORE_HOST_SCHEMA: z.ZodType<CoreHostSettings> = z
   }));
 
 export const HOME_SCHEMA: z.ZodType<HomeSettings> = z.object({
+  disarmEnabled: FLAG_SCHEMA,
   armEnabled: FLAG_SCHEMA,
   lightEnabled: FLAG_SCHEMA,
   ringPartnerFile: text(MAX_ID_LENGTH).optional(),

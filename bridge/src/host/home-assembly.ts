@@ -37,6 +37,7 @@ import type { SigningKeyPair } from "../utilities/security/index.ts";
 export interface LocalHome {
   readonly setLight?: SetCameraLight;
   readonly armAway?: ArmModeHandler;
+  readonly disarm?: ArmModeHandler | undefined;
   readonly armHome?: ArmModeHandler;
   readonly directRead?: DirectHomeRead;
   readonly ring: RingPort;
@@ -57,6 +58,7 @@ export interface LocalHome {
 export interface HomeAssemblyOptions {
   readonly setLight?: SetCameraLight | undefined;
   readonly armAway?: ArmModeHandler | undefined;
+  readonly disarm?: ArmModeHandler | undefined;
   readonly armHome?: ArmModeHandler | undefined;
   readonly directRead?: DirectHomeRead | undefined;
   readonly mediaSource?: HomeMediaSource | undefined;
@@ -107,7 +109,11 @@ export function assembleHome(options: HomeAssemblyOptions): HomeAssembly {
   });
   const arm = executeArm(
     options.ring,
-    { arm_away: options.armAway, arm_home: options.armHome },
+    {
+      arm_away: options.armAway,
+      arm_home: options.armHome,
+      disarm: options.disarm,
+    },
     options.outbox,
     clock,
   );
