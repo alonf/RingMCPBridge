@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 6
-**Resolution rate**: 6/6 dispositions recorded. Independent review coverage and live Arm verification remain pending.
+**Total drift events**: 7
+**Resolution rate**: 6/7 dispositions recorded. The review of the fix, full independent coverage and live Arm verification remain pending.
 **Specification drift**: DRIFT-004-02 amends FR-023 and FR-030 for Away to Home.
 
 ## Events
@@ -75,6 +75,13 @@
 - **Evidence**: The [production dependency check](quality/quality-evidence.md#rv--production-dependency-check-13-december-2026) records the original audit and the [upgrade checks](quality/quality-evidence.md#rw--ring-client-15) cover the replacement.
 - **Resolution**: Ring client 15.0.0 removes ip and supplies push-receiver 4.4.0. Retired the ip exception and the temporary push override from DRIFT-002-16. Preserved the owner's mediabunny 1.62.1 pin. RV still needs independent review of the changed tree.
 - **Class closure**: The audit now blocks a recurrence of this advisory. Other exceptions still need their expiry conditions checked at release review. The sign-in tests block socket connections to guard against future transport changes.
+
+### DRIFT-004-07 — Follow-up review of the sign-in fix did not start
+
+- **Observed**: Claude returned a partial review of 00b0bdc. After the regression and fix commits, request `run-20261213-225245395-011d2b2b` for 2a16c8d returned `review-budget-verdict-not-confirmed` before invocation. The shell exited zero. The request produced no spend or review evidence.
+- **Evidence**: The latest budget grant `grant-2aff306093a6e0e713ba` counts two rounds from 7 December 15:36:47 UTC. The spend ledger shows invocations at 7 December 16:24:26 and 13 December 22:45:03 UTC. The launcher cited verification of the original verdict. The owner had already repeated the implementation approval, and the hook reported the boundary was authorized. The allowance and the verification error are separate observations.
+- **Resolution pending**: Ask for a human-approved allowance reset before a further review. Preserve the authorization ledger and prior results. Confirm the launcher accepts the reset and invokes Claude before reporting success. A reset may leave the original verification issue unresolved.
+- **Class closure**: Check the new review's digest, command results, coverage and verdict before sign-off. Never apply the partial result to the fix.
 
 ### Resolution Strategies (Unused)
 
