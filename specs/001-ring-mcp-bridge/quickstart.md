@@ -89,7 +89,7 @@ Decisions and their sources are in `research.md` (entries R1 to R29). The items 
 
    The pre-commit hook runs lint, the format check and gitleaks on what is staged.
 
-4. On Node 26, one `EBADENGINE` warning for ring-client-api 14.3.0 is expected. That release predates Node 26 and does not name it in its declared range. It is not evidence of a break: the tracked Node 26 spike and the CI tests on the image's Node are the checks (`research.md` R1).
+4. Use npm 11.21.3 for the licence check. npm 11.9.0 incorrectly reports the existing tar override as invalid when building the SBOM.
 
 ## Step 3: Run mode A locally against the scenario engine (no Ring account needed)
 
@@ -172,16 +172,16 @@ The script names are not in the records.
 
 **Supply chain**:
 
-- **The audit**: `npm audit` fails on high or critical findings, with the written exception list. Its first entry is `ip` through werift. The exception script reads the JSON output.
+- **The audit** blocks high and critical findings outside the written exception list.
 
   ```powershell
-  npm audit --json
+  node scripts/audit-gate.mjs
   ```
 
 - **The licence check** runs over the SBOM against the allow-list:
 
   ```powershell
-  npm sbom
+  node scripts/license-gate.mjs
   ```
 
 - **gitleaks** runs as the pinned binary, in the pre-commit hook and in CI.

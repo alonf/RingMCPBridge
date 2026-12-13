@@ -36,7 +36,7 @@ class LiveRingLogin implements RingLogin {
   }
 
   async begin(email: string, password: Secret<string>): Promise<RingLoginStep> {
-    this.#client?.clearTimeouts();
+    this.close();
     this.#client = new RingRestClient({
       email,
       password: password.reveal(),
@@ -63,7 +63,8 @@ class LiveRingLogin implements RingLogin {
   }
 
   close(): void {
-    this.#client?.clearTimeouts();
+    this.#client?.close();
+    this.#client = undefined;
   }
 
   async #step(

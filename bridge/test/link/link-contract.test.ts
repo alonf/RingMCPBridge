@@ -735,7 +735,10 @@ describe("the link, version 1, both ends", () => {
     core.down = true;
     core.returnAt = test.clock.now() + CORE_AWAY_MS;
     lastOf(core.pairs).drop();
-    await driveUntil(test.clock, async () => (await freshness()) === "stale");
+    // Exercise each scheduler tick, but read the full overview only once the offline
+    // threshold has elapsed. The core stays down for another minute.
+    await driveFor(test.clock, OFFLINE_AFTER_MS + STEP_MS);
+    expect(await freshness()).toBe("stale");
     real.failNextInventory();
     await driveUntil(test.clock, () => real.inventoriesRefused() === 1);
 

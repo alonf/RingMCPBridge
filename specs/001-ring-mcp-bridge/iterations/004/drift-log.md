@@ -23,7 +23,7 @@
 ## Summary
 
 **Total drift events**: 6
-**Resolution rate**: 4/6 dispositions recorded. The review launch and the dependency exception remain open. Live Arm verification remains pending.
+**Resolution rate**: 5/6 dispositions recorded. The review launch remains open. Live Arm verification remains pending.
 **Specification drift**: DRIFT-004-02 amends FR-023 and FR-030 for Away to Home.
 
 ## Events
@@ -72,9 +72,9 @@
 ### DRIFT-004-06 — The Ring client has passed the dependency exception threshold
 
 - **Observed**: On 13 December 2026 the [audit exception](../../../../scripts/audit-exceptions.json) still allowed the high advisory for ip through werift 0.22.4. The [supply-chain policy](../../implementation-rules.yml) sets the endpoint at a Ring client shipping werift 0.25. The registry now offers ring-client-api 15.0.0 with werift 0.29.3. The audit gate still accepted the exception.
-- **Evidence**: See the [production dependency check](quality/quality-evidence.md#rv--production-dependency-check-13-december-2026). The isolated candidate lockfile removed the advisory. No application compatibility result is available for that major upgrade.
-- **Resolution pending**: Evaluate the major upgrade and existing overrides, rerun compatibility and regression checks and retire the exception before relying on a clean audit verdict. Keep RV open.
-- **Class closure**: NONE — the current audit gate matches advisory identifiers without checking the upstream release condition. Recheck the written condition at release review.
+- **Evidence**: The [production dependency check](quality/quality-evidence.md#rv--production-dependency-check-13-december-2026) records the original audit and the [upgrade checks](quality/quality-evidence.md#rw--ring-client-15) cover the replacement.
+- **Resolution**: Ring client 15.0.0 removes ip and supplies push-receiver 4.4.0. Retired the ip exception and the temporary push override from DRIFT-002-16. Preserved the owner's mediabunny 1.62.1 pin. RV still needs independent review of the changed tree.
+- **Class closure**: The audit now blocks a recurrence of this advisory. Other exceptions still need their expiry conditions checked at release review. The sign-in tests block socket connections to guard against future transport changes.
 
 ### Resolution Strategies (Unused)
 

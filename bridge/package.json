@@ -15,7 +15,7 @@
     "jose": "6.2.15",
     "mssql": "12.7.13",
     "oidc-provider": "9.13.3",
-    "ring-client-api": "14.3.0",
+    "ring-client-api": "15.0.0",
     "ws": "8.23.1",
     "zod": "4.6.7"
   },

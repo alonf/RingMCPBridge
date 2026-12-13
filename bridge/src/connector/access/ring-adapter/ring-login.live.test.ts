@@ -8,6 +8,13 @@ import { openRingLogin } from "./ring-login.live.ts";
 import { RingLoginError } from "./ring-login.ts";
 import type { RingLogin } from "./ring-login.ts";
 
+// The v15 REST client imports its fetch from undici. Keep the actual request construction,
+// parsing and token wrapping in the test.
+vi.mock("undici", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  fetch: (url: string, init: RequestInit) => globalThis.fetch(url, init),
+}));
+
 const TOKEN_URL = "https://oauth.ring.com/oauth/token";
 const HARDWARE_ID = "test-hardware-id";
 /** Kept apart, so the text holds no address. */
@@ -206,5 +213,16 @@ describe("the live Ring sign-in", () => {
     await expect(login().complete("333333")).rejects.toMatchObject({
       kind: "refused",
     });
+  });
+
+  it("discards a pending sign-in on close", async () => {
+    const seen = ringAnswers(answer(412, {}));
+    const signIn = login();
+    await signIn.begin(EMAIL, new Secret(PASSWORD));
+    signIn.close();
+    await expect(signIn.complete("123456")).rejects.toMatchObject({
+      kind: "refused",
+    });
+    expect(seen).toHaveLength(1);
   });
 });

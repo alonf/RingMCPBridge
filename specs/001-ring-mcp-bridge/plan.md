@@ -40,7 +40,7 @@ Details, versions and sources for each line are in [research.md](research.md) (R
 - MCP: `@modelcontextprotocol/server` 2.4.0 and `/client` 2.4.0, `@modelcontextprotocol/hono` 2.0.2.
 - HTTP: hono 4.13.14 and `@hono/node-server` 2.1.5.
 - Identity and validation: oidc-provider 9.13.3, zod 4.6.7.
-- Ring: ring-client-api 14.3.0, used only inside Ring Adapter.
+- Ring: ring-client-api 15.0.0, used only inside Ring Adapter (DRIFT-004-06).
 - The link: ws 8.22.0.
 - Azure: mssql 12.7.13, `@azure/identity` 4.14.1, `@azure/keyvault-secrets` 4.12.0, `@azure/storage-blob` 12.34.0.
 - Node built-ins: `node:sqlite` and `crypto.argon2`.
