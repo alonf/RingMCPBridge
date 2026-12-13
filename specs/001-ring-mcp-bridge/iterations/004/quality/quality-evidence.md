@@ -145,17 +145,40 @@ The [control manager checks](../../../../../bridge/test/core-access/disarm.test.
 
 SQLite and fake-provider tests cover persisted control restrictions, revocation and rejection of the old token, fresh authentication and typed confirmation for risky changes, and server paging across tied timestamps. Activity distinguishes notice acceptance from the outcome and a later observation. A01 owns the integrity and secondary copy of audit entries. Browser checks across the three layouts and both themes passed (156). Vitest passed 1,833 with 206 skipped. TypeScript, changed-file ESLint and dependency checks passed. No live device actions.
 
-### V02 — provisional cost evidence, 13 December 2026
+## V02 · Field observations, 13 December 2026
 
-Azure Cost Management daily PreTaxCost for the bridge resource group in November totaled USD 12.005647 across 18 usage dates, 13–30 November inclusive. This is below USD 30 for the observed partial month. Usage dates alone do not establish uptime or reconcile the closed invoice. Invoice reconciliation and the other field checks remain open.
+### T061 · November charges
 
-### V02 — soak and clocks, 13 December 2026
+The paid Azure billing profile invoice issued 9 December covers 1–30 November. Across all eight pages of subscription usage details for that period, all 125 rows for the bridge resource group matched the invoice ID. Their cost in billing currency totaled USD 12.00564701272 before tax, agreeing with Cost Management daily PreTaxCost to six decimal places. The [deployment record](../../001/state.md) and the 18 usage dates agree on 13–30 November inclusive. **USD 12.01 was below the USD 30 ceiling for this partial month** (SC-011). This comparison excludes unrelated subscriptions and charges and makes no full-month projection.
+
+### T056 · Alert delivery
+
+The [19 November outage](../../../tasks-iteration-002.md#phase-6-the-alert-rule-and-the-listen-stream-option-b-step-5) started at 21:21:13 UTC. Azure fired at 21:33:31 and triggered actions at 21:33:32. The phone's notification timestamps corroborate both owner-confirmed SMS messages for this rule. The fired SMS arrived at 21:33:37, **12 min 24 s after the stop**, within SC-010's 15 minutes. The resolved SMS arrived at 21:49:39, six seconds after resolution.
+
+The configured mailbox contained the Azure Monitor address verification at 21:16:11 UTC. Searches for the rule name and display name from 18 November onward and the Azure sender around the outage found no corresponding fired or resolved email. Actual email delivery remains unverified (FR-043). No new outage or test message was initiated.
+
+### T049 · ChatGPT webhook timing
+
+In the seven-day window below, the core logged 837 ChatGPT webhook attempts, including 833 HTTP 200 responses, two refusals and two failures. The private pilot journal holds the accepted samples. The [delivery log](../../../../../bridge/src/core/clients/delivery/delivery.ts) measures elapsed time from the stored event occurrence to HTTP acceptance. The table uses nearest-rank percentiles and groups by the [identifier suffix](../../../../../bridge/src/connector/engines/normalize/normalize.ts) or shape. Priority was absent from the log.
+
+| Logged identifier | Accepted rows | p95 (ms) | Maximum (ms) | Over 10 s | Over 30 s |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Doorbell suffix | 1 | 1,104 | 1,104 | 0 | 0 |
+| Motion suffix | 123 | 1,786 | 7,367 | 0 | 0 |
+| Masked | 697 | 11,608 | 17,622 | 44 | 0 |
+| UUID | 12 | 120,883 | 120,883 | 1 | 1 |
+
+The 136 visible IDs were distinct. Masked rows cannot be deduplicated or assigned to a priority. The 120.883 s callback at 16:44:40 UTC on 6 December preceded the offline samples below. The timing alone cannot identify its cause or event kind. Preserve this outlier for investigation. These observations cannot establish SC-001 by priority.
+
+The [local event-path test](../../../../../bridge/test/host/event-path.test.ts) measured 6.92 ms p95 from simulated receipt to webhook invocation across 24 presses with two stream readers, below 500 ms. All seven event-path tests passed. The deployed callback records lack a separate bridge receipt timestamp. Ten paired owner-visible timings and the corresponding field bridge p95 remain open.
+
+### T061 · Soak and clocks
 
 For the unique bridge App Service in the deployment resource group, 10,085 AppServiceConsoleLogs bridge_health_sample records fall within the seven days starting 2026-11-30 21:27:34 UTC. The first was 1.593 seconds after the start and the last 5.628 seconds before the end. The maximum interval was 92.909 seconds. No sample reported Ring session lost. On 6 December, 16:45–16:47 UTC, three samples reported the home offline, up to 284.945 seconds. At 16:48 UTC the session was unavailable. All other session samples were OK. This corroborates continuity of reporting. The owner still needs to confirm whether any manual login occurred.
 
 On 13 December three interleaved read-only measurements compared UTC milliseconds from the trusted VM via SSH with the HTTP Date of the deployed core liveness endpoint. Subtracting the local request intervals and allowing one second of HTTP quantization gave an intersection of −269 to +424 ms (VM minus HTTPS). This bounds current host versus HTTP clock offset only. A front end can supply Date. No simultaneous application timestamps from the end of the soak were available.
 
-Open evidence includes ten owner-observed delivery timings, the matching bridge p95, actual alert email arrival alongside SMS within 15 minutes, login confirmation, end-of-soak clock evidence and invoice reconciliation. V03 still requires the owner's scheduled restart with both clients. No restart was performed.
+V03 still requires the owner's scheduled restart with both clients. No restart was performed.
 
 ## A01 · Audit and operational alerts, 13 December 2026
 
