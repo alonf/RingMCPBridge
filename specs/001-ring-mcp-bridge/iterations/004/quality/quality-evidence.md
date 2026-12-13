@@ -209,3 +209,10 @@ The first isolated v15 run missed the global fetch stub in five sign-in cases be
 - Final coverage run passed 1,839 tests with 209 skipped, 94.14% line coverage and 87.20% branch coverage. SQL Server integration remains a CI check. The production-only Windows install passed offline construction and shutdown. The Linux image built and passed all nine smoke checks. The history scan found no secrets in 409 commits.
 
 Live Ring sign-in, hub WebSocket, push and media behavior on the new client remain unverified. No deployment, home restart or device operation was performed. Independent review, V02 and V03 remain open.
+
+## RV · Claude review of 00b0bdc
+
+On 14 December 2026 (Israel time), Specrew invoked Claude in run `run-20261213-223855103-f2fde854`, digest `eae5c21c1b5fb9e8124dc88faaa8b9db48a28535`. Claude completed a partial review of the iteration plan, Ring sign-in, its test and the Disarm policy. The verdict was incomplete. The remaining review must cover Arm, lights, confirmation races, admin request forgery protection, audit integrity, leases and MCP authorization. V02 and V03 remain open.
+
+- **Minor finding 1e4c7fa0b54f5feb.** Ring client 15 rejects a missing or empty refresh token. It did wrap an all-whitespace value. At commit `4e70a34`, [the new two-factor regression](../../../../../bridge/src/connector/access/ring-adapter/ring-login.live.test.ts) received a signed-in result for that synthetic answer. The [adapter](../../../../../bridge/src/connector/access/ring-adapter/ring-login.live.ts) now verifies the decoded rt field before accepting either sign-in path and stores the original wrapper unchanged on success. The refusal carries no token or cause.
+- **Evidence note 6e34f4aeadb75a72.** The controller supplied governance results only. The project verification plan now installs locked dependencies with scripts disabled and runs TypeScript, ESLint and focused tests in the review checkout. The same test selection passed locally with 140 passed and 8 skipped. Confirm execution on the next review digest before treating these as controller results.

@@ -21,6 +21,26 @@ const TOO_MANY_CODES = "too many 2fa codes";
 /** The prompt when Ring asks for a code without saying where it went. */
 const DEFAULT_PROMPT = "Please enter the code Ring sent you";
 
+// A nonempty wrapper may contain only the hardware ID. Keep the original wrapper for
+// restart, but never report success unless it contains a usable Ring refresh token.
+function hasRefreshToken(wrapper: unknown): wrapper is string {
+  if (typeof wrapper !== "string" || !wrapper) return false;
+  try {
+    const payload: unknown = JSON.parse(
+      Buffer.from(wrapper, "base64").toString("utf8"),
+    );
+    return (
+      typeof payload === "object" &&
+      payload !== null &&
+      "rt" in payload &&
+      typeof payload.rt === "string" &&
+      payload.rt.trim().length > 0
+    );
+  } catch {
+    return false;
+  }
+}
+
 /** Opens a sign-in for a session hardware ID, the one the connector's Ring client will use. */
 export function openRingLogin(hardwareId: string): RingLogin {
   silenceRingLibrary();
@@ -72,15 +92,19 @@ class LiveRingLogin implements RingLogin {
     code: string | undefined,
   ): Promise<RingLoginStep> {
     delete client.promptFor2fa;
+    let token: unknown;
     try {
-      const auth = await client.getAuth(code);
-      return {
-        kind: "signed_in",
-        refreshToken: new Secret(auth.refresh_token),
-      };
+      token = (await client.getAuth(code)).refresh_token;
     } catch (error) {
       return this.#failed(client, error);
     }
+    if (!hasRefreshToken(token)) {
+      throw new RingLoginError(
+        "refused",
+        "Ring did not return a usable refresh token. Run the setup again.",
+      );
+    }
+    return { kind: "signed_in", refreshToken: new Secret(token) };
   }
 
   #failed(client: RingRestClient, error: unknown): RingLoginStep {

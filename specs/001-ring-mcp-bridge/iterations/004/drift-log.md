@@ -23,7 +23,7 @@
 ## Summary
 
 **Total drift events**: 6
-**Resolution rate**: 5/6 dispositions recorded. The review launch remains open. Live Arm verification remains pending.
+**Resolution rate**: 6/6 dispositions recorded. Independent review coverage and live Arm verification remain pending.
 **Specification drift**: DRIFT-004-02 amends FR-023 and FR-030 for Away to Home.
 
 ## Events
@@ -66,8 +66,8 @@
 
 - **Observed**: On 13 December 2026 a live review request with explicit feature and iteration arguments returned `review-campaign-active-iteration-unresolved`. Using the project root and active session resolved iteration 004. Run `run-20261213-154826428-02515cd2` stopped before Claude invocation with `review-budget-verdict-not-confirmed`. No review evidence was produced and no budget was spent.
 - **Evidence**: The ledger records the before-implement verdict for `f17dc59` at 15:36:47 UTC on 7 December. The matching typed message is present in the prior Codex conversation at 15:36:52 UTC. The launcher reported that it could not confirm that message in Claude history. Review-round approval no longer funds a run.
-- **Resolution pending**: Request a fresh typed before-implement confirmation in the active session as directed by the launcher. Retry the governed review after confirmation. Preserve the existing ledger and outstanding field checks.
-- **Class closure**: Verify the review result shows the reviewer was invoked and produced evidence. A successful shell exit alone was insufficient here.
+- **Resolution**: On 14 December (Israel time) the owner repeated the approval. The ledger already held it and recorded no duplicate. The governed retry invoked Claude and published a [partial review](quality/quality-evidence.md#rv--claude-review-of-00b0bdc). The launch issue is resolved. Review sign-off remains open.
+- **Class closure**: Check the invocation and the persisted review verdict separately. A successful launch can still produce an incomplete review.
 
 ### DRIFT-004-06 — The Ring client has passed the dependency exception threshold
 
