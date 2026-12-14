@@ -209,6 +209,21 @@ The owner supplied a redacted report from Albert, the ChatGPT Dot client. It com
 
 **Disposition.** The client accepts daily reads and supplemental alerts. V02 and RV remain open. V03 remains owner-scheduled. For T049, pair each real occurrence and actual priority with webhook outcome and first visible Dot time or an observed miss in the private journal. Record any independently timestamped callback receipt separately. Keep field processing time separate from every external hop. Email receipt and the original clock comparison remain open.
 
+### V02 addendum · Direct LOW trigger receipt, 15 December 2026
+
+Albert reported one real LOW camera motion callback with an independent Dot trigger timestamp. The event occurred after the initial report. Dot issued no motion alert and Albert changed no settings. Exact times are in the private pilot journal.
+
+| Interval | Observed difference |
+| --- | ---: |
+| Ring occurrence to home connector receipt | 2,945 ms |
+| Home connector receipt to Dot trigger receipt | 2,722 ms |
+| Ring occurrence to Dot trigger receipt | **5,667 ms** |
+| Ring occurrence to core logging HTTP 200 | 6,031 ms |
+
+The three-minute Azure console log window contained one ChatGPT webhook attempt, accepted on the first try. Subtracting the logged delay from the application timestamp reproduced the reported occurrence to the millisecond. This is a strong time match without a common event ID. The log did not expose priority or the dispatch reason. The 364 ms difference between Dot receipt and the logged acknowledgment crosses clocks and cannot isolate network or processing time.
+
+This demonstrates a timed LOW receipt. It contributes no qualifying HIGH or MEDIUM sample to T049 or SC-001. The connector-to-Dot interval includes several stages. No owner-visible timing or isolated bridge duration was measured. See [DRIFT-004-10](../drift-log.md) for the discrepancy in the published tool descriptions.
+
 ## A01 · Audit and operational alerts, 13 December 2026
 
 Control claims, confirmations, notices, original outcomes and connector reports use the command ID. The reconnect scenario records unknown followed by a separate successful report. An acknowledgement from a mediator says nothing about human receipt. Media distinguishes owner playback from a receiver operation. Household edits, connection changes, grant changes, enrollment, PIN setup and attempts have separate security or configuration entries. The audit stores identifiers and dispositions. The OAuth test compares creation and revocation references and rejects copied bearer or payload data.

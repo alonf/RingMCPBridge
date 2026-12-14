@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 9
-**Resolution rate**: 8/9 dispositions recorded. DRIFT-004-09 remains open for client error mapping. Independent verification of the lockout alert changes passed. Live Arm verification remains pending.
+**Total drift events**: 10
+**Resolution rate**: 8/10 dispositions recorded. DRIFT-004-09 and DRIFT-004-10 remain open for client error mapping and LOW push descriptions. Independent verification of the lockout alert changes passed. Live Arm verification remains pending.
 **Specification drift**: DRIFT-004-02 amends FR-023 and FR-030 for Away to Home. DRIFT-004-08 clarifies FR-028 and FR-035 for undelivered lockout notices.
 
 ## Events
@@ -98,6 +98,14 @@
 - **Investigation** — The [read endpoint](../../../../bridge/src/core/clients/mcp-endpoint/read-tools.ts) maps connector contention to `CONNECTOR_BUSY`, retryable with a two-second hint. The [local host test](../../../../bridge/test/host/paired-camera.test.ts) verified that envelope on a history read during a photo transfer. The layer producing the other label remains unknown.
 - **Resolution** — Open. Compare a redacted MCP result and the outer client classification for the same overlapping read. Check that the delay survives and the identical request succeeds after release. Until then serialize history pages and honor the structured retry hint. Do not retry a genuine argument error.
 - **Class closure** — NONE. The local test ends at the MCP response. It cannot detect a subsequent change by an integration.
+
+### DRIFT-004-10 — Published event descriptions rule out optional LOW push
+
+- **Observed** — The [15 December addendum](quality/quality-evidence.md) records a direct LOW motion trigger. The exposed [get_events description](../../../../bridge/src/contract/events-tool.ts) says LOW events are never pushed. The [priority field](../../../../bridge/src/contract/event.ts) also omits optional LOW delivery. The published [set_push_filter description](../../../../bridge/src/contract/inquiry-tools.ts) explicitly supports it.
+- **Requirement citation** — FR-009 and FR-010 distinguish defaults from client opt-ins. The [MCP tool contract](../../contracts/mcp-tools.md) dates the absolute rule to iteration 002. FR-047 covers the published schemas.
+- **Investigation** — For ordinary motion, [delivery](../../../../bridge/src/core/clients/delivery/delivery.ts) excludes dropped, store-only and late events. An explicit household push applies when no client rule matches. A matching [client preference](../../../../bridge/src/core/access/settings/push-preferences.ts) can enable or mute eligible LOW delivery. Albert reported no settings changes during the observation. The rules in force at dispatch remain unknown.
+- **Resolution** — Open. Align tool and priority descriptions and regenerated public schemas with optional LOW delivery. Keep policy unchanged. To distinguish a configured push from a routing fault, correlate the historical household action and client preference for the same event. The webhook log alone cannot resolve this.
+- **Class closure** — NONE for description consistency. On 15 December, 95 local tests passed across the delivery, events-read and MCP events suites, including default LOW suppression, explicit push, store-only and client-specific opt-in. These tests verify behavior without checking that published descriptions agree.
 
 ### Resolution Strategies (Unused)
 
