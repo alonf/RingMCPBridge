@@ -237,7 +237,8 @@ export class DisarmPolicy {
     pin: string,
     signal: AbortSignal,
   ) {
-    if (this.#busy || !pin || pin.length > 64) return false;
+    if (!pin || pin.length > 64) return "invalid_pin" as const;
+    if (this.#busy) return "busy" as const;
     this.#busy = true;
     try {
       const saved = await this.#verifier(signal);

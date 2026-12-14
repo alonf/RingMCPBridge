@@ -168,7 +168,11 @@ In the seven-day window below, the core logged 837 ChatGPT webhook attempts, inc
 | Masked | 697 | 11,608 | 17,622 | 44 | 0 |
 | UUID | 12 | 120,883 | 120,883 | 1 | 1 |
 
-The 136 visible IDs were distinct. Masked rows cannot be deduplicated or assigned to a priority. The 120.883 s callback at 16:44:40 UTC on 6 December preceded the offline samples below. The timing alone cannot identify its cause or event kind. Preserve this outlier for investigation. These observations cannot establish SC-001 by priority.
+The 136 visible IDs were distinct. Masked rows cannot be deduplicated or assigned to a priority. These observations cannot establish SC-001 by priority.
+
+**6 December outlier, investigated 14 December.** The first attempt succeeded at 16:44:40.571 UTC with a measured delay of 120,883 ms. Subtracting that delay gives 16:42:39.688. Subtracting the offline durations from the next three health sample times gives 16:42:39.691, .691 and .690. All four calculations use application timestamps and agree within 3 ms.
+
+The [health engine](../../../../../bridge/src/core/engines/health/health-engine.ts) waits two minutes before declaring the home offline. The [event manager](../../../../../bridge/src/core/managers/event/event-manager.ts) dates that event from the last sign of life. This explains how the detection window could contribute to the measured delay. The callback log omits the event kind, so the association remains provisional. Keep the full 120,883 ms in the sample. The remaining 883 ms cannot be attributed to bridge processing alone.
 
 The [local event-path test](../../../../../bridge/test/host/event-path.test.ts) measured 6.92 ms p95 from simulated receipt to webhook invocation across 24 presses with two stream readers, below 500 ms. All seven event-path tests passed. The deployed callback records lack a separate bridge receipt timestamp. Ten paired owner-visible timings and the corresponding field bridge p95 remain open.
 
@@ -218,3 +222,15 @@ On 14 December 2026 (Israel time), Specrew invoked Claude in run `run-20261213-2
 - **Evidence note 6e34f4aeadb75a72.** The controller supplied governance results only. The project verification plan now installs locked dependencies with scripts disabled and runs TypeScript, ESLint and focused tests in the review checkout. The same test selection passed locally with 140 passed and 8 skipped. Confirm execution on the next review digest before treating these as controller results.
 
 The fix in `2a16c8d` passed the local TypeScript, lint, formatting, secret and scoped governance checks. The full local suite passed 1,840 tests with 209 skipped. Coverage was 94.14% of lines and 87.20% of branches. The [follow-up review request](../drift-log.md#drift-004-07--follow-up-review-of-the-sign-in-fix-did-not-start) stopped before invocation. No independent verification of this fix is implied.
+
+## RV · Claude review of 29fa179
+
+On 14 December 2026, run `run-20261214-102109287-aad22e79` reviewed digest `379bf6646eb78fc3e1f44f1fc16309774ca7067b`. Claude completed the risk-based review with one minor finding and no major or blocking findings. The verdict was `findings`. The controller reported exit code zero for governance, locked dependency installation, TypeScript, ESLint and focused tests. Claude checked the wrapped refresh token correction, Ring client wiring, lights, Arm, audit verification and retention, Disarm authorization and owner pages.
+
+### RW · Retryable Disarm submissions
+
+Finding `finding-7960b50bc763798a` reproduced at `4227c0e`. An empty PIN returned HTTP 410 while the request was still usable. The [policy](../../../../../bridge/src/core/managers/control/disarm-policy.ts) distinguishes invalid input from a busy check. The [owner page](../../../../../bridge/src/core/clients/web/web.ts) returns 400 for a missing PIN and 409 during another PIN operation. It still rejects inputs over 64 characters at the form boundary. Only a successful decision produces a success message.
+
+The [policy regression](../../../../../bridge/test/core-access/disarm.test.ts) overlaps a wrong PIN and a correct PIN. Only the first is checked, four attempts remain and the owner can still answer. The [HTTP regression](../../../../../bridge/test/host/interactive-arm.test.ts) exercises an empty submission followed by a wrong PIN, a valid approval and rejection of a replay. Both focused checks passed locally, along with TypeScript, changed-file ESLint and Prettier.
+
+The full coverage run hit the five-second timeout in the Ring import scan. All seven tests in that file passed in isolation. The full rerun with four workers and unchanged timeouts passed 1,840 tests with 209 skipped. Coverage reached 94.14% of lines and 87.20% of branches. Scoped governance passed with historical handoff warnings. Live controls and deployment remain outside these checks.

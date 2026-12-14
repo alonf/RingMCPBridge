@@ -23,7 +23,7 @@
 ## Summary
 
 **Total drift events**: 7
-**Resolution rate**: 6/7 dispositions recorded. The review of the fix, full independent coverage and live Arm verification remain pending.
+**Resolution rate**: 7/7 dispositions recorded. Independent verification of the Disarm page correction and live Arm verification remain pending.
 **Specification drift**: DRIFT-004-02 amends FR-023 and FR-030 for Away to Home.
 
 ## Events
@@ -80,9 +80,9 @@
 
 - **Observed**: Claude returned a partial review of 00b0bdc. After the regression and fix commits, request `run-20261213-225245395-011d2b2b` for 2a16c8d returned `review-budget-verdict-not-confirmed` before invocation. The shell exited zero. The request produced no spend or review evidence.
 - **Evidence**: The latest budget grant `grant-2aff306093a6e0e713ba` counts two rounds from 7 December 15:36:47 UTC. The spend ledger shows invocations at 7 December 16:24:26 and 13 December 22:45:03 UTC. The launcher cited verification of the original verdict. The owner had already repeated the implementation approval, and the hook reported the boundary was authorized. The allowance and the verification error are separate observations.
-- **Allowance reset**: The owner typed the reset approval on 14 December. Specrew applied `reset-ae3842c53e16ae708f4e` at 07:30:53 UTC for one fix round and one verification round. Both remain available.
+- **Allowance reset**: The owner typed the reset approval on 14 December. Specrew applied `reset-ae3842c53e16ae708f4e` at 07:30:53 UTC for one fix round and one verification round.
 - **Follow-up**: The 1,800-second request `run-20261214-073112284-897e3aae` and the default 600-second request `run-20261214-073132352-b9c45358` both stopped before invocation with `review-budget-verdict-not-confirmed`. The sender record reports `turn-not-found` with empty host and turn identity. The successful 13 December launch logged `legacy-record-no-sender-fields` for the same 7 December approval. Repeating the boundary phrase previously created no new authorization. The reset therefore resolved the allowance only. Neither request spent a round.
-- **Resolution pending**: Preserve the ledger and reset. Seek a supported way to verify the existing Codex approval before starting another review. Do not treat the reset or local checks as independent review evidence.
+- **Resolution**: On 14 December Specrew 0.40.0-beta41 accepted the existing authorization and invoked Claude at 10:32:01 UTC. Run `run-20261214-102109287-aad22e79` completed with [one minor finding](quality/quality-evidence.md#rv--claude-review-of-29fa179). No further reset or boundary approval was required. This resolves the launch issue only.
 - **Class closure**: Check the new review's digest, command results, coverage and verdict before sign-off. Never apply the partial result to the fix.
 
 ### Resolution Strategies (Unused)

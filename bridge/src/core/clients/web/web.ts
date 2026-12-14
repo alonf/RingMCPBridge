@@ -832,6 +832,16 @@ export class Web {
       context.req.raw.signal,
       checked.form.pin,
     );
+    if (saved === "invalid_pin")
+      return context.text(
+        "Enter your bridge PIN on the approval page. No attempt was counted.",
+        400,
+      );
+    if (saved === "busy")
+      return context.text(
+        "Another PIN operation is in progress. Refresh the approval page to check the request before retrying.",
+        409,
+      );
     if (typeof saved === "object")
       return context.text(
         saved.remaining === 0
@@ -841,7 +851,7 @@ export class Web {
               ". Return to the approval page to retry.",
         403,
       );
-    if (!saved)
+    if (saved !== true)
       return context.text("This request is unavailable or has expired.", 410);
     return context.text(
       approved
