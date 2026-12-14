@@ -190,7 +190,34 @@ async function failureOf(work: Promise<unknown>): Promise<unknown> {
 }
 
 describe("Event: latest-wins into State", () => {
-  it("stores and publishes a replayed Disarm lockout only once at the original time", async () => {
+  it.each(["missing", "shared"] as const)(
+    "does not acknowledge a lockout while ownership is %s",
+    async (ownership) => {
+      const test = await harness();
+      await test.event.homeSessionOpened(SESSION_A, never);
+      if (ownership === "shared")
+        await test.event.inventory(
+          inventory("m-1", [{ ...HOME, ownership }], [DOOR]),
+          SESSION_A,
+          never,
+        );
+      const notice = { id: randomUUID(), at: test.clock.now() };
+      await expect(
+        test.event.disarmLocked(HOME.location_id, never, notice),
+      ).rejects.toMatchObject({ kind: "unavailable" });
+      expect(
+        await test.layer.get(
+          {
+            sql: "SELECT seq FROM event WHERE event_id=@id",
+            params: { id: notice.id },
+          },
+          never,
+        ),
+      ).toBeUndefined();
+    },
+  );
+
+  it("replays a pending lockout after restart with its original identity and timestamps", async () => {
     const test = await harness();
     await test.event.homeSessionOpened(SESSION_A, never);
     await test.event.inventory(
@@ -215,6 +242,26 @@ describe("Event: latest-wins into State", () => {
       priority: "HIGH",
       occurred_at: notice.at,
     });
+    // The event committed, but the old process never acknowledged the notice.
+    await test.event.stop();
+    await test.clock.advance(1000);
+    const restarted = await harness(test.layer, test.clock);
+    const replayed: unknown[] = [];
+    restarted.events.subscribe("event.stored", ({ event }) => {
+      replayed.push(event);
+    });
+    await restarted.event.disarmLocked(HOME.location_id, never, notice);
+    await restarted.event.disarmLocked(HOME.location_id, never, notice);
+    expect(replayed).toEqual(received);
+    expect(
+      await test.layer.all(
+        {
+          sql: "SELECT seq FROM event WHERE event_id=@id",
+          params: { id: notice.id },
+        },
+        never,
+      ),
+    ).toHaveLength(1);
   });
 
   it("loses no field when a change's commit fails and a newer one commits (DRIFT-001-06)", async () => {
