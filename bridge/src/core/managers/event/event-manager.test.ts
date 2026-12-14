@@ -3,6 +3,7 @@
 // belong to one connector key, the home's health from heartbeats and silence, and the store-down
 // error. Since CP-14 review round 5: a heartbeat counts when it arrived, and a debt the home reports
 // keeps the data stale until an inventory above it is stored.
+import { randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it } from "vitest";
 import { StateStore } from "../../access/state/index.ts";
 import { FakeClock } from "../../../utilities/clock/index.ts";
@@ -189,6 +190,33 @@ async function failureOf(work: Promise<unknown>): Promise<unknown> {
 }
 
 describe("Event: latest-wins into State", () => {
+  it("stores and publishes a replayed Disarm lockout only once at the original time", async () => {
+    const test = await harness();
+    await test.event.homeSessionOpened(SESSION_A, never);
+    await test.event.inventory(
+      inventory("m-1", [HOME], [DOOR]),
+      SESSION_A,
+      never,
+    );
+    const notice = {
+      id: randomUUID(),
+      at: test.clock.now() - 1000,
+    };
+    const received: unknown[] = [];
+    test.events.subscribe("event.stored", ({ event }) => {
+      received.push(event);
+    });
+    await test.event.disarmLocked(HOME.location_id, never, notice);
+    await test.event.disarmLocked(HOME.location_id, never, notice);
+    expect(received).toHaveLength(1);
+    expect(received[0]).toMatchObject({
+      event_id: notice.id,
+      kind: "security.disarm_locked",
+      priority: "HIGH",
+      occurred_at: notice.at,
+    });
+  });
+
   it("loses no field when a change's commit fails and a newer one commits (DRIFT-001-06)", async () => {
     const test = await harness();
     await test.event.homeSessionOpened(SESSION_A, never);

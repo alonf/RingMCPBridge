@@ -37,7 +37,9 @@ describeStoreMatrix("Disarm owner authorization", (backend) => {
       },
     };
     const sent = vi.fn();
-    const locked = vi.fn(() => Promise.resolve());
+    const locked = vi
+      .fn<(notice: { id: string; home: string; at: number }) => Promise<void>>()
+      .mockResolvedValue(undefined);
     const session = {
       keyId: "test",
       supportsControl: () => true,
@@ -168,9 +170,20 @@ describeStoreMatrix("Disarm owner authorization", (backend) => {
         expect(await submit(next.id, "000000")).toMatchObject({ remaining });
       instance = boot();
       const fifth = await prepare();
+      locked.mockRejectedValueOnce(new Error("Lease changed"));
       expect(await submit(fifth.id, "000000")).toMatchObject({ remaining: 0 });
       expect(locked).toHaveBeenCalledTimes(1);
+      const notice = locked.mock.calls[0]?.[0];
+      expect(notice).toMatchObject({ home: "loc", at: clock.now() });
       instance = boot();
+      await expect(prepare()).rejects.toMatchObject(disabled);
+      const restarted = instance.disarm as DisarmPolicy & {
+        retryLockouts(signal: AbortSignal): Promise<void>;
+      };
+      await restarted.retryLockouts(signal);
+      await restarted.retryLockouts(signal);
+      expect(locked).toHaveBeenCalledTimes(2);
+      expect(locked.mock.calls[1]?.[0]).toEqual(notice);
       await clock.advance(899999);
       await expect(prepare()).rejects.toMatchObject(disabled);
       await clock.advance(1);
@@ -180,6 +193,15 @@ describeStoreMatrix("Disarm owner authorization", (backend) => {
       });
       await clock.advance(120000);
       expect(await submit(expired.id, pin)).toBe(false);
+      expect(
+        await store.get(
+          {
+            sql: "SELECT decision FROM arm_owner_decision WHERE command_id=@id",
+            params: { id: expired.id },
+          },
+          signal,
+        ),
+      ).toBeUndefined();
       const revoked = await prepare();
       expect(await submit(revoked.id, pin)).toBe(true);
       allowed = false;
