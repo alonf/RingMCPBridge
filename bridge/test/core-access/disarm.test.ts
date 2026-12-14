@@ -143,8 +143,18 @@ describeStoreMatrix("Disarm owner authorization", (backend) => {
       await expect(
         instance.control.confirm(caller, first.token, check, signal),
       ).rejects.toMatchObject({ code: "CONFIRMATION_INVALID" });
-      expect(await submit(first.id, "")).toBe(false);
-      expect(await submit(first.id, "000000")).toMatchObject({ remaining: 4 });
+      expect(await submit(first.id, "")).toBe("invalid_pin");
+      expect(await submit(first.id, "1".repeat(65))).toBe("invalid_pin");
+      const approve = (value: string) =>
+        instance.disarm.approve(first.id, caller.owner, "loc", value, signal);
+      // Start both calls before the first verifier read can finish.
+      expect(await Promise.all([approve("000000"), approve(pin)])).toEqual([
+        { remaining: 4 },
+        "busy",
+      ]);
+      expect(
+        await instance.control.ownerRequest(first.id, caller.owner, signal),
+      ).toMatchObject({ disarm: true });
       expect(await submit(first.id, pin)).toBe(true);
       instance = boot();
       expect(

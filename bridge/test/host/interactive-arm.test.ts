@@ -828,6 +828,7 @@ it("requires an enabled owned home, control, fresh private page and PIN for a si
       redirect: "manual",
     });
   let prompts = 0;
+  let emptyPinResponse: Response | undefined;
   client.setRequestHandler("elicitation/create", async (challenge) => {
     prompts++;
     if (challenge.params.mode !== "url") throw new Error("Expected URL");
@@ -861,6 +862,7 @@ it("requires an enabled owned home, control, fresh private page and PIN for a si
     } finally {
       stale.mockRestore();
     }
+    emptyPinResponse = await post(url, cookie, { ...fields, pin: "" });
     const wrong = await post(url, cookie, { ...fields, pin: "000000" });
     expect(wrong.status).toBe(403);
     expect(await wrong.text()).toContain("remaining: 4");
@@ -950,6 +952,8 @@ it("requires an enabled owned home, control, fresh private page and PIN for a si
     ).structuredContent,
   ).toMatchObject(disabled);
   const result = await client.callTool(request);
+  expect(emptyPinResponse?.status).toBe(400);
+  expect(await emptyPinResponse?.text()).toContain("Enter your bridge PIN");
   expect(JSON.stringify(result).includes(pin)).toBe(false);
   expect(result.structuredContent).toMatchObject({
     data: { status: "executed", outcome: "done", plan: { action: "disarm" } },
