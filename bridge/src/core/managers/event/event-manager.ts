@@ -293,19 +293,23 @@ export class EventManager implements EventIntake {
     });
   }
 
-  /** The caller awaits the first delivery reports, so it dispatches this event exactly once. */
-  async disarmLocked(home: string, signal: AbortSignal) {
+  /** The persisted notice supplies the original time and deduplication key on replay. */
+  async disarmLocked(
+    home: string,
+    signal: AbortSignal,
+    notice: { readonly id: string; readonly at: number },
+  ) {
     return this.#serially(signal, async () => {
-      const now = this.#options.clock.now();
       const record: EventRecord = {
-        event_id: randomUUID(),
+        event_id: notice.id,
         location_id: home,
         kind: "security.disarm_locked",
-        summary: "Five incorrect PIN entries. Disarm is locked for 15 minutes.",
+        summary:
+          "Five incorrect PIN entries triggered a 15-minute Disarm lock.",
         priority: "HIGH",
         late: false,
-        occurred_at: now,
-        received_at: now,
+        occurred_at: notice.at,
+        received_at: this.#options.clock.now(),
       };
       const stored = await this.#options.store.transaction(
         (sql) => this.#systemEvent(sql, record, signal, "owned"),

@@ -553,7 +553,7 @@ export class Control {
     if (!target) {
       await this.options.store.run(
         {
-          sql: "DELETE FROM arm_owner_decision WHERE command_id=@id AND owner_id=@owner AND decision='pending'",
+          sql: "DELETE FROM arm_owner_decision WHERE command_id=@id AND owner_id=@owner AND (decision='pending' OR (action='disarm' AND decision LIKE 'pending:%'))",
           params: { id, owner },
         },
         signal,

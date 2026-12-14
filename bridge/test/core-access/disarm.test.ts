@@ -40,6 +40,7 @@ describeStoreMatrix("Disarm owner authorization", (backend) => {
     const locked = vi
       .fn<(notice: { id: string; home: string; at: number }) => Promise<void>>()
       .mockResolvedValue(undefined);
+    const reportFailure = vi.fn();
     const session = {
       keyId: "test",
       supportsControl: () => true,
@@ -64,7 +65,13 @@ describeStoreMatrix("Disarm owner authorization", (backend) => {
         }),
     };
     const boot = () => {
-      const disarm = new DisarmPolicy(store, secrets, clock, locked);
+      const disarm = new DisarmPolicy(
+        store,
+        secrets,
+        clock,
+        locked,
+        reportFailure,
+      );
       return { disarm, control: new Control({ ...options, disarm }) };
     };
     let instance = boot();
@@ -177,11 +184,9 @@ describeStoreMatrix("Disarm owner authorization", (backend) => {
       expect(notice).toMatchObject({ home: "loc", at: clock.now() });
       instance = boot();
       await expect(prepare()).rejects.toMatchObject(disabled);
-      const restarted = instance.disarm as DisarmPolicy & {
-        retryLockouts(signal: AbortSignal): Promise<void>;
-      };
-      await restarted.retryLockouts(signal);
-      await restarted.retryLockouts(signal);
+      expect(reportFailure).toHaveBeenCalledTimes(1);
+      await instance.disarm.retryLockouts(signal);
+      await instance.disarm.retryLockouts(signal);
       expect(locked).toHaveBeenCalledTimes(2);
       expect(locked.mock.calls[1]?.[0]).toEqual(notice);
       await clock.advance(899999);

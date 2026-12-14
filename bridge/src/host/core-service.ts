@@ -324,16 +324,20 @@ export async function startCoreService(
       health.refresh_owed_since === undefined
     );
   }
+  const reportLockoutFailure = (error: unknown) => {
+    logger.error("disarm_lockout_alert_pending", undefined, error);
+  };
   const control = new Control({
     disarm: new DisarmPolicy(
       store,
       resources.secrets,
       clock,
-      async (home, s) => {
+      async (notice, s) => {
         const events = core.links.activeEvents;
         if (!events) throw new Error("Security event service unavailable");
-        await events.disarmLocked(home, s);
+        await events.disarmLocked(notice.home, s, notice);
       },
+      reportLockoutFailure,
     ),
     notice: async (notice, signal, acknowledged) => {
       const stored = await core.links.activeEvents?.armNotice(notice, signal);
@@ -528,9 +532,17 @@ export async function startCoreService(
   });
 
   let stopping: Promise<void> | undefined;
+  let retryingLockouts: Promise<void> | undefined;
   core.start();
   const tick = () => {
-    if (core.links.serving) void monitor.run();
+    if (!core.links.serving) return;
+    void monitor.run();
+    retryingLockouts ??= control.disarm
+      ?.retryLockouts(AbortSignal.timeout(15000))
+      .catch(reportLockoutFailure)
+      .finally(() => {
+        retryingLockouts = undefined;
+      });
   };
   const cancelAudit = clock.every(60000, tick);
   tick();
@@ -544,6 +556,7 @@ export async function startCoreService(
     stop: () => {
       stopping ??= (async () => {
         cancelAudit();
+        await retryingLockouts;
         await monitor.stop();
         keys.stop();
         await mcp.stop();

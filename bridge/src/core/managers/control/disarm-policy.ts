@@ -16,6 +16,8 @@ const PARALLELISM = 1;
 const MAX_TRIES = 5;
 const LOCK_MS = 15 * 60_000;
 const stateKey = "control.disarm";
+const noticePrefix = "control.disarm.lockout.";
+type Lockout = Readonly<{ id: string; home: string; at: number }>;
 const verifier = z.strictObject({
   algorithm: z.literal("scrypt"),
   cost: z.literal(COST),
@@ -89,17 +91,20 @@ export class DisarmPolicy {
   readonly #store: QueryLayer;
   readonly #secrets: CoreSecrets;
   readonly #clock: Clock;
-  readonly #locked: (home: string, signal: AbortSignal) => Promise<void>;
+  readonly #locked: (notice: Lockout, signal: AbortSignal) => Promise<void>;
+  readonly #reportFailure: (error: unknown) => void;
   constructor(
     store: QueryLayer,
     secrets: CoreSecrets,
     clock: Clock,
-    locked: (home: string, signal: AbortSignal) => Promise<void>,
+    locked: (notice: Lockout, signal: AbortSignal) => Promise<void>,
+    reportFailure: (error: unknown) => void,
   ) {
     this.#store = store;
     this.#secrets = secrets;
     this.#clock = clock;
     this.#locked = locked;
+    this.#reportFailure = reportFailure;
   }
   async status(owner: string, signal: AbortSignal) {
     const state = await read(this.#store, signal);
@@ -230,6 +235,37 @@ export class DisarmPolicy {
       home,
     );
   }
+  /** Only the serving core retries. A lost acknowledgement reuses the event ID. */
+  async retryLockouts(signal: AbortSignal) {
+    const rows = await this.#store.all(
+      {
+        sql: "SELECT name,value,updated_at FROM setting WHERE name LIKE @pattern ORDER BY updated_at",
+        params: { pattern: noticePrefix + "%" },
+      },
+      signal,
+    );
+    for (const row of rows) {
+      signal.throwIfAborted();
+      await this.#deliverLockout(
+        {
+          id: String(row.name).slice(noticePrefix.length),
+          home: String(row.value),
+          at: Number(row.updated_at),
+        },
+        signal,
+      ).catch(this.#reportFailure);
+    }
+  }
+  async #deliverLockout(notice: Lockout, signal: AbortSignal) {
+    await this.#locked(notice, signal);
+    await this.#store.run(
+      {
+        sql: "DELETE FROM setting WHERE name=@name",
+        params: { name: noticePrefix + notice.id },
+      },
+      signal,
+    );
+  }
   async approve(
     id: string,
     owner: string,
@@ -274,9 +310,21 @@ export class DisarmPolicy {
         if (updated !== 1) return false;
         state.failed = correct ? 0 : (state.lockedUntil ? 0 : state.failed) + 1;
         state.lockedUntil = 0;
-        if (state.failed === MAX_TRIES) {
+        const notice =
+          state.failed === MAX_TRIES
+            ? { id: randomUUID(), home, at: now }
+            : undefined;
+        if (notice) {
           state.lockedUntil = now + LOCK_MS;
           state.generation = randomUUID();
+          // Keep the alert independent of later PIN changes, restarts and lease loss.
+          await tx.run(
+            {
+              sql: "INSERT INTO setting (name,value,updated_at) VALUES (@name,@home,@now)",
+              params: { name: noticePrefix + notice.id, home, now },
+            },
+            finish,
+          );
         }
         await recordAudit(
           tx,
@@ -296,11 +344,15 @@ export class DisarmPolicy {
           finish,
         );
         await write(tx, state, now, finish);
-        return correct ? true : { remaining: MAX_TRIES - state.failed };
+        return correct ? true : { remaining: MAX_TRIES - state.failed, notice };
       }, finish);
-      if (typeof result === "object" && result.remaining === 0)
-        await this.#locked(home, AbortSignal.timeout(15000));
-      return result;
+      if (typeof result !== "object") return result;
+      if (result.notice)
+        await this.#deliverLockout(
+          result.notice,
+          AbortSignal.timeout(15000),
+        ).catch(this.#reportFailure);
+      return { remaining: result.remaining };
     } finally {
       this.#busy = false;
     }

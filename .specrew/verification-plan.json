@@ -141,7 +141,8 @@
         "bridge/test/core-access/arm-owner-decision.test.ts",
         "bridge/test/core-access/disarm.test.ts",
         "bridge/test/core-access/audit-integrity.test.ts",
-        "bridge/test/core-access/audit-append.test.ts"
+        "bridge/test/core-access/audit-append.test.ts",
+        "bridge/src/core/managers/event/event-manager.test.ts"
       ],
       "timeout_seconds": 90,
       "label": "Run simulated sign-in, adapter, control and audit regressions",
@@ -161,6 +162,39 @@
         "PROGRAMFILES(X86)",
         "PROGRAMDATA",
         "npm_config_cache"
+      ],
+      "provenance": {
+        "kind": "project-config",
+        "source": ".specrew/verification-plan.json"
+      }
+    },
+    {
+      "command_id": "disarm-page",
+      "executable": "node",
+      "arguments": [
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "bridge/test/host/interactive-arm.test.ts",
+        "-t",
+        "requires an enabled owned home"
+      ],
+      "timeout_seconds": 120,
+      "label": "Verify the private Disarm page with a simulated owner and connector",
+      "env_refs": [
+        "PATH",
+        "PATHEXT",
+        "SYSTEMROOT",
+        "COMSPEC",
+        "TEMP",
+        "TMP",
+        "TMPDIR",
+        "HOME",
+        "USERPROFILE",
+        "APPDATA",
+        "LOCALAPPDATA",
+        "PROGRAMFILES",
+        "PROGRAMFILES(X86)",
+        "PROGRAMDATA"
       ],
       "provenance": {
         "kind": "project-config",

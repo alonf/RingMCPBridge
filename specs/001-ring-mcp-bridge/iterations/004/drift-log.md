@@ -23,7 +23,7 @@
 ## Summary
 
 **Total drift events**: 7
-**Resolution rate**: 7/7 dispositions recorded. Independent verification of the Disarm page correction and live Arm verification remain pending.
+**Resolution rate**: 7/7 dispositions recorded. Independent verification of the lockout alert changes and live Arm verification remain pending.
 **Specification drift**: DRIFT-004-02 amends FR-023 and FR-030 for Away to Home.
 
 ## Events
