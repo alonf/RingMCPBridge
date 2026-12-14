@@ -137,6 +137,7 @@ export class EventManager implements EventIntake {
   readonly #writer: EventWriter;
   readonly #stopping = new AbortController();
   #steps: Promise<unknown> = Promise.resolve();
+  #lastPublishedLockout: string | undefined;
   #currentKey: string | undefined;
   // The debt the home reported, as the version the paying inventory must be above, and the newest
   // `snapshot_version` stored this session among the inventories composed for their session.
@@ -315,7 +316,15 @@ export class EventManager implements EventIntake {
         (sql) => this.#systemEvent(sql, record, signal, "owned"),
         signal,
       );
-      if (stored) this.#options.events.publish("event.stored", stored);
+      // A successful return acknowledges the durable notice. Keep it for retry if
+      // inventory cannot establish ownership or the saved event does not match.
+      if (!stored)
+        throw new EventError("unavailable", "Lockout event is unavailable.");
+      // Suppress an immediate repeat on this lease. After a restart a pending
+      // notice must publish again, even if the previous append committed.
+      if (this.#lastPublishedLockout === notice.id) return;
+      this.#options.events.publish("event.stored", stored);
+      this.#lastPublishedLockout = notice.id;
     });
   }
 
@@ -492,7 +501,35 @@ export class EventManager implements EventIntake {
     )
       return undefined;
     const stored = await this.#options.eventLog.append(sql, record, signal);
-    if (stored.kind === "duplicate") return undefined;
+    if (stored.kind === "duplicate") {
+      if (
+        record.kind !== "security.disarm_locked" ||
+        stored.location_id !== record.location_id
+      )
+        return undefined;
+      const [event] = await this.#options.eventLog.after(
+        sql,
+        { location_id: record.location_id, afterSeq: stored.seq - 1, limit: 1 },
+        signal,
+      );
+      if (
+        event?.event_id !== record.event_id ||
+        event.kind !== record.kind ||
+        event.occurred_at !== record.occurred_at ||
+        event.priority !== record.priority
+      )
+        return undefined;
+      return {
+        event,
+        epoch: await this.#options.eventLog.epoch(
+          sql,
+          record.location_id,
+          signal,
+        ),
+        shared: false,
+        action: "push",
+      };
+    }
     await this.#options.audit.recordEventIngested(
       sql,
       {

@@ -250,6 +250,13 @@ describe("Event: latest-wins into State", () => {
     restarted.events.subscribe("event.stored", ({ event }) => {
       replayed.push(event);
     });
+    await expect(
+      restarted.event.disarmLocked(HOME.location_id, never, {
+        ...notice,
+        at: notice.at + 1,
+      }),
+    ).rejects.toMatchObject({ kind: "unavailable" });
+    expect(replayed).toHaveLength(0);
     await restarted.event.disarmLocked(HOME.location_id, never, notice);
     await restarted.event.disarmLocked(HOME.location_id, never, notice);
     expect(replayed).toEqual(received);

@@ -247,3 +247,16 @@ Run `run-20261214-104838948-0eb43230` completed on 14 December against digest `9
 - **823133b6d0d9143b.** Cleanup now matches pending Disarm bindings as well as plain pending decisions for the same owner and command. The policy test verifies removal after expiry.
 
 The final local run with four workers passed 1,841 tests with 209 skipped. Coverage reached 94.14% of lines and 87.23% of branches. TypeScript and full ESLint passed. Fresh independent review of this rework, the SQL Server matrix and the remaining V02 and V03 observations are still open.
+
+## RV · Claude review of 721ac4f
+
+On 14 December run `run-20261214-121028418-cf64bcf8` reviewed digest `791331d5e4c89a1b84e03be370a07291eae8d2f2` after the approved reset `reset-d32c4828958699d0e6f7`. Claude reported that all six controller commands passed, including the private Disarm page test. The review completed with one minor finding and one note. Both concern acknowledgement of a durable alert.
+
+### RW · Ownership and replay after a committed append
+
+The [regressions](../../../../../bridge/src/core/managers/event/event-manager.test.ts) failed at `3786af2` for missing ownership, shared ownership and replay by a new event manager after an append committed. The [event manager](../../../../../bridge/src/core/managers/event/event-manager.ts) now handles both findings.
+
+- **45c2e73ce26dee37.** Missing or shared ownership returns an unavailable error to the policy. The notice remains pending for a later check. No event is written for an unverified household.
+- **94662def3bcaaefc.** A new manager can publish the previously stored lockout after checking its location, event ID, kind, priority and occurrence time. A mismatched time fails the check. The event retains its original sequence and timestamps. A repeat of the most recently published lockout on the same manager is suppressed. A restart after publication but before acknowledgement can repeat a push with the same ID. The test confirms a single event-log entry. It does not establish delivery to the owner.
+
+The full four-worker run passed 1,843 tests with 209 skipped. Coverage reached 94.14% of lines and 87.24% of branches. TypeScript and full ESLint passed.
