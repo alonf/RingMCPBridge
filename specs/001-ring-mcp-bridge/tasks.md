@@ -34,7 +34,7 @@ The [approved plan](iterations/004/plan.md) assigns 42 points to 13 work items. 
 
 ## Rework and release review
 
-- [ ] RW [assigned_to: Implementer] [effort: 5] For each accepted finding, commit the failing regression before its fix, rerun affected and full checks and obtain independent review of the changed tree. Link findings and reruns in `iterations/004/quality/quality-evidence.md`. Return work beyond the five-point reserve to the owner before changing scope. (Trace: FR-024, FR-028, FR-035, FR-046)
+- [X] RW [assigned_to: Implementer] [effort: 5] For each accepted finding, commit the failing regression before its fix, rerun affected and full checks and obtain independent review of the changed tree. Link findings and reruns in `iterations/004/quality/quality-evidence.md`. Return work beyond the five-point reserve to the owner before changing scope. (Trace: FR-024, FR-028, FR-035, FR-046)
 
 ## Dependencies and acceptance
 

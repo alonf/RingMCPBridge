@@ -275,4 +275,12 @@ For an owned household the bridge retries each minute while locked and hourly af
 
 The [store regressions](../../../../../bridge/test/core-access/disarm.test.ts) at `b073467` reproduced the old behavior. The local SQLite cases now cover hourly retries, ownership loss during backoff, a missing household one millisecond before and exactly at the deadline, ownership restoration and an unavailable audit table followed by recovery.
 
-The full local coverage run passed 1,847 tests with 212 skipped. Lines reached 94.15% and branches 87.25%. TypeScript, ESLint, Prettier and Markdown lint passed. Local reruns of the verification selections passed 167 tests with 11 skipped and the separate simulated owner-page test. Independent verification of this change and the SQL Server matrix remain open.
+The full local coverage run passed 1,847 tests with 212 skipped. Lines reached 94.15% and branches 87.25%. TypeScript, ESLint, Prettier and Markdown lint passed. Local reruns of the verification selections passed 167 tests with 11 skipped and the separate simulated owner-page test. The SQL Server matrix remains open.
+
+## RV · Claude verification of fdee58c
+
+On 14 December 2026, Claude completed run `run-20261214-211829092-4420d1c4` against commit `fdee58c7c2154fe2198a63a9f94c5f12371220df`, Git tree `87c2dbd08e22cce04e70f72954a7d7d71bd31515`, review digest `b669adad6686d0dd3e3677eb0f9ba6cfdde3fa55`. The validated result was **pass** with zero findings. Specrew marked the target current and eligible for approval. This used the first round of reset `reset-5135d7fc8d1c1357f6a3`.
+
+All six controller commands passed, covering governance, locked installation, TypeScript, lint, focused tests and the simulated Disarm page. Claude verified both ownership outcomes, the 30-day boundary, hourly backoff, publication checks, duplicate handling and rollback on SQLite. This completes RW, including finding `52597f3da5e77075`. A separate production lockfile audit with npm 11.21.3 reported zero advisories.
+
+V02 still lacks paired owner-visible timings, field processing latency, actual alert email receipt, owner confirmation of no manual sign-in and the original end-of-soak clock comparison. V03 requires the owner's scheduled restart with both real clients. RV remains open pending results or an explicit owner decision about these gaps. No release or live control was authorized.

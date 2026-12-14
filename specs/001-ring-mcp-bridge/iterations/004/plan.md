@@ -40,8 +40,8 @@ The plan approval covered the [3 December amendment and 4 December clarification
 | V03 | Measure ChatGPT and Claude catch-up independently after an owner-scheduled restart | FR-011, FR-042 | US2 | 1 | Implementer | specs/**/quality/** | planned | Codex | — | — |
 | V04 | Exercise 64-stream saturation and exact 32 MiB clip acceptance | FR-010, FR-018, FR-020 | US2, US3 | 2 | Implementer | bridge/test/** | done | Codex | — | — |
 | V05 | Reproduce three carried advisory cases and record dispositions | FR-010, FR-020, FR-035, FR-039 | US2, US3, US6 | 2 | Implementer | bridge/test/** | done | Codex | — | — |
-| RV | Pre-code hardening review and independent review of final changes | FR-024, FR-028, FR-035, FR-046 | cross-cutting | 3 | Reviewer | — | planned | Claude | — | — |
-| RW | Correct findings, rerun regressions and obtain fresh review where needed | FR-024, FR-028, FR-035, FR-046 | cross-cutting | 5 | Implementer | — | in-progress | Codex | — | — |
+| RV | Pre-code hardening review and independent review of final changes | FR-024, FR-028, FR-035, FR-046 | cross-cutting | 3 | Reviewer | — | in-progress | Claude | — | — |
+| RW | Correct findings, rerun regressions and obtain fresh review where needed | FR-024, FR-028, FR-035, FR-046 | cross-cutting | 5 | Implementer | — | done | Codex | — | — |
 
 ## Effort Model
 
@@ -94,6 +94,6 @@ The [rollout checkpoint](workshop/devops-operations.md) requires a separate depl
 
 ## Notes
 
-On 14 December the owner clarified FR-028 for pending lockout notices. RW will check ownership on each maintenance cycle, reduce retries after lock expiry and test both retirement reasons with the one-year audit. Use a simulated clock to exercise the exact 30-day cutoff and test rollback on audit failure.
+On 14 December the owner clarified FR-028 for pending lockout notices. [Independent verification of RW](quality/quality-evidence.md#rv--claude-verification-of-fdee58c) passed on the corrected code. Final review still needs the field results or the owner's disposition of missing evidence.
 
 Propose iteration 005 for full public installation and its 15-minute onboarding trial, broad shared-home field verification, remaining delete-now and public-release checks, and any Dot implementation after feasibility. Preserve current shared read behavior and all-in-one restrictions in 004. The three D02 investigations do not commit a production change before evidence. If a field check remains open, identify the missing evidence and obtain a disposition before final review.

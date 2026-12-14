@@ -23,7 +23,7 @@
 ## Summary
 
 **Total drift events**: 8
-**Resolution rate**: 8/8 dispositions recorded. Independent verification of the lockout alert changes and live Arm verification remain pending.
+**Resolution rate**: 8/8 dispositions recorded. Independent verification of the lockout alert changes passed. Live Arm verification remains pending.
 **Specification drift**: DRIFT-004-02 amends FR-023 and FR-030 for Away to Home. DRIFT-004-08 clarifies FR-028 and FR-035 for undelivered lockout notices.
 
 ## Events
