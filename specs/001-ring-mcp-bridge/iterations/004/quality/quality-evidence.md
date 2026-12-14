@@ -224,6 +224,16 @@ The three-minute Azure console log window contained one ChatGPT webhook attempt,
 
 This demonstrates a timed LOW receipt. It contributes no qualifying HIGH or MEDIUM sample to T049 or SC-001. The connector-to-Dot interval includes several stages. No owner-visible timing or isolated bridge duration was measured. See [DRIFT-004-10](../drift-log.md) for the discrepancy in the published tool descriptions.
 
+### V02 · Natural HIGH and MEDIUM receipt collection, 15 December 2026
+
+Albert reports that the existing Dot monitor now records the Ring event ID, occurrence time, home connector receipt and independent Dot trigger receipt for up to **10 distinct live events per priority through 29 December 2026**. The monitor excludes LOW and replayed events. No test events were generated and no Ring settings, subscriptions or alert rules changed. This update describes collection only. It supplied no HIGH or MEDIUM timing rows.
+
+**Latency (SC-001).** For each priority, use the first live receipt per distinct event and subtract occurrence time. Report sample size, maximum, count over the ceiling and observed p95. Keep HIGH at ≤10 s with a p95 goal of 5 s and MEDIUM at ≤30 s. Report shortfalls when natural traffic is sparse. Preserve failures alongside successful samples. The [T049 procedure](../../../iteration-004-seed.md) still tracks HTTP acceptance, owner-visible time and field bridge processing p95 (≤0.5 s) separately.
+
+**Coverage (FR-008, FR-010, FR-011, FR-013).** Record the actual monitoring start, gaps and stop or cap time separately for each priority. Compare the bridge's full set of eligible live events for the Dot subscription with receipts over the same fully observed interval. Verify how the reported Ring ID maps to the bridge event ID before joining. Account for receipts near the cutoff. Report distinct matches, eligible IDs without receipts, unmatched receipts, duplicates where retained and unknowns. A capped sample cannot establish coverage beyond its cutoff. If the monitor kept only a sample within an interval, coverage there is unverified. Keep identifiers and exact times in the private journal.
+
+This comparison concerns live delivery to Dot. V03 still requires separate recovery checks for ChatGPT and Claude against the retained log (SC-002). The [next-iteration seed](../../../iteration-005-seed.md) records the requested follow-up.
+
 ## A01 · Audit and operational alerts, 13 December 2026
 
 Control claims, confirmations, notices, original outcomes and connector reports use the command ID. The reconnect scenario records unknown followed by a separate successful report. An acknowledgement from a mediator says nothing about human receipt. Media distinguishes owner playback from a receiver operation. Household edits, connection changes, grant changes, enrollment, PIN setup and attempts have separate security or configuration entries. The audit stores identifiers and dispositions. The OAuth test compares creation and revocation references and rejects copied bearer or payload data.
