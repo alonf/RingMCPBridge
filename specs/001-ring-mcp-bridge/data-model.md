@@ -538,6 +538,8 @@ Field names are [P]. The content is CD-A2's.
  restart, deploy, auto-heal: the row survives; the count and the lock hold
 ```
 
+**Pending lockout notices (FR-028, FR-035).** Each lockout writes a `control.disarm.lockout.<event ID>` setting in the lock transaction. Its value identifies the household and its original timestamp starts the 30-day window. Shared ownership ends retries. Missing inventory keeps the notice pending until the deadline. Retirement records the reason, household and event ID in the one-year security chain and deletes the pending setting in the same transaction.
+
 ### Configuration
 
 **Iteration**: 001 (the global battery threshold, listed agents, connector key); 002 (priority policy and push defaults); 003 (per-device battery thresholds, per-camera switches, auto-off default, elicitation-only); 004 (disarm switch, shared locations, mode-A control switch). **Owners**: Settings (what the owner changes on the admin page; every change audited); Config utility (start-up values tuned in the pilot) (CD5).

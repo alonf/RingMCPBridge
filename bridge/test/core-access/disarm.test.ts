@@ -1,4 +1,4 @@
-import { randomBytes, randomInt } from "node:crypto";
+import { randomBytes, randomInt, randomUUID } from "node:crypto";
 import { expect, it, vi } from "vitest";
 import {
   Control,
@@ -7,12 +7,197 @@ import {
 import { FakeClock } from "../../src/utilities/clock/index.ts";
 import {
   CORE_MIGRATIONS,
+  type QueryLayer,
   runMigrations,
 } from "../../src/utilities/query-layer/index.ts";
 import { Secret } from "../../src/utilities/security/index.ts";
 import { describeStoreMatrix } from "../support/index.ts";
 
+const minute = 60_000;
+const day = 24 * 60 * minute;
+
+async function addHome(
+  store: QueryLayer,
+  ownership: "owned" | "shared",
+  signal: AbortSignal,
+) {
+  await store.run(
+    {
+      sql: "INSERT INTO location (location_id,name,ownership,time_zone,as_of,state_version) VALUES ('loc','Home',@ownership,'UTC',1,1)",
+      params: { ownership },
+    },
+    signal,
+  );
+}
+
 describeStoreMatrix("Disarm owner authorization", (backend) => {
+  async function pendingNotice() {
+    const store = await backend.emptyDatabase();
+    const signal = new AbortController().signal;
+    const clock = new FakeClock(Date.UTC(2026, 11, 1));
+    await runMigrations(store, CORE_MIGRATIONS, { clock }, signal);
+    const id = randomUUID();
+    const name = "control.disarm.lockout." + id;
+    await store.run(
+      {
+        sql: "INSERT INTO setting (name,value,updated_at) VALUES (@name,'loc',@at)",
+        params: { name, at: clock.now() },
+      },
+      signal,
+    );
+    const deliver = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+    const report = vi.fn();
+    const policy = new DisarmPolicy(
+      store,
+      {
+        read: () => Promise.resolve({ kind: "missing" }),
+        write: () => Promise.resolve(),
+      },
+      clock,
+      deliver,
+      report,
+    );
+    return {
+      store,
+      clock,
+      signal,
+      deliver,
+      report,
+      tick: () => policy.retryLockouts(signal),
+      pending: () =>
+        store.get(
+          {
+            sql: "SELECT name FROM setting WHERE name=@name",
+            params: { name },
+          },
+          signal,
+        ),
+      audit: () =>
+        store.all(
+          {
+            sql: "SELECT chain,kind,action,result,location_id FROM audit_entry WHERE event_id=@id",
+            params: { id },
+          },
+          signal,
+        ),
+    };
+  }
+
+  it("backs off after the lock expires but retires a shared home on the next check", async () => {
+    const t = await pendingNotice();
+    try {
+      await addHome(t.store, "owned", t.signal);
+      t.deliver.mockRejectedValue(new Error("offline"));
+      await t.clock.advance(14 * minute);
+      await t.tick();
+      await t.clock.advance(minute);
+      await t.tick();
+      await t.clock.advance(59 * minute);
+      await t.tick();
+      expect(t.deliver).toHaveBeenCalledTimes(2);
+      await t.clock.advance(minute);
+      await t.tick();
+      expect(t.deliver).toHaveBeenCalledTimes(3);
+      await t.store.run(
+        {
+          sql: "UPDATE location SET ownership='shared' WHERE location_id='loc'",
+          params: {},
+        },
+        t.signal,
+      );
+      await t.tick();
+      await t.tick();
+      expect(t.deliver).toHaveBeenCalledTimes(3);
+      expect(await t.pending()).toBeUndefined();
+      expect(await t.audit()).toEqual([
+        {
+          chain: "audit-1y",
+          kind: "security",
+          action: "disarm_lockout_undelivered",
+          result: "ownership_lost",
+          location_id: "loc",
+        },
+      ]);
+    } finally {
+      await t.store.close();
+    }
+  });
+
+  it("keeps an unknown home pending until exactly 30 days and audits retirement once", async () => {
+    const t = await pendingNotice();
+    try {
+      await t.clock.advance(30 * day - 1);
+      await t.tick();
+      expect(await t.pending()).toBeDefined();
+      expect(await t.audit()).toEqual([]);
+      await t.clock.advance(1);
+      await t.tick();
+      await t.tick();
+      expect(t.deliver).not.toHaveBeenCalled();
+      expect(await t.pending()).toBeUndefined();
+      expect(await t.audit()).toEqual([
+        {
+          chain: "audit-1y",
+          kind: "security",
+          action: "disarm_lockout_undelivered",
+          result: "ownership_unknown",
+          location_id: "loc",
+        },
+      ]);
+    } finally {
+      await t.store.close();
+    }
+  });
+
+  it("delivers after missing ownership returns even on the 30-day check", async () => {
+    const t = await pendingNotice();
+    try {
+      await t.tick();
+      expect(t.deliver).not.toHaveBeenCalled();
+      await t.clock.advance(30 * day);
+      await addHome(t.store, "owned", t.signal);
+      await t.tick();
+      expect(t.deliver).toHaveBeenCalledOnce();
+      expect(await t.pending()).toBeUndefined();
+      expect(await t.audit()).toEqual([]);
+    } finally {
+      await t.store.close();
+    }
+  });
+
+  if (backend.dialect === "sqlite") {
+    it("retains the notice when the undelivered audit insert fails", async () => {
+      const t = await pendingNotice();
+      try {
+        await addHome(t.store, "shared", t.signal);
+        await t.store.run(
+          {
+            sql: "ALTER TABLE audit_entry RENAME TO unavailable_audit",
+            params: {},
+          },
+          t.signal,
+        );
+        await t.tick();
+        expect(t.report).toHaveBeenCalledOnce();
+        expect(await t.pending()).toBeDefined();
+        await t.store.run(
+          {
+            sql: "ALTER TABLE unavailable_audit RENAME TO audit_entry",
+            params: {},
+          },
+          t.signal,
+        );
+        expect(await t.audit()).toEqual([]);
+        await t.tick();
+        expect(await t.pending()).toBeUndefined();
+        expect(await t.audit()).toHaveLength(1);
+        expect(t.deliver).not.toHaveBeenCalled();
+      } finally {
+        await t.store.close();
+      }
+    });
+  }
+
   it("persists lockout, cancels across boot and consumes only one approved command", async () => {
     const store = await backend.emptyDatabase();
     const signal = new AbortController().signal;
@@ -108,6 +293,7 @@ describeStoreMatrix("Disarm owner authorization", (backend) => {
       instance.control.decide(id, caller.owner, true, signal, value);
     try {
       await runMigrations(store, CORE_MIGRATIONS, { clock }, signal);
+      await addHome(store, "owned", signal);
       const disabled = { code: "ACTION_DISABLED" };
       await expect(prepare(new Control(options))).rejects.toMatchObject(
         disabled,

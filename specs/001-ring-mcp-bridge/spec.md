@@ -33,6 +33,10 @@ The 4 December clarifications establish automatic arming eligibility, notificati
 
 ## Clarifications
 
+### Session 2026-12-14
+
+- **Alon, undelivered Disarm lockout alerts.** “Agree” to less frequent retries after the lock expires, stopping on confirmed loss of ownership or after 30 days of unknown ownership, and retaining the undelivered outcome in the one-year security audit. A missing household alone does not confirm loss.
+
 ### Session 2026-12-07
 
 - **01:08:58 Israel time (UTC+02:00), Alon, Arm Home while Away.** “Require confirmation for Away to Home”. The owner must explicitly approve this transition for the named household. The bridge must verify that the owner approved the named household and transition. Only Disarm requires the bridge PIN.
@@ -265,6 +269,7 @@ Ring sharing grants the account read access. For each household the user can sel
 
 - **FR-027**: Disarm MUST be off by default. When it is on, it MUST be offered only to clients that support the current MCP protocol's multi-round human-input flow with a protected confirmation path meeting FR-028 (the private bridge page, or a verified in-call equivalent). Every other client MUST receive "action disabled". In all-in-one mode disarm MUST never be offered (FR-045).
 - **FR-028**: Every Disarm MUST have the owner's explicit approval after fresh sign-in. The same owner who started the request MUST supply the dedicated bridge Disarm PIN for that request through protected input. The bridge's private confirmation page is one such entry point. Any spoken or typed input during a Dot call MUST preserve the same separation from the agent, model, MCP tool arguments and conversation transcript. The PIN MUST be stored only as a slow one-way hash. Five wrong tries MUST lock disarm for 15 minutes and raise a HIGH event, and the tries and the lock MUST survive restarts. A pending disarm MUST be cancelled on restart.
+  - For a pending HIGH lockout notice, the bridge MUST reduce delivery retries after the lock expires. It MUST stop on confirmed loss of ownership or when ownership remains unknown 30 days after lockout. It MUST record the undelivered outcome in the one-year security audit before removing the notice. The timeout applies only to unknown ownership. Publish only to an owned household.
 
 **Access and security**
 

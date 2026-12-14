@@ -94,4 +94,6 @@ The [rollout checkpoint](workshop/devops-operations.md) requires a separate depl
 
 ## Notes
 
+On 14 December the owner clarified FR-028 for pending lockout notices. RW will check ownership on each maintenance cycle, reduce retries after lock expiry and test both retirement reasons with the one-year audit. Use a simulated clock to exercise the exact 30-day cutoff and test rollback on audit failure.
+
 Propose iteration 005 for full public installation and its 15-minute onboarding trial, broad shared-home field verification, remaining delete-now and public-release checks, and any Dot implementation after feasibility. Preserve current shared read behavior and all-in-one restrictions in 004. The three D02 investigations do not commit a production change before evidence. If a field check remains open, identify the missing evidence and obtain a disposition before final review.

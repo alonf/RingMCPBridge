@@ -22,9 +22,9 @@
 
 ## Summary
 
-**Total drift events**: 7
-**Resolution rate**: 7/7 dispositions recorded. Independent verification of the lockout alert changes and live Arm verification remain pending.
-**Specification drift**: DRIFT-004-02 amends FR-023 and FR-030 for Away to Home.
+**Total drift events**: 8
+**Resolution rate**: 8/8 dispositions recorded. Independent verification of the lockout alert changes and live Arm verification remain pending.
+**Specification drift**: DRIFT-004-02 amends FR-023 and FR-030 for Away to Home. DRIFT-004-08 clarifies FR-028 and FR-035 for undelivered lockout notices.
 
 ## Events
 
@@ -84,6 +84,12 @@
 - **Follow-up**: The 1,800-second request `run-20261214-073112284-897e3aae` and the default 600-second request `run-20261214-073132352-b9c45358` both stopped before invocation with `review-budget-verdict-not-confirmed`. The sender record reports `turn-not-found` with empty host and turn identity. The successful 13 December launch logged `legacy-record-no-sender-fields` for the same 7 December approval. Repeating the boundary phrase previously created no new authorization. The reset therefore resolved the allowance only. Neither request spent a round.
 - **Resolution**: On 14 December Specrew 0.40.0-beta41 accepted the existing authorization and invoked Claude at 10:32:01 UTC. Run `run-20261214-102109287-aad22e79` completed with [one minor finding](quality/quality-evidence.md#rv--claude-review-of-29fa179). No further reset or boundary approval was required. This resolves the launch issue only.
 - **Class closure**: Check the new review's digest, command results, coverage and verdict before sign-off. Never apply the partial result to the fix.
+
+### DRIFT-004-08 — Lifetime of undelivered lockout notices
+
+- **Observed**: Finding `52597f3da5e77075` showed that a permanently missing or shared household left a notice retrying every minute.
+- **Resolution**: On 14 December Alon agreed to [reduce retries and bound the wait for ownership](../../spec.md#session-2026-12-14). Keep a permanent loss distinct from an inventory gap. Audit each undelivered outcome before removing the notice.
+- **Class closure**: Exercise the lock expiry, confirmed shared ownership, unknown ownership at 30 days, restored ownership and failed audit writes in the Disarm store tests.
 
 ### Resolution Strategies (Unused)
 
