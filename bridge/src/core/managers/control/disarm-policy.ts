@@ -15,6 +15,8 @@ const WIDTH = 8;
 const PARALLELISM = 1;
 const MAX_TRIES = 5;
 const LOCK_MS = 15 * 60_000;
+const HOUR_MS = 60 * 60_000;
+const UNKNOWN_OWNERSHIP_MS = 30 * 24 * HOUR_MS;
 const stateKey = "control.disarm";
 const noticePrefix = "control.disarm.lockout.";
 type Lockout = Readonly<{ id: string; home: string; at: number }>;
@@ -93,6 +95,9 @@ export class DisarmPolicy {
   readonly #clock: Clock;
   readonly #locked: (notice: Lockout, signal: AbortSignal) => Promise<void>;
   readonly #reportFailure: (error: unknown) => void;
+  // Only delivery is throttled. A restart permits an early retry without
+  // changing the durable lockout time or the unknown-ownership deadline.
+  readonly #retryAfter = new Map<string, number>();
   constructor(
     store: QueryLayer,
     secrets: CoreSecrets,
@@ -239,24 +244,77 @@ export class DisarmPolicy {
   async retryLockouts(signal: AbortSignal) {
     const rows = await this.#store.all(
       {
-        sql: "SELECT name,value,updated_at FROM setting WHERE name LIKE @pattern ORDER BY updated_at",
+        sql: "SELECT name FROM setting WHERE name LIKE @pattern ORDER BY updated_at",
         params: { pattern: noticePrefix + "%" },
       },
       signal,
     );
+    const now = this.#clock.now();
+    for (const [id, due] of this.#retryAfter)
+      if (due <= now) this.#retryAfter.delete(id);
     for (const row of rows) {
       signal.throwIfAborted();
-      await this.#deliverLockout(
-        {
-          id: String(row.name).slice(noticePrefix.length),
-          home: String(row.value),
-          at: Number(row.updated_at),
-        },
-        signal,
-      ).catch(this.#reportFailure);
+      const id = String(row.name).slice(noticePrefix.length);
+      await this.#deliverLockout(id, signal).catch(this.#reportFailure);
     }
   }
-  async #deliverLockout(notice: Lockout, signal: AbortSignal) {
+
+  // Recheck every minute even during backoff. A missing inventory row alone
+  // cannot establish loss. Lock both reads until any retirement is committed.
+  async #pendingLockout(tx: SqlSession, id: string, signal: AbortSignal) {
+    const name = noticePrefix + id;
+    const lock = tx.dialect === "tsql" ? " WITH (UPDLOCK,HOLDLOCK)" : "";
+    const row = await tx.get(
+      {
+        sql:
+          "SELECT value,updated_at FROM setting" + lock + " WHERE name=@name",
+        params: { name },
+      },
+      signal,
+    );
+    if (!row) return;
+    const home = String(row.value);
+    const at = Number(row.updated_at);
+    const location = await tx.get(
+      {
+        sql:
+          "SELECT ownership FROM location" + lock + " WHERE location_id=@home",
+        params: { home },
+      },
+      signal,
+    );
+    if (location?.ownership === "owned") return { id, home, at };
+    const now = this.#clock.now();
+    const lost = location?.ownership === "shared";
+    if (!lost && now - at < UNKNOWN_OWNERSHIP_MS) return;
+    await recordAudit(
+      tx,
+      {
+        kind: "security",
+        action: "disarm_lockout_undelivered",
+        result: lost ? "ownership_lost" : "ownership_unknown",
+        reference: id,
+        location: home,
+        ts: now,
+      },
+      signal,
+    );
+    await tx.run(
+      { sql: "DELETE FROM setting WHERE name=@name", params: { name } },
+      signal,
+    );
+    return undefined;
+  }
+
+  async #deliverLockout(id: string, signal: AbortSignal) {
+    const notice = await this.#store.transaction(
+      (tx) => this.#pendingLockout(tx, id, signal),
+      signal,
+    );
+    if (!notice) return;
+    const now = this.#clock.now();
+    if ((this.#retryAfter.get(id) ?? 0) > now) return;
+    if (now - notice.at >= LOCK_MS) this.#retryAfter.set(id, now + HOUR_MS);
     await this.#locked(notice, signal);
     await this.#store.run(
       {
@@ -265,6 +323,7 @@ export class DisarmPolicy {
       },
       signal,
     );
+    this.#retryAfter.delete(id);
   }
   async approve(
     id: string,
@@ -310,18 +369,15 @@ export class DisarmPolicy {
         if (updated !== 1) return false;
         state.failed = correct ? 0 : (state.lockedUntil ? 0 : state.failed) + 1;
         state.lockedUntil = 0;
-        const notice =
-          state.failed === MAX_TRIES
-            ? { id: randomUUID(), home, at: now }
-            : undefined;
-        if (notice) {
+        const noticeId = state.failed === MAX_TRIES ? randomUUID() : undefined;
+        if (noticeId) {
           state.lockedUntil = now + LOCK_MS;
           state.generation = randomUUID();
           // Keep the alert independent of later PIN changes, restarts and lease loss.
           await tx.run(
             {
               sql: "INSERT INTO setting (name,value,updated_at) VALUES (@name,@home,@now)",
-              params: { name: noticePrefix + notice.id, home, now },
+              params: { name: noticePrefix + noticeId, home, now },
             },
             finish,
           );
@@ -344,12 +400,14 @@ export class DisarmPolicy {
           finish,
         );
         await write(tx, state, now, finish);
-        return correct ? true : { remaining: MAX_TRIES - state.failed, notice };
+        return correct
+          ? true
+          : { remaining: MAX_TRIES - state.failed, noticeId };
       }, finish);
       if (typeof result !== "object") return result;
-      if (result.notice)
+      if (result.noticeId)
         await this.#deliverLockout(
-          result.notice,
+          result.noticeId,
           AbortSignal.timeout(15000),
         ).catch(this.#reportFailure);
       return { remaining: result.remaining };

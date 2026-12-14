@@ -265,6 +265,14 @@ The full four-worker run passed 1,843 tests with 209 skipped. Coverage reached 9
 
 Run `run-20261214-123427087-ed7e0198` examined digest `20eceb6cb421d5e8a66b21044dcdd09cd3ae57b0` on 14 December. All six controller commands passed. Claude checked lockout persistence, acknowledgement, replay and the corresponding tests. The reviewer explicitly left the connector, MCP tools, other managers and contracts outside this pass. Completion was partial and the verdict was incomplete. Both rounds of the 14 December reset at 12:10 UTC have been used.
 
-**Open finding 52597f3da5e77075.** A missing or shared household prevents publication and leaves the notice pending. If ownership never returns, every minute the serving core will retry and log the failure. The [specification](../../../spec.md) requires a HIGH lockout event under FR-028. FR-008 covers stored events and FR-035 covers security audits. Neither gives an expiry for an undelivered notice.
+**Finding 52597f3da5e77075.** In the reviewed version, missing or shared ownership left the notice pending indefinitely. Every minute the serving core retried and logged the failure.
 
-**Decision requested.** I recommend reducing retry frequency after the lock expires, stopping immediately on confirmed loss of ownership and stopping after the configured event retention period if ownership remains unknown. Record the undelivered outcome in the one-year security audit before removing the pending notice. This proposal is awaiting the owner's decision. No expiry or automatic deletion has been implemented.
+### RW · Undelivered lockout notices
+
+The owner [agreed on 14 December](../../../spec.md#session-2026-12-14) to reduce retries and record undelivered alerts in the one-year security audit. The [policy](../../../../../bridge/src/core/managers/control/disarm-policy.ts) checks each pending household every minute. A shared household confirms loss. Missing inventory leaves the alert pending until 30 days from lockout. Restored ownership at the cutoff permits delivery. A failed audit write rolls back retirement.
+
+For an owned household the bridge retries each minute while locked and hourly after expiry. A core restart can cause an early retry. The original timestamp persists, so the 30-day limit survives restart and does not depend on a configurable event-log retention period.
+
+The [store regressions](../../../../../bridge/test/core-access/disarm.test.ts) at `b073467` reproduced the old behavior. The local SQLite cases now cover hourly retries, ownership loss during backoff, a missing household one millisecond before and exactly at the deadline, ownership restoration and an unavailable audit table followed by recovery.
+
+The full local coverage run passed 1,847 tests with 212 skipped. Lines reached 94.15% and branches 87.25%. TypeScript, ESLint, Prettier and Markdown lint passed. Local reruns of the verification selections passed 167 tests with 11 skipped and the separate simulated owner-page test. Independent verification of this change and the SQL Server matrix remain open.
