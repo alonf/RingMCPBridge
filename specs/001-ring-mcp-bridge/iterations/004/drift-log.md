@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 8
-**Resolution rate**: 8/8 dispositions recorded. Independent verification of the lockout alert changes passed. Live Arm verification remains pending.
+**Total drift events**: 9
+**Resolution rate**: 8/9 dispositions recorded. DRIFT-004-09 remains open for client error mapping. Independent verification of the lockout alert changes passed. Live Arm verification remains pending.
 **Specification drift**: DRIFT-004-02 amends FR-023 and FR-030 for Away to Home. DRIFT-004-08 clarifies FR-028 and FR-035 for undelivered lockout notices.
 
 ## Events
@@ -90,6 +90,14 @@
 - **Observed**: Finding `52597f3da5e77075` showed that a permanently missing or shared household left a notice retrying every minute.
 - **Resolution**: On 14 December Alon agreed to [reduce retries and bound the wait for ownership](../../spec.md#session-2026-12-14). Keep a permanent loss distinct from an inventory gap. Audit each undelivered outcome before removing the notice.
 - **Class closure**: Exercise the lock expiry, confirmed shared ownership, unknown ownership at 30 days, restored ownership and failed audit writes in the Disarm store tests.
+
+### DRIFT-004-09 — Dot reports conflicting error codes for a busy history read
+
+- **Observed** — In the [15 December Dot report](quality/quality-evidence.md), four concurrent history reads exposed an outer `INVALID_ARGUMENT` around a retryable `CONNECTOR_BUSY` with a two-second hint. All four succeeded on serial retry. A caller relying on the outer label could abandon a valid read.
+- **Requirement citation** — FR-004, FR-026 and the [error catalog](../../contracts/errors.md). The catalog permits contention on Ring history. Its row describes a media transfer holding the slot. The [shared transfer slot](../../../../bridge/src/core/clients/connector-link/media-transfer.ts) also admits direct reads one at a time, so overlapping history alone can encounter contention. The [history tool description](../../contracts/mcp-tools.md#get_history-iteration-003) omits this retry case.
+- **Investigation** — The [read endpoint](../../../../bridge/src/core/clients/mcp-endpoint/read-tools.ts) maps connector contention to `CONNECTOR_BUSY`, retryable with a two-second hint. The [local host test](../../../../bridge/test/host/paired-camera.test.ts) verified that envelope on a history read during a photo transfer. The layer producing the other label remains unknown.
+- **Resolution** — Open. Compare a redacted MCP result and the outer client classification for the same overlapping read. Check that the delay survives and the identical request succeeds after release. Until then serialize history pages and honor the structured retry hint. Do not retry a genuine argument error.
+- **Class closure** — NONE. The local test ends at the MCP response. It cannot detect a subsequent change by an integration.
 
 ### Resolution Strategies (Unused)
 

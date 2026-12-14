@@ -188,6 +188,27 @@ On 13 December three interleaved read-only measurements compared UTC millisecond
 
 V03 still requires the owner's scheduled restart with both clients. No restart was performed.
 
+### V02 and V03 · Dot user acceptance, 15 December 2026
+
+The owner supplied a redacted report from Albert, the ChatGPT Dot client. It combines new reads on 15 December with observations from 18 November onward. The deployed revision was not established. These observations do not verify the unreleased client upgrade.
+
+| Check | Client evidence | Assessment |
+| --- | --- | --- |
+| Status and freshness (FR-001, FR-002, FR-005, FR-006) | Both connections returned the same cached, non-stale snapshot. Home link, Ring session, database and upstream push were healthy with zero backlog. Prior inventory and individual sensor reads worked. | Pass for these reads. The two connections shared a snapshot. Individual tool attribution and stale behavior remain unverified. |
+| Push (FR-009, FR-010, FR-012) | Four person callbacks and one HIGH doorbell reached Dot directly on 18 November. Only the doorbell retained its priority. | Direct receipt demonstrated. The synthetic probe, independent phone alerts, email and pulls are excluded. Grouped or suppressed chat messages do not establish lost callbacks. |
+| Timing (T049, SC-001) | Five direct receipts lack receipt times. Three later chat examples include workflow time or lack an exact event match. No owner stopwatch samples were supplied. | **0 of 10 paired samples**. Neither priority ceiling, the HIGH p95 goal nor field bridge p95 can be scored. The existing HTTP timings remain separate. |
+| Continuity (FR-011, FR-042, SC-002, SC-003) | The reported 6 December link interruption and 11 December upstream unavailability agree with the two soak records. A historical event query succeeded. | The 7–14 December no-login pass stands. Earlier client authorization prompts concern a different session. Reconnect duration after service restoration, completeness, duplicates and order remain unverified. Neither real client completed V03 in this report. |
+| History (FR-004) | Four of five simultaneous reads returned a retryable busy result. All four succeeded serially and all four had another page. One historical mode change could not be matched. | Partial reads only. Follow the same range and filters to the last page before concluding a row is missing. The [history contract](../../../contracts/mcp-tools.md#get_history-iteration-003) does not guarantee a Ring actor or input method. Never infer identity from an unmatched email. |
+| Media (FR-014, FR-016, FR-018, FR-020) | Authorized exact-event JPEGs worked. A clip returned protected playback information and keyframes. Native MP4 attachment failed. Earlier discovery, grant and reconnect issues were distinct. | Successful stills and clip resolution only. An event can lack a frame. Native attachment is outside FR-018. The report cannot establish that any grant refusal was erroneous. |
+
+**Location follow-up (FR-036).** The November HIGH example occurred one second before the acceptance time in [DRIFT-002-19](../../002/drift-log.md). That incident involved a shared location before filtering was corrected. The timestamps are consistent but there is no shared event ID in this report. Treat it as a probable historical match. A current routing failure has not been demonstrated. Verify a fresh authorized callback against its permitted location if the symptom recurs.
+
+**Timing context.** Dot measured 2.38 and 2.26 seconds for Alarm health and overview, 2.55 and 2.22 seconds for Media, and 1.05–1.22 seconds per serial history retry. These are tool round trips. See [DRIFT-004-09](../drift-log.md) for the outer error classification.
+
+**Local checks.** On 15 December, 191 tests passed across seven files on the bridge tree at `a41fffe` (unchanged from `fdee58c`). The paired-camera host test verified a retryable busy response during a photo transfer and successful history after release. Other suites covered direct history, the Ring adapter, priority policy, inquiry, event management and delivery. These tests did not exercise Dot's outer error mapping or reproduce five concurrent reads through Dot.
+
+**Disposition.** The client accepts daily reads and supplemental alerts. V02 and RV remain open. V03 remains owner-scheduled. For T049, pair each real occurrence and actual priority with webhook outcome and first visible Dot time or an observed miss in the private journal. Record any independently timestamped callback receipt separately. Keep field processing time separate from every external hop. Email receipt and the original clock comparison remain open.
+
 ## A01 · Audit and operational alerts, 13 December 2026
 
 Control claims, confirmations, notices, original outcomes and connector reports use the command ID. The reconnect scenario records unknown followed by a separate successful report. An acknowledgement from a mediator says nothing about human receipt. Media distinguishes owner playback from a receiver operation. Household edits, connection changes, grant changes, enrollment, PIN setup and attempts have separate security or configuration entries. The audit stores identifiers and dispositions. The OAuth test compares creation and revocation references and rejects copied bearer or payload data.
