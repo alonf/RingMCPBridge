@@ -260,3 +260,11 @@ The [regressions](../../../../../bridge/src/core/managers/event/event-manager.te
 - **94662def3bcaaefc.** A new manager can publish the previously stored lockout after checking its location, event ID, kind, priority and occurrence time. A mismatched time fails the check. The event retains its original sequence and timestamps. A repeat of the most recently published lockout on the same manager is suppressed. A restart after publication but before acknowledgement can repeat a push with the same ID. The test confirms a single event-log entry. It does not establish delivery to the owner.
 
 The full four-worker run passed 1,843 tests with 209 skipped. Coverage reached 94.14% of lines and 87.24% of branches. TypeScript and full ESLint passed.
+
+## RV · Partial verification of a777818
+
+Run `run-20261214-123427087-ed7e0198` examined digest `20eceb6cb421d5e8a66b21044dcdd09cd3ae57b0` on 14 December. All six controller commands passed. Claude checked lockout persistence, acknowledgement, replay and the corresponding tests. The reviewer explicitly left the connector, MCP tools, other managers and contracts outside this pass. Completion was partial and the verdict was incomplete. Both rounds of the 14 December reset at 12:10 UTC have been used.
+
+**Open finding 52597f3da5e77075.** A missing or shared household prevents publication and leaves the notice pending. If ownership never returns, every minute the serving core will retry and log the failure. The [specification](../../../spec.md) requires a HIGH lockout event under FR-028. FR-008 covers stored events and FR-035 covers security audits. Neither gives an expiry for an undelivered notice.
+
+**Decision requested.** I recommend reducing retry frequency after the lock expires, stopping immediately on confirmed loss of ownership and stopping after the configured event retention period if ownership remains unknown. Record the undelivered outcome in the one-year security audit before removing the pending notice. This proposal is awaiting the owner's decision. No expiry or automatic deletion has been implemented.
