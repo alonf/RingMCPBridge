@@ -12,6 +12,8 @@ import {
   ringClient,
 } from "../src/connector/access/ring-partner/client.ts";
 import { PilotLinks } from "../src/connector/access/ring-partner/links.ts";
+import { stillSize } from "../src/connector/access/ring-partner/snapshot.ts";
+import { downloadEventWindow } from "../src/connector/access/ring-partner/event-media.ts";
 import type { Cleanups } from "./host/core-fixture.ts";
 import { verifyEventHandoff } from "./scenarios/event-handoff-scenario.ts";
 import { runEventProbe } from "../dev/ring-pilot/probe-command.ts";
@@ -381,6 +383,7 @@ describe("official Ring private-app pilot", () => {
                 components: {
                   items: [{ component_type: "lens", component_id: "2" }],
                 },
+                video: { ratio: "1:1", max_resolution: 1536 },
               },
             },
           }),
@@ -414,11 +417,175 @@ describe("official Ring private-app pilot", () => {
         type: "latest_in_range",
         end_timestamp: START,
         start_timestamp: expectedStart,
+        image_options: {
+          format: "jpeg",
+          resolution: { width: 1080, height: 1080 },
+        },
         components: [{ component_id: "2" }],
       });
       const [location, options] = send.mock.calls[3] ?? [];
       expect(location).toEqual(new URL(url));
       expect(new Headers(options?.headers).has("authorization")).toBe(false);
+    },
+  );
+  it.each([
+    ["16:9", { width: 1920, height: 1080 }],
+    ["1:1", { width: 1080, height: 1080 }],
+    ["4:3", { width: 1440, height: 1080 }],
+    ["19:21", { width: 977, height: 1080 }],
+    ["21:9", { width: 1920, height: 823 }],
+    ["9999:1", { width: 1920, height: 1 }],
+    ["1:9999", { width: 1, height: 1080 }],
+  ])(
+    "asks for the largest still in the %s ratio of the camera",
+    (ratio, size) => {
+      expect(stillSize({ ratio, max_resolution: 2160 })).toEqual(size);
+    },
+  );
+  it.each([
+    undefined,
+    null,
+    "16:9",
+    [],
+    {},
+    { ratio: 1.78 },
+    { ratio: "0:9" },
+    { ratio: "16:0" },
+    { ratio: "16:9 " },
+    { ratio: "12345:9" },
+  ])("keeps the earlier still size when the ratio is unusable: %j", (video) => {
+    expect(stillSize(video)).toEqual({ width: 1280, height: 720 });
+  });
+  it("reads the ratio of the selected camera module", () => {
+    const modules = [
+      { component_id: "1", ratio: "16:9" },
+      { component_id: "2", ratio: "1:1" },
+    ];
+    expect(stillSize(modules, "2")).toEqual({ width: 1080, height: 1080 });
+    expect(stillSize(modules)).toEqual({ width: 1280, height: 720 });
+    expect(stillSize(modules, "3")).toEqual({ width: 1280, height: 720 });
+    expect(stillSize([{ component_id: "1", ratio: "1:1" }], "3")).toEqual({
+      width: 1080,
+      height: 1080,
+    });
+    expect(stillSize([{ ratio: "4:3" }, modules[0]], "3")).toEqual({
+      width: 1440,
+      height: 1080,
+    });
+  });
+  it.each([
+    [{ ratio: "1:1" }, 400, 4],
+    [{ ratio: "1:1" }, 403, 3],
+    [undefined, 400, 3],
+  ])(
+    "retries a snapshot at the earlier size only when Ring refuses the camera's own ratio",
+    async (video, refusal, calls) => {
+      const jpeg = Uint8Array.of(255, 216, 1, 255, 217);
+      const send = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(
+          Response.json({
+            data: [{ id: "abc", attributes: { name: "Outside" } }],
+          }),
+        )
+        .mockResolvedValueOnce(
+          Response.json({ data: { attributes: { video } } }),
+        )
+        .mockResolvedValueOnce(new Response(null, { status: refusal }))
+        .mockResolvedValueOnce(
+          new Response(jpeg, {
+            headers: {
+              "content-type": "image/jpeg",
+              "x-media-timestamp": String(START - 1000),
+            },
+          }),
+        );
+      const snapshot = ringClient(ID, "example", send).snapshot(
+        "fixture",
+        "Outside",
+        START,
+        START - 60_000,
+      );
+      if (calls === 4) expect((await snapshot).jpeg).toEqual(Buffer.from(jpeg));
+      else
+        await expect(snapshot).rejects.toThrow(
+          "Ring returned HTTP " + String(refusal),
+        );
+      expect(send).toHaveBeenCalledTimes(calls);
+      const sizes = send.mock.calls.slice(2).map(
+        ([, init]) =>
+          (
+            JSON.parse(typeof init?.body === "string" ? init.body : "{}") as {
+              image_options: { resolution: unknown };
+            }
+          ).image_options.resolution,
+      );
+      expect(sizes).toEqual(
+        [
+          video ? { width: 1080, height: 1080 } : { width: 1280, height: 720 },
+          { width: 1280, height: 720 },
+        ].slice(0, calls - 2),
+      );
+    },
+  );
+  it.each([
+    [{ ratio: "1:1" }, 400, "available", 2],
+    [{ ratio: "1:1" }, 403, "upstream-error", 1],
+    [undefined, 400, "upstream-error", 1],
+  ])(
+    "retries an event still at the earlier size only when Ring refuses the camera's own ratio",
+    async (video, refusal, status, attempts) => {
+      const sizes: unknown[] = [];
+      const request = vi.fn((url: string, init: RequestInit) => {
+        if (url.endsWith("/capabilities"))
+          return Promise.resolve(
+            Response.json({ data: { attributes: { video } } }),
+          );
+        const body = JSON.parse(
+          typeof init.body === "string" ? init.body : "{}",
+        ) as {
+          image_options: { resolution: unknown };
+        };
+        sizes.push(body.image_options.resolution);
+        return Promise.resolve(
+          sizes.length === 1
+            ? new Response(null, { status: refusal })
+            : new Response(Uint8Array.of(255, 216, 1, 255, 217), {
+                headers: {
+                  "content-type": "image/jpeg",
+                  "x-media-timestamp": String(START),
+                },
+              }),
+        );
+      });
+      const result = await downloadEventWindow(
+        {
+          eventId: "evt",
+          deviceId: "cam",
+          householdId: "home",
+          start: START,
+          end: START + 5000,
+        },
+        [],
+        "https://api.example.test/v1",
+        {},
+        START + 600_000,
+        request,
+        fetch,
+        undefined,
+        {
+          kind: "frame",
+          hasSound: false,
+          signal: new AbortController().signal,
+        },
+      );
+      expect(result.photo.status).toBe(status);
+      expect(sizes).toEqual(
+        [
+          video ? { width: 1080, height: 1080 } : { width: 1280, height: 720 },
+          { width: 1280, height: 720 },
+        ].slice(0, attempts),
+      );
     },
   );
   it.each([
@@ -801,6 +968,7 @@ describe("post-link event media pilot", () => {
               components: {
                 items: [{ component_id: "1", component_type: "lens" }],
               },
+              video: { ratio: "16:9", max_resolution: 1080 },
             },
           },
         });
@@ -1183,6 +1351,10 @@ describe("post-link event media pilot", () => {
     ).toMatchObject({
       start_timestamp: START,
       end_timestamp: START + 4999,
+      image_options: {
+        format: "jpeg",
+        resolution: { width: 1920, height: 1080 },
+      },
       components: [{ component_id: "1" }],
     });
     expect(

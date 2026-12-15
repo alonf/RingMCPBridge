@@ -1,6 +1,12 @@
 import { mediaLocation } from "./media-location.ts";
 import { z } from "zod";
-import { capabilities, readJpeg } from "./snapshot.ts";
+import {
+  capabilities,
+  LEGACY_STILL,
+  readJpeg,
+  stillSize,
+  type StillSize,
+} from "./snapshot.ts";
 import { clipDurationMs } from "./clip-timing.ts";
 import { recordingEventId } from "../../engines/normalize/index.ts";
 
@@ -89,6 +95,7 @@ interface EventWindow {
   deviceUrl: string;
   headers: Record<string, string>;
   components: { component_id: string }[] | undefined;
+  still: StillSize;
   start: number;
   end: number;
   clipDurationMs: number;
@@ -103,16 +110,14 @@ async function fetchItem(
 ): Promise<Result> {
   const { deviceUrl, headers, components, start, end } = window;
   const photo = kind === "image";
+  const still = (resolution: StillSize) => ({
+    type: "latest_in_range",
+    start_timestamp: start,
+    end_timestamp: end - 1,
+    image_options: { format: "jpeg", resolution },
+  });
   const body = photo
-    ? {
-        type: "latest_in_range",
-        start_timestamp: start,
-        end_timestamp: end - 1,
-        image_options: {
-          format: "jpeg",
-          resolution: { width: 1280, height: 720 },
-        },
-      }
+    ? still(window.still)
     : {
         timestamp: start,
         duration: window.clipDurationMs,
@@ -120,11 +125,16 @@ async function fetchItem(
         audio_options: { audio_enabled: window.selection?.hasSound ?? true },
       };
   try {
-    let response = await request(deviceUrl + "/media/" + kind + "/download", {
-      method: "POST",
-      headers,
-      body: JSON.stringify({ ...body, components }),
-    });
+    const ask = (payload: object) =>
+      request(deviceUrl + "/media/" + kind + "/download", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ ...payload, components }),
+      });
+    let response = await ask(body);
+    // A camera that refuses its own ratio still gets the size that worked before.
+    if (photo && response.status === 400 && window.still !== LEGACY_STILL)
+      response = await ask(still(LEGACY_STILL));
     if (response.status === 303 || response.status === 301) {
       const target = mediaLocation(response.headers.get("location"));
       if (!target)
@@ -268,7 +278,8 @@ export async function downloadEventWindow(
     throw new EventProbeError(
       "Ring capabilities returned HTTP " + String(info.status) + ".",
     );
-  const { components } = capabilities.parse(await info.json()).data.attributes;
+  const { components, video } = capabilities.parse(await info.json()).data
+    .attributes;
   const lenses = components?.items.filter(
     (c) =>
       c.component_type === "lens" &&
@@ -288,6 +299,7 @@ export async function downloadEventWindow(
     deviceUrl,
     headers,
     components: selected,
+    still: stillSize(video, selected?.[0]?.component_id),
     start,
     end,
     clipDurationMs: end - start,

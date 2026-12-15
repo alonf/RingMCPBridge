@@ -18,9 +18,55 @@ export const capabilities = z.object({
             .min(1),
         })
         .optional(),
+      // Only a hint for the still size. An unexpected shape must not fail a request.
+      video: z.unknown().optional(),
     }),
   }),
 });
+
+export interface StillSize {
+  width: number;
+  height: number;
+}
+/** The size every still used before the camera's own ratio was read. */
+export const LEGACY_STILL: StillSize = { width: 1280, height: 720 };
+/** Ring accepts a still of at most 1920 by 1080. */
+const MAX_STILL: StillSize = { width: 1920, height: 1080 };
+
+/**
+ * The largest still Ring accepts in the camera's own aspect ratio. A fixed 16:9
+ * request made Ring squeeze a square doorbell frame and gave every other camera
+ * fewer pixels than it records.
+ */
+export function stillSize(video: unknown, lens?: string): StillSize {
+  const blocks: unknown[] = Array.isArray(video) ? video : [video];
+  const described = blocks.filter(
+    (block): block is Record<string, unknown> =>
+      typeof block === "object" && block !== null,
+  );
+  // A multi-camera device can describe each module separately.
+  const block =
+    described.find(
+      (item) => lens !== undefined && item.component_id === lens,
+    ) ??
+    described.find((item) => item.component_id === undefined) ??
+    (described.length === 1 ? described[0] : undefined);
+  const ratio = /^([1-9]\d{0,3}):([1-9]\d{0,3})$/.exec(
+    typeof block?.ratio === "string" ? block.ratio : "",
+  );
+  if (!ratio) return LEGACY_STILL;
+  const across = Number(ratio[1]);
+  const up = Number(ratio[2]);
+  return across * MAX_STILL.height >= up * MAX_STILL.width
+    ? {
+        width: MAX_STILL.width,
+        height: Math.max(1, Math.round((MAX_STILL.width * up) / across)),
+      }
+    : {
+        width: Math.max(1, Math.round((MAX_STILL.height * across) / up)),
+        height: MAX_STILL.height,
+      };
+}
 
 export interface Snapshot {
   jpeg: Buffer;
@@ -99,26 +145,30 @@ export async function downloadSnapshot(
   };
   const info = await request(deviceUrl + "/capabilities", { headers });
   checkStatus(info.status, "reading camera capabilities");
-  const { components } = capabilities.parse(await info.json()).data.attributes;
+  const { components, video } = capabilities.parse(await info.json()).data
+    .attributes;
   const lens = components?.items.find((item) => item.component_type === "lens");
   if (components && !lens)
     throw new SnapshotError(
       "Ring did not identify a camera lens for this device.",
     );
-  const result = await request(deviceUrl + "/media/image/download", {
-    method: "POST",
-    headers,
-    body: JSON.stringify({
-      type: "latest_in_range",
-      start_timestamp: start,
-      end_timestamp: end,
-      image_options: {
-        format: "jpeg",
-        resolution: { width: 1280, height: 720 },
-      },
-      ...(lens && { components: [{ component_id: lens.component_id }] }),
-    }),
-  });
+  const ask = (resolution: StillSize) =>
+    request(deviceUrl + "/media/image/download", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        type: "latest_in_range",
+        start_timestamp: start,
+        end_timestamp: end,
+        image_options: { format: "jpeg", resolution },
+        ...(lens && { components: [{ component_id: lens.component_id }] }),
+      }),
+    });
+  const size = stillSize(video, lens?.component_id);
+  let result = await ask(size);
+  // A camera that refuses its own ratio still gets the size that worked before.
+  if (result.status === 400 && size !== LEGACY_STILL)
+    result = await ask(LEGACY_STILL);
   checkStatus(result.status, "requesting a snapshot");
   let media = result;
   if (result.status === 303) {
