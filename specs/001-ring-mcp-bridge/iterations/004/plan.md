@@ -94,6 +94,6 @@ The [rollout checkpoint](workshop/devops-operations.md) requires a separate depl
 
 ## Notes
 
-On 14 December the owner clarified FR-028 for pending lockout notices. [Independent verification of RW](quality/quality-evidence.md#rv--claude-verification-of-fdee58c) passed on the corrected code. Final review still needs the field results or the owner's disposition of missing evidence.
+On 14 December the owner clarified FR-028 for pending lockout notices. [Independent verification of RW](quality/quality-evidence.md#rv--claude-verification-of-fdee58c) passed on the corrected code. On 16 December V03 failed SC-002. V02 has partial evidence and RV needs final reconciliation. The [closeout proposal](closeout-proposal.md) leaves all three tasks in progress pending governance and human review. No approved scope or capacity has changed.
 
 Propose iteration 005 for full public installation and its 15-minute onboarding trial, broad shared-home field verification, remaining delete-now and public-release checks, and any Dot implementation after feasibility. Preserve current shared read behavior and all-in-one restrictions in 004. The three D02 investigations do not commit a production change before evidence. If a field check remains open, identify the missing evidence and obtain a disposition before final review.

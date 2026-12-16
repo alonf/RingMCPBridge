@@ -97,7 +97,7 @@
 - **Requirement citation** — FR-004, FR-026 and the [error catalog](../../contracts/errors.md). The catalog permits contention on Ring history. Its row describes a media transfer holding the slot. The [shared transfer slot](../../../../bridge/src/core/clients/connector-link/media-transfer.ts) also admits direct reads one at a time, so overlapping history alone can encounter contention. The [history tool description](../../contracts/mcp-tools.md#get_history-iteration-003) omits this retry case.
 - **Investigation** — The [read endpoint](../../../../bridge/src/core/clients/mcp-endpoint/read-tools.ts) maps connector contention to `CONNECTOR_BUSY`, retryable with a two-second hint. The [local host test](../../../../bridge/test/host/paired-camera.test.ts) verified that envelope on a history read during a photo transfer. The layer producing the other label remains unknown.
 - **Resolution** — Open. Compare a redacted MCP result and the outer client classification for the same overlapping read. Check that the delay survives and the identical request succeeds after release. Until then serialize history pages and honor the structured retry hint. Do not retry a genuine argument error.
-- **Class closure** — NONE. The local test ends at the MCP response. It cannot detect a subsequent change by an integration.
+- **Class closure**: NONE — The local test ends at the MCP response. It cannot detect a subsequent change by an integration.
 
 ### DRIFT-004-10 — Published event descriptions rule out optional LOW push
 
@@ -105,7 +105,7 @@
 - **Requirement citation** — FR-009 and FR-010 distinguish defaults from client opt-ins. The [MCP tool contract](../../contracts/mcp-tools.md) dates the absolute rule to iteration 002. FR-047 covers the published schemas.
 - **Investigation** — For ordinary motion, [delivery](../../../../bridge/src/core/clients/delivery/delivery.ts) excludes dropped, store-only and late events. An explicit household push applies when no client rule matches. A matching [client preference](../../../../bridge/src/core/access/settings/push-preferences.ts) can enable or mute eligible LOW delivery. Albert reported no settings changes during the observation. The rules in force at dispatch remain unknown.
 - **Resolution** — Open. Align tool and priority descriptions and regenerated public schemas with optional LOW delivery. Keep policy unchanged. To distinguish a configured push from a routing fault, correlate the historical household action and client preference for the same event. The webhook log alone cannot resolve this.
-- **Class closure** — NONE for description consistency. On 15 December, 95 local tests passed across the delivery, events-read and MCP events suites, including default LOW suppression, explicit push, store-only and client-specific opt-in. These tests verify behavior without checking that published descriptions agree.
+- **Class closure**: NONE — Description consistency is untested. On 15 December, 95 local tests passed across the delivery, events-read and MCP events suites, including default LOW suppression, explicit push, store-only and client-specific opt-in. These tests verify behavior without checking that published descriptions agree.
 
 ### DRIFT-004-11 — Ring recorded a doorbell press missing from the recovered events
 
@@ -115,7 +115,7 @@
 - **Second client** — Claude independently reached the same end sequence and confirmed the missing doorbell. Its cursor resumed at the next sequence without an epoch change. In revision `77cf043`, a new connector session makes catch-up due on the next scheduler check. A summary covering the time of the press does not establish that a camera history scan succeeded.
 - **Follow-up** — Roughly six hours later Claude reported no further doorbell entry. A different filter name and incomplete LOW coverage leave additional summaries unverified. A recovery group containing a HIGH event inherits HIGH priority in the deployed revision.
 - **Resolution** — Open. Finish the tail check across all priorities. Correlate the press privately with the connector's source selection, callback receipt or camera history checkpoint, outbox and core append outcome. Preserve household rules and deduplication across sources.
-- **Class closure** — NONE. On 16 December 105 local tests passed across history normalization, Ring mapping, ingest, event management and cursor reads. These do not demonstrate recovery of this live press. A regression should exercise the identified failure during core downtime and require exactly one readable HIGH doorbell and correct recovery summary coverage when late.
+- **Class closure**: NONE — On 16 December 105 local tests passed across history normalization, Ring mapping, ingest, event management and cursor reads. These do not demonstrate recovery of this live press. A regression should exercise the identified failure during core downtime and require exactly one readable HIGH doorbell and correct recovery summary coverage when late.
 
 ### Resolution Strategies (Unused)
 

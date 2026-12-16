@@ -1,5 +1,23 @@
 # Iteration 005 seed
 
+## First priority proposed for 005 · DRIFT-004-11
+
+**Owner proposed for the fix and regression test** — Codex (Implementer). Claude (Reviewer) should independently check the regression and evidence. This is a carry-forward proposal only. No deferral, iteration start or release has been authorized.
+
+**Failure** — The controlled outage recovery test failed. Ring history recorded the known HIGH doorbell press at 2026-12-16 09:03:44 UTC. The recovered bridge history lacked that press through the last observed sequence. A later live press succeeded. The callback at 13:10:05 UTC remains uncorrelated. The root cause is unproven. See [DRIFT-004-11](iterations/004/drift-log.md) and the [field record](iterations/004/quality/quality-evidence.md) at `ec2555e`. FR-008, FR-009, FR-011, FR-013, FR-042 and SC-002 apply.
+
+### Required deterministic regression
+
+1. Use an isolated core, persistent test store, continuously running home connector, fake Ring source and controllable clock. Use an eligible test household and a unique known HIGH doorbell ID. Save two independent reader cursors and record the mapping from the fixture ID to the bridge ID. Establish an empty backlog.
+2. Stop only the simulated core. Inject the known press at 09:03:44 UTC on the fixture clock while the core is unavailable. Keep it in the source history. Advance beyond the two-minute late threshold. Restore the core, reconnect the same connector and run the recovery cycle to completion. Use deterministic completion signals and a bounded timeout.
+3. Require exactly one retained `doorbell.ding` with the expected identity, original occurrence, HIGH priority and late flag. Read from both saved cursors through the last page. Each reader must find that same row exactly once. A contiguous sequence or an empty backlog alone cannot satisfy this test.
+4. Correlate the retained row with a `bridge.events_recovered` summary for the same household and batch. Verify HIGH priority, exact member count, sequence bounds and occurrence bounds against the recovered rows. In the isolated single-event case require count 1, both sequence bounds equal to the row's sequence and both time bounds equal to its occurrence. A callback timestamp alone is insufficient.
+5. Replay the same input and rerun recovery. Assert no second retained press or second accounting of the same press. Retain the failing reproduction and passing regression evidence. Include a negative control omitting the press from recovered history so the test detects the original failure. No live devices or cloud changes.
+
+## Other proposed carry-forward work
+
+V02 remains open in 004. If authorized, Codex will reconcile the outstanding timing, field processing, mailbox and clock evidence under the [original conditions](iteration-004-seed.md). Preserve missing contemporaneous evidence as unknown. Label any replacement observation separately. RV remains with the 004 reviewer until sign-off.
+
 ## Priorities from the 15 December 2026 Dot pilot
 
 These are planning inputs for the next iteration. Iteration 004 remains active.

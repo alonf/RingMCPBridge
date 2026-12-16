@@ -3,8 +3,8 @@
 **Profile Ref**: `quality-profile.custom-composition.v1`
 **Preset Refs**: Bounded custom composition. The [iteration plan](../plan.md#quality-and-release-gates) adds explicit concurrency, resilience and recovery checks to the resolver baseline.
 **Findings Ref**: `specs/001-ring-mcp-bridge/iterations/004/quality/mechanical-findings.json`
-**Reviewed By**: Pending runtime quality review
-**Reviewed At**: Pending
+**Reviewed By**: Codex, closeout evidence reconciliation pending independent sign-off
+**Reviewed At**: 2026-12-16
 
 The [hardening gate](hardening-gate.md) records the signed-off pre-implementation design review. The matrix below tracks checks to run during implementation.
 
@@ -12,11 +12,11 @@ The [hardening gate](hardening-gate.md) records the signed-off pre-implementatio
 
 | Gate | Requirement | Evidence Source | Status | Exception |
 | --- | --- | --- | --- | --- |
-| `dead-field` | mechanical quality bar, unused-state hygiene | `specs/001-ring-mcp-bridge/iterations/004/quality/mechanical-findings.json` | `planned` | `—` |
-| `anti-pattern` | mechanical quality bar, deterministic anti-pattern scan | `specs/001-ring-mcp-bridge/iterations/004/quality/mechanical-findings.json` | `planned` | `—` |
-| `test-integrity` | mechanical quality bar, assertion-driven tests | `specs/001-ring-mcp-bridge/iterations/004/quality/mechanical-findings.json` | `planned` | `—` |
-| `stack-tooling-evidence` | stack tooling evidence | `specs/001-ring-mcp-bridge/iterations/004/quality/quality-evidence.md` | `planned` | `—` |
-| `quality-lens-review` | quality-lens review | `specs/001-ring-mcp-bridge/iterations/004/quality/quality-evidence.md` | `planned` | `—` |
+| `dead-field` | mechanical quality bar, unused-state hygiene | `specs/001-ring-mcp-bridge/iterations/004/quality/mechanical-findings.json` | 96 signals under review | `—` |
+| `anti-pattern` | mechanical quality bar, deterministic anti-pattern scan | `specs/001-ring-mcp-bridge/iterations/004/quality/mechanical-findings.json` | No findings reported | `—` |
+| `test-integrity` | mechanical quality bar, assertion-driven tests | `specs/001-ring-mcp-bridge/iterations/004/quality/mechanical-findings.json` | No findings reported | `—` |
+| `stack-tooling-evidence` | stack tooling evidence | `specs/001-ring-mcp-bridge/iterations/004/quality/quality-evidence.md` | Partial, SQL Server outstanding | `—` |
+| `quality-lens-review` | quality-lens review | `specs/001-ring-mcp-bridge/iterations/004/quality/quality-evidence.md` | Open, see RV and V03 | `—` |
 
 ## V04 · Global stream and recorded-clip boundaries
 
@@ -122,7 +122,7 @@ All three runs made 352 device-label lookups and 640 LOW preference checks. Each
 
 ### Signed download destinations (seed 8)
 
-[Ring Partner API documentation](https://developer.amazon.com/docs/ring/api-documentation.html) describes a temporary signed redirect from the media API. The API origin api.amazonvision.com is distinct from the redirect destination. The [23 November pilot](../../research.md) records a regional redirect and successful JPEG and MP4 downloads after a compatibility correction. It does not identify a complete set of destination names.
+[Ring Partner API documentation](https://developer.amazon.com/docs/ring/api-documentation.html) describes a temporary signed redirect from the media API. The API origin api.amazonvision.com is distinct from the redirect destination. The [23 November pilot](../../../research.md) records a regional redirect and successful JPEG and MP4 downloads after a compatibility correction. It does not identify a complete set of destination names.
 
 The [redirect fixtures](../../../../../bridge/test/ring-pilot.test.ts) exercise a regional download host under prod.phoenix.devices.amazon.dev and synthetic subdomains of cloudfront.net, amazonaws.com, amazonvision.com and ring.com. Each returns both formats without forwarding the account credential. The regional lookalike is refused. These are compatibility tests. No test host is promoted to a verified production endpoint. The real distribution and bucket inventory remains incomplete. Keep the current policy until a future authorized sample covers snapshot, recorded photo and clip across the supported regions. Retain only the sanitized destination family and outcome, excluding signed URLs, paths, queries and credentials. Estimate any narrowing separately.
 
@@ -186,7 +186,7 @@ The application recorded 10,077 health samples. Of these, 10,072 reported an OK 
 
 On 13 December three interleaved read-only measurements compared UTC milliseconds from the trusted VM via SSH with the HTTP Date of the deployed core liveness endpoint. Subtracting the local request intervals and allowing one second of HTTP quantization gave an intersection of −269 to +424 ms (VM minus HTTPS). This bounds current host versus HTTP clock offset only. A front end can supply Date. No simultaneous application timestamps from the end of the soak were available.
 
-V03 still requires the owner's scheduled restart with both clients. No restart was performed.
+At this check the two-client restart had not yet occurred. See the 16 December V03 results below.
 
 ### V02 and V03 · Dot user acceptance, 15 December 2026
 
@@ -207,7 +207,7 @@ The owner supplied a redacted report from Albert, the ChatGPT Dot client. It com
 
 **Local checks.** On 15 December, 191 tests passed across seven files on the bridge tree at `a41fffe` (unchanged from `fdee58c`). The paired-camera host test verified a retryable busy response during a photo transfer and successful history after release. Other suites covered direct history, the Ring adapter, priority policy, inquiry, event management and delivery. These tests did not exercise Dot's outer error mapping or reproduce five concurrent reads through Dot.
 
-**Disposition.** The client accepts daily reads and supplemental alerts. V02 and RV remain open. V03 remains owner-scheduled. For T049, pair each real occurrence and actual priority with webhook outcome and first visible Dot time or an observed miss in the private journal. Record any independently timestamped callback receipt separately. Keep field processing time separate from every external hop. Email receipt and the original clock comparison remain open.
+**Disposition.** The client accepts daily reads and supplemental alerts. V02 and RV remain open. At that point the V03 restart was still pending. For T049, pair each real occurrence and actual priority with webhook outcome and first visible Dot time or an observed miss in the private journal. Record any independently timestamped callback receipt separately. Keep field processing time separate from every external hop. Email receipt and the original clock comparison remain open.
 
 ### V02 addendum · Direct LOW trigger receipt, 15 December 2026
 
@@ -232,7 +232,7 @@ Albert reports that the existing Dot monitor now records the Ring event ID, occu
 
 **Coverage (FR-008, FR-010, FR-011, FR-013).** Record the actual monitoring start, gaps and stop or cap time separately for each priority. Compare the bridge's full set of eligible live events for the Dot subscription with receipts over the same fully observed interval. Verify how the reported Ring ID maps to the bridge event ID before joining. Account for receipts near the cutoff. Report distinct matches, eligible IDs without receipts, unmatched receipts, duplicates where retained and unknowns. A capped sample cannot establish coverage beyond its cutoff. If the monitor kept only a sample within an interval, coverage there is unverified. Keep identifiers and exact times in the private journal.
 
-This comparison concerns live delivery to Dot. V03 still requires separate recovery checks for ChatGPT and Claude against the retained log (SC-002). The [next-iteration seed](../../../iteration-005-seed.md) records the requested follow-up.
+This comparison concerns live delivery to Dot. The V03 comparison with the retained log is separate from this sample (SC-002). The [next-iteration seed](../../../iteration-005-seed.md) records the requested follow-up.
 
 ### V03 · Azure core restart and ChatGPT Dot recovery, 16 December 2026
 
@@ -361,4 +361,10 @@ On 14 December 2026, Claude completed run `run-20261214-211829092-4420d1c4` agai
 
 All six controller commands passed, covering governance, locked installation, TypeScript, lint, focused tests and the simulated Disarm page. Claude verified both ownership outcomes, the 30-day boundary, hourly backoff, publication checks, duplicate handling and rollback on SQLite. This completes RW, including finding `52597f3da5e77075`. A separate production lockfile audit with npm 11.21.3 reported zero advisories.
 
-V02 still lacks paired owner-visible timings, field processing latency, actual alert email receipt and the original end-of-soak clock comparison. V03 requires the owner's scheduled restart with both real clients. RV remains open pending results or an explicit owner decision about these gaps. No release or live control was authorized.
+V02 still lacks paired owner-visible timings, field processing latency, actual alert email receipt and the original end-of-soak clock comparison. The 16 December V03 restart failed the HIGH recovery check. RV remains open pending results or an explicit owner decision about these gaps. No release or live control was authorized.
+
+## RV · Closeout review, 16 December 2026
+
+The 14 December audit was a point-in-time observation. The [16 December dependency report](../dependency-report.md) records a new high severity finding in the production SQL driver. The lockfile did not change between the reviewed product commit and the closeout baseline. No advisory exception was granted.
+
+The mechanical run returned 96 dead-field signals in 14 files, all under the same websocket rule. They include message declarations, test fixtures and migration definitions. For example, mf-001 flags `source_mode`, which the [execution path](../../../../../bridge/src/connector/managers/execute/execute-arm.ts) reads. The [light execution path](../../../../../bridge/src/connector/managers/execute/execute-light.ts) reads `source_on` from mf-004. The two examples do not resolve the whole set. All findings remain visible for review. A [local focused run](../coverage-evidence.md) exited successfully with skipped cases. No acceptance, blanket suppression or deferral is recorded.
