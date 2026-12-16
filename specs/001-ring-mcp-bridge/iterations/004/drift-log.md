@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 10
-**Resolution rate**: 8/10 dispositions recorded. DRIFT-004-09 and DRIFT-004-10 remain open for client error mapping and LOW push descriptions. Independent verification of the lockout alert changes passed. Live Arm verification remains pending.
+**Total drift events**: 11
+**Resolution rate**: 8/11 dispositions recorded. DRIFT-004-09 through DRIFT-004-11 remain open for client error mapping, LOW push descriptions and doorbell recovery. Independent verification of the lockout alert changes passed. Live Arm verification remains pending.
 **Specification drift**: DRIFT-004-02 amends FR-023 and FR-030 for Away to Home. DRIFT-004-08 clarifies FR-028 and FR-035 for undelivered lockout notices.
 
 ## Events
@@ -106,6 +106,14 @@
 - **Investigation** — For ordinary motion, [delivery](../../../../bridge/src/core/clients/delivery/delivery.ts) excludes dropped, store-only and late events. An explicit household push applies when no client rule matches. A matching [client preference](../../../../bridge/src/core/access/settings/push-preferences.ts) can enable or mute eligible LOW delivery. Albert reported no settings changes during the observation. The rules in force at dispatch remain unknown.
 - **Resolution** — Open. Align tool and priority descriptions and regenerated public schemas with optional LOW delivery. Keep policy unchanged. To distinguish a configured push from a routing fault, correlate the historical household action and client preference for the same event. The webhook log alone cannot resolve this.
 - **Class closure** — NONE for description consistency. On 15 December, 95 local tests passed across the delivery, events-read and MCP events suites, including default LOW suppression, explicit push, store-only and client-specific opt-in. These tests verify behavior without checking that published descriptions agree.
+
+### DRIFT-004-11 — Ring recorded a doorbell press missing from the recovered events
+
+- **Observed** — During the [16 December core restart](quality/quality-evidence.md), Ring history recorded the owner's press. Dot reached the end of its log without finding the press. The recovery summary accounted for six LOW events. A contiguous sequence cannot identify an event that never received a sequence number.
+- **Requirement citation** — FR-008, FR-009, FR-011, FR-013, FR-042 and SC-002. An eligible doorbell press is HIGH and must remain readable after recovery. Late events retain priority and contribute to the summary.
+- **Investigation** — Azure reported image tag `77cf043`. The [ingest logic](../../../../bridge/src/connector/managers/ingest/ingest.ts) in that revision and in the current tree skips community push and history for camera events covered by an active pairing. Those rely on signed callbacks. For other cameras, [history mapping](../../../../bridge/src/connector/access/ring-adapter/ring-mapping.ts) requires a usable identifier and time. [Direct history](../../../../bridge/src/connector/access/ring-adapter/direct-history.ts) can expose rows using alternate identifiers. The live connector revision, pairing, effective rule, upstream identifier and callback or catch-up outcome for this press have not been verified. These are investigation paths only.
+- **Resolution** — Open. Check subsequent records for delayed recovery. Compare the second client's observations. Correlate the press privately with the connector's source selection, callback receipt or camera history checkpoint, outbox and core append outcome. Preserve household rules and deduplication across sources.
+- **Class closure** — NONE. On 16 December 105 local tests passed across history normalization, Ring mapping, ingest, event management and cursor reads. These do not demonstrate recovery of this live press. A regression should exercise the identified failure during core downtime and require exactly one readable HIGH doorbell and correct recovery summary coverage when late.
 
 ### Resolution Strategies (Unused)
 

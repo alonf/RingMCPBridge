@@ -234,6 +234,22 @@ Albert reports that the existing Dot monitor now records the Ring event ID, occu
 
 This comparison concerns live delivery to Dot. V03 still requires separate recovery checks for ChatGPT and Claude against the retained log (SC-002). The [next-iteration seed](../../../iteration-005-seed.md) records the requested follow-up.
 
+### V03 · Azure core restart and ChatGPT Dot recovery, 16 December 2026
+
+**SC-002 failed for the observed doorbell press through the end of Dot's read.** The owner pressed the doorbell during the authorized Azure stop. A direct Ring history query confirmed a ding within the outage. Dot found no corresponding doorbell row in its unfiltered recovery read. The Echo announcement and reported phone notification corroborate the occurrence only. A delayed append after this read remains possible. See [DRIFT-004-11](../drift-log.md).
+
+| Check | Evidence | Result |
+| --- | --- | --- |
+| Service restoration | The connector remained running. Application stop to start took 373.919 s. Its connector session opened 4.380 s after application startup. Both probes returned HTTP 200, then a fresh heartbeat showed zero queued events. | Automatic reconnect observed. No manual login or subscription change. |
+| Baseline correction | Despite the initial readiness report, Dot was still reading when the authorized stop interrupted Phase 1 with HTTP 403 Site Disabled. It retained an earlier checkpoint. | No end-of-log baseline. The partial checkpoint preceded the outage. |
+| Cursor continuation (FR-011) | Dot reported 949 consecutive rows over 43 pages through the end of the log at read time. Of these, 310 overlapped Phase 1 and 639 were newly read. No duplicate IDs within the traversal. | Continuation passed over the observed range. Full comparison with an independent retained-ID list remains open. |
+| Push (FR-013) | Before querying, Dot recorded the two HIGH link transitions and one LOW recovery summary. Their order and timing match three Azure first-attempt HTTP 200 responses. No duplicate push observed. | Recovery notification received. The two duplicate detections in the connector logs involved motion. |
+| Recovery contents (FR-008, FR-009, FR-013, FR-042) | The summary covered exactly six late LOW events, four motion and two contact changes. The expected HIGH doorbell was absent. | The batch was internally consistent but incomplete against Ring history. Late entries are normally summarized. A missing individual push alone would not establish loss. |
+
+The private pilot journal holds timestamps and cursor positions. Claude's interim checkpoint predates the outage and its filtered traversals are in progress. Report each client's result independently. The home connector was not restarted. V03 and RV remain open.
+
+**V02 update.** Before the interruption Dot reported 10 HIGH and 9 MEDIUM natural samples. Raw observations, scoring and reconciliation are pending. All controlled outage activity is excluded from the natural sample.
+
 ## A01 · Audit and operational alerts, 13 December 2026
 
 Control claims, confirmations, notices, original outcomes and connector reports use the command ID. The reconnect scenario records unknown followed by a separate successful report. An acknowledgement from a mediator says nothing about human receipt. Media distinguishes owner playback from a receiver operation. Household edits, connection changes, grant changes, enrollment, PIN setup and attempts have separate security or configuration entries. The audit stores identifiers and dispositions. The OAuth test compares creation and revocation references and rejects copied bearer or payload data.
