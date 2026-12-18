@@ -12,10 +12,10 @@ The [hardening gate](hardening-gate.md) records the signed-off pre-implementatio
 
 | Gate | Requirement | Evidence Source | Status | Exception |
 | --- | --- | --- | --- | --- |
-| `dead-field` | mechanical quality bar, unused-state hygiene | `specs/001-ring-mcp-bridge/iterations/004/quality/mechanical-findings.json` | 96 signals under review | `—` |
+| `dead-field` | mechanical quality bar, unused-state hygiene | `specs/001-ring-mcp-bridge/iterations/004/quality/mechanical-findings.json` | 96 signals mapped in [field triage](field-triage.md), independent check pending | `—` |
 | `anti-pattern` | mechanical quality bar, deterministic anti-pattern scan | `specs/001-ring-mcp-bridge/iterations/004/quality/mechanical-findings.json` | No findings reported | `—` |
 | `test-integrity` | mechanical quality bar, assertion-driven tests | `specs/001-ring-mcp-bridge/iterations/004/quality/mechanical-findings.json` | No findings reported | `—` |
-| `stack-tooling-evidence` | stack tooling evidence | `specs/001-ring-mcp-bridge/iterations/004/quality/quality-evidence.md` | Partial, SQL Server outstanding | `—` |
+| `stack-tooling-evidence` | stack tooling evidence | `specs/001-ring-mcp-bridge/iterations/004/quality/quality-evidence.md` | SQL Server and SQLite passed locally on 18 December | `—` |
 | `quality-lens-review` | quality-lens review | `specs/001-ring-mcp-bridge/iterations/004/quality/quality-evidence.md` | Open, see RV and V03 | `—` |
 
 ## V04 · Global stream and recorded-clip boundaries
@@ -368,3 +368,19 @@ V02 still lacks paired owner-visible timings, field processing latency, actual a
 The 14 December audit was a point-in-time observation. The [16 December dependency report](../dependency-report.md) records a new high severity finding in the production SQL driver. The lockfile did not change between the reviewed product commit and the closeout baseline. No advisory exception was granted.
 
 The mechanical run returned 96 dead-field signals in 14 files, all under the same websocket rule. They include message declarations, test fixtures and migration definitions. For example, mf-001 flags `source_mode`, which the [execution path](../../../../../bridge/src/connector/managers/execute/execute-arm.ts) reads. The [light execution path](../../../../../bridge/src/connector/managers/execute/execute-light.ts) reads `source_on` from mf-004. The two examples do not resolve the whole set. All findings remain visible for review. A [local focused run](../coverage-evidence.md) exited successfully with skipped cases. No acceptance, blanket suppression or deferral is recorded.
+
+## RV · Local verification on 18 December 2026
+
+[Dependency changes](../dependency-report.md) in `3c24c68` removed the production SQL
+driver finding and the critical Vite development finding. The production audit exited 0.
+The complete audit exited 1 with 15 moderate development findings. No waiver is claimed.
+TypeScript, lint, formatting, dependency rules and the separate baseline schema comparison
+passed. The [local matrix](../coverage-evidence.md) used disposable SQL Server and Azurite
+instances. Vitest reported no failures, and the record accounts for all 22 skipped cases.
+
+[Field triage](field-triage.md) maps all 96 mechanical signals. Fourteen offline assertions
+checked the empty-only bypass constraint and heartbeat and history compatibility against
+the iteration baseline. No scanner output changed. Independent verification is pending.
+
+V02 remains partial and V03 retains the SC-002 failure. The absence of the known HIGH event
+was not explained by the tests. No task has been deferred and no release is authorized.

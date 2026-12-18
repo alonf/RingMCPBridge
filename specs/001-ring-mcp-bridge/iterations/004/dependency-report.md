@@ -1,22 +1,49 @@
 # Dependency Report: Iteration 004
 
 **Schema**: v1
-**Reviewed**: 2026-12-16
+**Reviewed**: 2026-12-18
 **Baseline Ref**: 77cf043430f17fac8583cd66f00683b0767cd8da
 
-The scaffold flagged a mismatch between task and file counts. Git confirms 181 changed files from `77cf043` to `ec2555e`. Ten of 13 tasks are complete. Files include implementation, tests and governance records. Task associations derived from broad file globs are indicative only.
+At the 16 December checkpoint the scaffold flagged a mismatch between task and file counts. Git confirms 181 changed files from `77cf043` to `ec2555e`. Ten of 13 tasks are complete. Files include implementation, tests and governance records. Task associations derived from broad file globs are indicative only.
 
 ## Dependency Delta
 
 | Ecosystem | Package | Prior Version | New Version | Change Type | License | Owning Task |
 | --------- | ------- | ------------- | ----------- | ----------- | ------- | ----------- |
 | npm | ring-client-api | 14.3.0 | 15.0.0 | upgraded | MIT | RW |
+| npm | tedious | 20.3.8 | 20.6.0 | transitive SQL driver update | MIT | RV |
+| npm | vite | 8.3.5 | 8.3.7 | development tooling patch | MIT | RV |
 
 ## New-to-Project
 
-- none
+No direct package was added. The Vite update refreshed Rolldown bindings and optional WebAssembly dependencies.
 
 ## Vulnerability Scan
+
+- status: scanned
+- tool: npm
+- version: 11.9.0
+- exit_code: 0
+- high_critical_findings: 0
+
+On 18 December the production lockfile audit reproduced the high severity
+[SQL driver advisory](https://github.com/advisories/GHSA-2mw9-3rwf-qwcg).
+The installed mssql 12.7.13 accepts tedious 20.x. Updating the lockfile selected
+20.6.0 and removed the previous driver's unused dependency on @js-joda/core.
+The full audit separately identified a critical [development server advisory](https://github.com/advisories/GHSA-p4f5-76q4-ffq7).
+The development pin moved to Vite 8.3.7. No exception or forced upgrade was used.
+
+| Check on the updated lockfile | Exit | Result |
+| --- | --- | --- |
+| `npm audit --package-lock-only --omit=dev --json` | 0 | Zero reported production vulnerabilities |
+| `npm audit --package-lock-only --json` | 1 | 15 moderate findings, zero high and zero critical |
+| `npm ci --ignore-scripts --no-audit --no-fund` | 0 | Fresh install in an isolated directory with both workspace manifests |
+| `npm run typecheck` | 0 | Project TypeScript check |
+
+All nodes named by the 15 remaining findings have the dev flag in the lockfile.
+The full audit remains nonzero. Advisory results are a point-in-time observation.
+
+## Historical audit on 16 December
 
 - status: scanned
 - tool: npm
@@ -461,4 +488,4 @@ The scaffold flagged a mismatch between task and file counts. Git confirms 181 c
 
 ## Transitive Surface
 
-The generated severity summary counted four string matches. The embedded npm metadata identifies 15 moderate, one high and zero critical findings. A separate production-only `npm audit --package-lock-only --omit=dev --json` on 16 December exited 1 with one high and zero critical. The committed lock resolves mssql 12.7.13 to tedious 20.3.8, within the range of [GHSA-2mw9-3rwf-qwcg](https://github.com/advisories/GHSA-2mw9-3rwf-qwcg). RV remains open. Codex should verify a compatible patched dependency and rerun the production audit and SQL Server matrix before release. No waiver has been granted.
+The generated severity summary counted four string matches. The embedded npm metadata identifies 15 moderate, one high and zero critical findings. A separate production-only `npm audit --package-lock-only --omit=dev --json` on 16 December exited 1 with one high and zero critical. The committed lock resolves mssql 12.7.13 to tedious 20.3.8, within the range of [GHSA-2mw9-3rwf-qwcg](https://github.com/advisories/GHSA-2mw9-3rwf-qwcg). The 18 December results above supersede that audit for the updated dependency graph. See [test evidence](coverage-evidence.md) for the SQL matrix. Independent review remains open.

@@ -10,8 +10,8 @@
 - Verdict: needs-rework
 - Requirements: see the [task verdicts](review.md) for coverage and the failed SC-002 observation.
 - Code Surface: files=181 | hotspots=10 | test_to_code=43:89
-- Dependencies: changed=1 | new_to_project=0 | vulnerability=1 high, 0 critical (production)
-- Coverage: kind=qualitative | signal=not_executed
+- Dependencies at the 18 December recheck: no production advisories. The full audit retains 15 moderate development findings. See the [dependency report](dependency-report.md).
+- Coverage on 18 December: local Vitest measured 95.09% lines and 87.77% branches. Field verification remains partial.
 - Operational Signals: escalations=0 | routing_fallbacks=0
 - Drift: 8/11 dispositions recorded, 3 open
 - Reviewer Index: specs\001-ring-mcp-bridge\iterations\004\reviewer-index.md
@@ -56,10 +56,10 @@
 - Hotspot: schemas/tool-replies.schema.json (745 changed lines)
 - Hotspot: specs/001-ring-mcp-bridge/iterations/004/quality/quality-evidence.md (364 changed lines)
 - MIT license for ring-client-api 15.0.0 per lockfile
-- Scaffold commands were not configured. The separate [local rerun](coverage-evidence.md) is partial.
+- Scaffold commands were not configured. The [local SQL and SQLite run](coverage-evidence.md) passed. Independent review remains open.
 - Open drift items: DRIFT-004-09, DRIFT-004-10 and DRIFT-004-11
 - V02 and V03 are proposed for carry-forward. RV remains in 004. See the [decision packet](closeout-proposal.md).
 
-## Replay Digest
+## Replay Digest (16 December snapshot before the dependency update)
 
 SPECREW_REVIEW schema=v1 iter=004 feature=001-ring-mcp-bridge verdict=needs-rework tasks=10/13 reqs=13 files=181 new_deps=0 vuln=1 cov=not_executed escalations=0 drift=11/8 index=specs\001-ring-mcp-bridge\iterations\004\reviewer-index.md
