@@ -16,6 +16,19 @@
 .specrew/last-validator-summary.json
 .specrew/active-sessions.yml
 .specrew/workshop-visuals/
+.specrew/version-check-cache.json
+.specrew/authority/
+.specrew/review/authority/
+.specrew/review/inline/
+.specrew/review/pending/
+.specrew/review/runs/
+.specrew/review/signoff-gate/
+.specrew/review/test-evidence/
+.specrew/review/round-approval/
+.specrew/review/allowance-reset/
+.specrew/review/pause-decision/
+.specrew/review/coverage-disposition/
+.specrew/review/stop-answer/
 .agents/hooks.json
 
 # Local-only: the handover quotes the human verbatim; runtime journals and local settings are per machine
