@@ -1088,7 +1088,9 @@ function Get-ReviewerConfig {
 function Test-IsManifestPath {
     param([string]$Path)
 
-    return $Path -match '(?:^|\\)(package\.json|package-lock\.json|pnpm-lock\.yaml|yarn\.lock|requirements(?:-dev)?\.txt|pyproject\.toml|Cargo\.toml|Cargo\.lock|go\.mod|go\.sum|pom\.xml|packages\.lock\.json|global\.json|.*\.csproj)$'
+    # A manifest's name at the root or after either separator: git gives every path with '/', so a nested manifest
+    # matched only after a backslash was never one (feature 207 round 5 sweep, E2).
+    return $Path -match '(?:^|[\\/])(package\.json|package-lock\.json|pnpm-lock\.yaml|yarn\.lock|requirements(?:-dev)?\.txt|pyproject\.toml|Cargo\.toml|Cargo\.lock|go\.mod|go\.sum|pom\.xml|packages\.lock\.json|global\.json|.*\.csproj)$'
 }
 
 function Test-IsTestPath {
@@ -1137,13 +1139,16 @@ function Get-ChangedCodeFiles {
 function Get-ModuleIdFromPath {
     param([string]$Path)
 
-    $normalized = ($Path -replace '/', '\').Trim()
+    # The path as it is - a path git gave, or an import target already '/'-separated - with only its extension removed:
+    # rewritten '/' -> '\' and back, 'src/a\b.ps1' merged into 'src/a/b', and a trim cut an edge space (feature 207
+    # round 5 sweep).
+    $normalized = [string]$Path
     $withoutExtension = [System.IO.Path]::ChangeExtension($normalized, $null)
     if ([string]::IsNullOrWhiteSpace($withoutExtension)) {
-        return $normalized.Replace('\', '/')
+        return $normalized
     }
 
-    return $withoutExtension.TrimEnd('.').Replace('\', '/')
+    return $withoutExtension.TrimEnd('.')
 }
 
 function Get-ModuleLabel {
@@ -1193,6 +1198,38 @@ function Resolve-ModuleReference {
     return $null
 }
 
+function Get-ScaffoldGitTopLevel {
+    # git's diff paths are relative to the repository's TOP LEVEL, which a project nested inside its repository is not
+    # (review round 6 sweep). Read once, raw, through the shared single-value reader; $null when it cannot be read, and
+    # then no changed file's text is read - never a guess from the project root.
+    param([string]$ProjectRoot)
+
+    if (-not (Get-Command -Name 'Invoke-SpecrewGitValue' -ErrorAction SilentlyContinue)) {
+        return $null
+    }
+    $topRun = Invoke-SpecrewGitValue -ProjectRoot $ProjectRoot -Arguments @('rev-parse', '--show-toplevel')
+    if (-not $topRun.Ok -or [string]::IsNullOrEmpty([string]$topRun.Value)) {
+        return $null
+    }
+    return [string]$topRun.Value
+}
+
+function Read-ScaffoldChangedFileText {
+    # The text of a file git listed, found from the top level with Path.Combine and read through [IO.File]: off Windows,
+    # Join-Path and the path cmdlets read a '\' in git's name as a separator, even with -LiteralPath (review round 6
+    # sweep). $null when the top level is unknown or the file is not on disk.
+    param([AllowNull()][string]$GitTopLevel, [string]$Path)
+
+    if ([string]::IsNullOrEmpty($GitTopLevel) -or [string]::IsNullOrEmpty($Path)) {
+        return $null
+    }
+    $fullPath = [System.IO.Path]::Combine($GitTopLevel, $Path)
+    if (-not [System.IO.File]::Exists($fullPath)) {
+        return $null
+    }
+    return [System.IO.File]::ReadAllText($fullPath, [System.Text.Encoding]::UTF8)
+}
+
 function Get-ModuleGraphEvidence {
     param(
         [string]$ProjectRoot,
@@ -1218,6 +1255,7 @@ function Get-ModuleGraphEvidence {
     $edges = New-Object System.Collections.Generic.List[object]
     $edgeKeys = New-Object System.Collections.Generic.HashSet[string] ([System.StringComparer]::OrdinalIgnoreCase)
     $entrypoints = New-Object System.Collections.Generic.List[object]
+    $gitTopLevel = if ($modules.Count -gt 0) { Get-ScaffoldGitTopLevel -ProjectRoot $ProjectRoot } else { $null }
 
     foreach ($module in $modules) {
         $leafName = [System.IO.Path]::GetFileNameWithoutExtension($module.Path)
@@ -1225,12 +1263,11 @@ function Get-ModuleGraphEvidence {
             $null = $entrypoints.Add($module)
         }
 
-        $absolutePath = Join-Path $ProjectRoot $module.Path
-        if (-not (Test-Path -LiteralPath $absolutePath -PathType Leaf)) {
+        $text = Read-ScaffoldChangedFileText -GitTopLevel $gitTopLevel -Path ([string]$module.Path)
+        if ($null -eq $text) {
             continue
         }
 
-        $text = Get-Content -LiteralPath $absolutePath -Raw -Encoding UTF8
         foreach ($pattern in @(
                 '(?im)^\s*import\s+.+?\s+from\s+["''](?<target>\.[^"'']+)["'']'
                 '(?im)require\(\s*["''](?<target>\.[^"'']+)["'']\s*\)'
@@ -1329,6 +1366,7 @@ function Get-SensitiveTouchpoints {
     )
 
     $touchpoints = New-Object System.Collections.Generic.List[string]
+    $gitTopLevel = if (@($ChangedFiles).Count -gt 0) { Get-ScaffoldGitTopLevel -ProjectRoot $ProjectRoot } else { $null }
     foreach ($file in $ChangedFiles) {
         if ($file.IsManifest) {
             continue
@@ -1341,16 +1379,11 @@ function Get-SensitiveTouchpoints {
         # never saw it, which is why it survived reading, -WhatIf, -DryRun and three fixtures.
         $matchedPatterns = New-Object System.Collections.Generic.List[string]
         $pathText = ([string]$file.Path).ToLowerInvariant()
-        $contentText = ''
-        $absolutePath = Join-Path $ProjectRoot $file.Path
-        if (Test-Path -LiteralPath $absolutePath -PathType Leaf) {
-            # `Get-Content -Raw` returns $null for an EMPTY file, and a `.gitkeep` in the changed set is an
-            # ordinary shape - the router-skill consumer had three. The method call on that null took the whole
-            # scaffold down on every invocation form, -DryRun included (PRED-BETA4-017). An empty file has no
-            # content to match; it contributes nothing and is not an error.
-            $rawContent = Get-Content -LiteralPath $absolutePath -Raw -Encoding UTF8
-            $contentText = if ($null -eq $rawContent) { '' } else { ([string]$rawContent).ToLowerInvariant() }
-        }
+        # An EMPTY file, such as a `.gitkeep` in the changed set, contributes no content and is not an error: a null
+        # here once took the whole scaffold down (PRED-BETA4-017). The file is found from git's top level and read
+        # through [IO.File] (review round 6 sweep).
+        $rawContent = Read-ScaffoldChangedFileText -GitTopLevel $gitTopLevel -Path ([string]$file.Path)
+        $contentText = if ($null -eq $rawContent) { '' } else { ([string]$rawContent).ToLowerInvariant() }
 
         foreach ($pattern in $Patterns) {
             $regex = Convert-WildcardToRegex -Pattern $pattern.ToLowerInvariant()
@@ -1502,26 +1535,46 @@ function Get-DiffArtifacts {
         $BaselineRef
     }
 
-    $numstatLines = @(& git -C $ProjectRoot diff --numstat $diffTarget -- 2>$null)
-    if ($LASTEXITCODE -ne 0) {
+    # Both reads are NUL-separated, through the shared reader, and no path is trimmed (feature 207 round 5 sweep, group
+    # #2 with E1): read as lines, a changed file whose name git quotes was listed by its quoted spelling, so the
+    # sensitive-touchpoint scan and the public-API delta skipped it; and a rename came as "src/{old => new}" in --numstat
+    # and "R100<TAB>old<TAB>new" in --name-status, which the status pattern never matched, so it was listed under git's
+    # notation with status M. With -z a rename or copy is its own records: --name-status writes "R100", the source, the
+    # new path; --numstat writes "<added><TAB><removed><TAB>" with an empty path, then the source, then the new path. A
+    # rename is listed by its new path, status R (C for a copy).
+    $numstatRun = Invoke-SpecrewGitNulRecords -ProjectRoot $ProjectRoot -Arguments @('diff', '--numstat', '-z', $diffTarget, '--')
+    if (-not $numstatRun.Ok) {
         return [pscustomobject]$result
     }
 
-    $nameStatusLookup = @{}
-    foreach ($line in @(& git -C $ProjectRoot diff --name-status $diffTarget -- 2>$null)) {
-        $match = [regex]::Match([string]$line, '^(?<status>[A-Z][0-9]?)\s+(?<path>.+)$')
-        if ($match.Success) {
-            $nameStatusLookup[$match.Groups['path'].Value.Trim()] = $match.Groups['status'].Value.Trim()
+    $nameStatusLookup = [System.Collections.Generic.Dictionary[string, string]]::new([StringComparer]::Ordinal)
+    $statusRecords = @((Invoke-SpecrewGitNulRecords -ProjectRoot $ProjectRoot -Arguments @('diff', '--name-status', '-z', $diffTarget, '--')).Records)
+    for ($index = 0; $index -lt $statusRecords.Count; $index++) {
+        $statusLetter = ([string]$statusRecords[$index]).Substring(0, 1)
+        if ($statusLetter -cmatch '^[RC]$') {
+            if ($index + 2 -lt $statusRecords.Count) { $nameStatusLookup[[string]$statusRecords[$index + 2]] = $statusLetter }
+            $index += 2
+        }
+        else {
+            if ($index + 1 -lt $statusRecords.Count) { $nameStatusLookup[[string]$statusRecords[$index + 1]] = $statusLetter }
+            $index += 1
         }
     }
 
-    foreach ($line in $numstatLines) {
-        $match = [regex]::Match([string]$line, '^(?<added>\d+|-)\s+(?<removed>\d+|-)\s+(?<path>.+)$')
+    $numstatRecords = @($numstatRun.Records)
+    for ($index = 0; $index -lt $numstatRecords.Count; $index++) {
+        $match = [regex]::Match([string]$numstatRecords[$index], '^(?<added>\d+|-)\t(?<removed>\d+|-)\t(?<path>.*)$', [System.Text.RegularExpressions.RegexOptions]::Singleline)
         if (-not $match.Success) {
             continue
         }
 
-        $path = $match.Groups['path'].Value.Trim()
+        $path = $match.Groups['path'].Value
+        if ($path.Length -eq 0) {
+            # a rename or copy: the source record, then the new path
+            if ($index + 2 -ge $numstatRecords.Count) { break }
+            $path = [string]$numstatRecords[$index + 2]
+            $index += 2
+        }
         $result.Files += [pscustomobject]@{
             Path      = $path
             Added     = $match.Groups['added'].Value
@@ -1559,7 +1612,10 @@ function Get-DiffPatchLines {
         $BaselineRef
     }
 
-    return @(& git -C $ProjectRoot diff --unified=0 $diffTarget -- $Path 2>$null)
+    # $Path is git's, relative to the repository's top level: the pathspec says so (top) and matches that one name
+    # (literal), never a glob - a plain pathspec is taken relative to the project root, which can be nested inside the
+    # repository, and 'src/[ab].ps1' also matched src/a.ps1 (review round 6 sweep, git-object pair).
+    return @(& git -C $ProjectRoot diff --unified=0 $diffTarget -- (':(top,literal)' + $Path) 2>$null)
 }
 
 function Get-FileTextAtBaseline {
@@ -1573,13 +1629,15 @@ function Get-FileTextAtBaseline {
         return $null
     }
 
-    $showRef = '{0}:{1}' -f $BaselineRef, ($Path -replace '\\','/')
-    $showOutput = @(& git -C $ProjectRoot show $showRef 2>$null)
-    if ($LASTEXITCODE -ne 0) {
+    # The path git gave, as it is (a backslash in it is part of a name), read through the shared single-value reader, so
+    # the text is git's bytes decoded as UTF-8 whatever the console (feature 207 round 5 sweep): rewritten, 'src/a\b.ps1'
+    # was read as 'src/a/b.ps1', a different file.
+    $show = Invoke-SpecrewGitValue -ProjectRoot $ProjectRoot -Arguments @('show', ('{0}:{1}' -f $BaselineRef, $Path))
+    if (-not $show.Ok) {
         return $null
     }
 
-    return ($showOutput -join [Environment]::NewLine)
+    return [string]$show.Value
 }
 
 function Get-PublicApiSymbolsFromText {
@@ -1626,14 +1684,22 @@ function Get-PublicApiDelta {
 
     $added = New-Object System.Collections.Generic.List[string]
     $removed = New-Object System.Collections.Generic.List[string]
+    # git's path is relative to the repository's top level, as the baseline read (`git show <ref>:<path>`) takes it; in a
+    # project nested inside its repository the current text was looked for under the project root, not found, and every
+    # symbol read as removed (review round 6 sweep, G2). Without the top level no delta is claimed.
+    $gitTopLevel = if (@($Files).Count -gt 0) { Get-ScaffoldGitTopLevel -ProjectRoot $ProjectRoot } else { $null }
 
     foreach ($file in $Files) {
         if (Test-IsManifestPath -Path ([string]$file.Path)) {
             continue
         }
+        if ([string]::IsNullOrEmpty($gitTopLevel)) {
+            continue
+        }
 
-        $currentPath = Join-Path $ProjectRoot $file.Path
-        $currentText = if (Test-Path -LiteralPath $currentPath -PathType Leaf) { Get-Content -LiteralPath $currentPath -Raw -Encoding UTF8 } else { $null }
+        # Path.Combine and [IO.File], not Join-Path / Test-Path: off Windows those turn a backslash in a name git gave into
+        # '/' and read a different file (feature 207 round 5 sweep).
+        $currentText = Read-ScaffoldChangedFileText -GitTopLevel $gitTopLevel -Path ([string]$file.Path)
         $previousText = Get-FileTextAtBaseline -ProjectRoot $ProjectRoot -BaselineRef $BaselineRef -Path ([string]$file.Path)
         $currentSymbols = @(Get-PublicApiSymbolsFromText -Text $currentText -Path ([string]$file.Path))
         $previousSymbols = @(Get-PublicApiSymbolsFromText -Text $previousText -Path ([string]$file.Path))
@@ -1700,21 +1766,21 @@ function Get-ManifestDiffRows {
     $newToProject = New-Object System.Collections.Generic.List[string]
     $unknownLicenses = New-Object System.Collections.Generic.List[string]
 
+    # The manifest's path is git's, relative to the repository's top level (review round 6 sweep, G2), as at the baseline.
+    $gitTopLevel = if (@($ManifestFiles).Count -gt 0) { Get-ScaffoldGitTopLevel -ProjectRoot $ProjectRoot } else { $null }
+
     foreach ($manifestFile in $ManifestFiles) {
         if ($manifestFile.Path -notmatch '(?:^|[\\/])package\.json$') {
             continue
         }
-
-        $currentPath = Join-Path $ProjectRoot $manifestFile.Path
-        $currentText = if (Test-Path -LiteralPath $currentPath -PathType Leaf) { Get-Content -LiteralPath $currentPath -Raw -Encoding UTF8 } else { $null }
-        $previousText = $null
-        if (-not [string]::IsNullOrWhiteSpace($BaselineRef)) {
-            $showRef = '{0}:{1}' -f $BaselineRef, ($manifestFile.Path -replace '\\','/')
-            $showOutput = @(& git -C $ProjectRoot show $showRef 2>$null)
-            if ($LASTEXITCODE -eq 0) {
-                $previousText = $showOutput -join [Environment]::NewLine
-            }
+        if ([string]::IsNullOrEmpty($gitTopLevel)) {
+            continue
         }
+
+        # The manifest's path is git's: read now through Path.Combine and [IO.File], and at the baseline through the same
+        # reader as Get-FileTextAtBaseline, never rewritten (feature 207 round 5 sweep).
+        $currentText = Read-ScaffoldChangedFileText -GitTopLevel $gitTopLevel -Path ([string]$manifestFile.Path)
+        $previousText = Get-FileTextAtBaseline -ProjectRoot $ProjectRoot -BaselineRef $BaselineRef -Path ([string]$manifestFile.Path)
 
         $currentDependencies = Get-PackageJsonDependencies -JsonText $currentText
         $previousDependencies = Get-PackageJsonDependencies -JsonText $previousText

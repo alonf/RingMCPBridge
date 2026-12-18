@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "specrew_version": "0.40.0-beta41",
+  "specrew_version": "0.40.0-beta42",
   "managed_files": [
     {
       "path": ".specify-dev/agent-commands/agy/speckit-specrew-speckit-after-tasks/SKILL.md",
@@ -212,7 +212,7 @@
     },
     {
       "path": "commands/speckit.specrew-speckit.before-specify.md",
-      "sha256": "e4115a26f804a8b804d4d0d569f356e770c2d39c3d4dceb659bad23e32947154"
+      "sha256": "d0f4954f6e176c12f2d8adc2cb8d791ba56d041a5e0c464e2e9b301ccce0f1a3"
     },
     {
       "path": "commands/speckit.specrew-speckit.sync-clarify.md",
@@ -272,35 +272,35 @@
     },
     {
       "path": "knowledge/design-lenses/applicability-map.json",
-      "sha256": "2774babbf5b25da94c6914858f2423ea709b0f86fd8322824e678f722aef4e54"
+      "sha256": "e69e9e37bf0229fa7ed662d7f32fb88cf355da4a2d595d93504a17831f880909"
     },
     {
       "path": "knowledge/design-lenses/architecture-core.md",
-      "sha256": "81a13dc2ff813205eaa2d8c2cd7469e31498eaeabe6bad29e061f4330c5df69a"
+      "sha256": "2fa4c653967c2e7255b69f45a4d00cbc2bde5b119b272a5dd053e5baaf0615b8"
     },
     {
       "path": "knowledge/design-lenses/code-implementation.md",
-      "sha256": "2658198794be43f3b2cdc96dcb2ea3815b9b11ea9fc22af73b90cf0f07392048"
+      "sha256": "b076c98a19aab427561fde61c8049b31c432870e4f882185e544778392dd74e0"
     },
     {
       "path": "knowledge/design-lenses/code-rules.yml",
-      "sha256": "7f2eefb0782b9bf0ed18a676cb1d590feec8681b7d5b826a733bc494cecbbeb4"
+      "sha256": "a2878fd28d038a2eb35d8c676647d7542301f5345bf627fd8a369093fcab92cc"
     },
     {
       "path": "knowledge/design-lenses/component-design.md",
-      "sha256": "5b84adb0ecbb051809e68915082efd93c26042cf8c512814a61810d00b7aabd4"
+      "sha256": "cb789ab88c496fa221da9b319a11c7894cd957a5fa17190350d6a3846b07c202"
     },
     {
       "path": "knowledge/design-lenses/data-storage.md",
-      "sha256": "a4f92e883eb1cab61ca71188d4874e791e3369f113e60d1c6c0970c0f8b325f6"
+      "sha256": "19c75f05b51d24b0c52a6cc3e7d38e4fa9247ffe4d7c447bf2492785f6d39404"
     },
     {
       "path": "knowledge/design-lenses/devops-operations.md",
-      "sha256": "fa47b6c4c18b041bc59e12d66f299b0d872332306e0a6f0a59794f4e146648f3"
+      "sha256": "3976cb13d009b173d5be7f38cb5b1dce5a539c54997a3e85ba0dc458c8927e76"
     },
     {
       "path": "knowledge/design-lenses/diagram-vocabulary.json",
-      "sha256": "5cc886972daae426ec04295dfc51c474665e909298cd506984b9674b01d73591"
+      "sha256": "87eeb947a0a90e07944274f1ce3bad87a820b0474daff2f3878e3fc7cc9a544b"
     },
     {
       "path": "knowledge/design-lenses/implementation-rules.schema.json",
@@ -308,11 +308,11 @@
     },
     {
       "path": "knowledge/design-lenses/index.yml",
-      "sha256": "4d11bf5069783d49235edcda68ed96f7a0f99fccd455ab629046a215e54d5ab3"
+      "sha256": "0752b5643a7d0e57ced025a937a9d9c73fb13abd1760466d66a30b2d93bbea2e"
     },
     {
       "path": "knowledge/design-lenses/integration-api.md",
-      "sha256": "01827b756d37a4580e9530b73ba633fbac83d8f5634960ea38f7d6b875834f43"
+      "sha256": "966d8ae082ec18696db3e9ae03c30f4a83e70dd22229bf738c0285ea1b002776"
     },
     {
       "path": "knowledge/design-lenses/lens-schema.md",
@@ -324,11 +324,11 @@
     },
     {
       "path": "knowledge/design-lenses/observability-resilience.md",
-      "sha256": "d277a1f6af5432e1ae718e6feea29c138ea827ce9fa6b1112eb1664edcf2a470"
+      "sha256": "4ab846ac086d5b8adb8449c9ba7a47faace7d320de96cb46ef2452e3f108b3fb"
     },
     {
       "path": "knowledge/design-lenses/product-domain.md",
-      "sha256": "70323fdc2c4c622df3c643e08eadfaa3338a79c0b5afdc3b3a908bed969c97df"
+      "sha256": "38bda0cd6fe8192ec389efbc8ef086f1f078def6f4718edff4cf80ab3c28f12e"
     },
     {
       "path": "knowledge/design-lenses/product-domain.schema.json",
@@ -336,15 +336,15 @@
     },
     {
       "path": "knowledge/design-lenses/README.md",
-      "sha256": "8d757f9b195172606dc82b411547cc9af0af2160d39562bca486c9722770e5e0"
+      "sha256": "65c873bd484702e6b79ab15a0619c155473ba978a8d2fe4db4b665f54546c9c7"
     },
     {
       "path": "knowledge/design-lenses/requirements-nfr.md",
-      "sha256": "e506429e65f6009993ce3f91e2113ce95c2bc86c94b49397dd8c5166ba81dc13"
+      "sha256": "6c512a3a9b23eb5c3bf023b8ad97e166337dfcea04863222db01a7fcdc220d02"
     },
     {
       "path": "knowledge/design-lenses/security-compliance.md",
-      "sha256": "cb90e8ab27a33c33acb4a87b0fed37798c97dab3264cc567fe7f44e8e3b8c60b"
+      "sha256": "342793f3d1b970e51e4e433f9ae098bf53101979ef8b2ef61a0345975d0f8260"
     },
     {
       "path": "knowledge/design-lenses/sources.md",
@@ -352,7 +352,7 @@
     },
     {
       "path": "knowledge/design-lenses/ui-ux.md",
-      "sha256": "08b6e98e5c7891487f3735656a7c0e1f9ea09e706657ef00615b9874483f7dce"
+      "sha256": "94aa8018213452e2ecd814efd0f1b64ceb1603091d0b6217f280b5a326166454"
     },
     {
       "path": "knowledge/repository-governance.schema.json",
@@ -400,7 +400,7 @@
     },
     {
       "path": "refocus/implement.md",
-      "sha256": "d436c3d1a2323581c84ef669e0e00fe6e33cb08c6509bbde723a2c8cd4053719"
+      "sha256": "a41082b1881e125f8fa934e600ddcbaf506c7240f3bbbcc822662c3f64b6f2fe"
     },
     {
       "path": "refocus/iteration-closeout.md",
@@ -416,7 +416,7 @@
     },
     {
       "path": "refocus/review-signoff.md",
-      "sha256": "1b41d657426434e4ba96889ab0883e4020e773897aa14c23efdb24f419bcdfe5"
+      "sha256": "477afb076b1968ad6b463d4b06fb723c4255a7a39f52a5588c0c03d4d02ca3f6"
     },
     {
       "path": "refocus/specify.md",
@@ -440,7 +440,7 @@
     },
     {
       "path": "scripts/confirm-workshop-agenda.ps1",
-      "sha256": "0bd68e94c5239057ccbb348a94828b766c9b5356a772a4ab9c45e539bf583c4d"
+      "sha256": "a53281862cd449d3b5ca30c23a4eb4db5ac32b62fed349380192c8099bcfd1b2"
     },
     {
       "path": "scripts/confirm-workshop-lens.ps1",
@@ -448,7 +448,7 @@
     },
     {
       "path": "scripts/conformance-turn-delta.ps1",
-      "sha256": "fbc786561ece0518e8c12b446453af42a42eb19df1b3e9efb5f06d8b5dd36e79"
+      "sha256": "31e4c967246a3abcf765bb0ae55bca9b0923a261e10d1c653d72e695b3fe82f4"
     },
     {
       "path": "scripts/create-governed-feature.ps1",
@@ -456,11 +456,11 @@
     },
     {
       "path": "scripts/declare-turn-end.ps1",
-      "sha256": "6653ff1e6fc066a7ed42cd9d12669583cd01f432cb45a391eb7945990707a2a2"
+      "sha256": "b2ff48a908f7923c658c04e3a2b5f1bbf90dcaf5b6b8de506dc47f0df9338efb"
     },
     {
       "path": "scripts/deploy-refocus-hooks.ps1",
-      "sha256": "565f9d36a2c6a8159b1add881b36b9ec66da3e2785d3ab1975d3f33313abf2f6"
+      "sha256": "9107bd02cb9f3d5382d41a555e2f08021dcbadf490c818e8489e1aac1f9168b9"
     },
     {
       "path": "scripts/deploy-speckit-extension.ps1",
@@ -472,11 +472,15 @@
     },
     {
       "path": "scripts/design-decision-store.ps1",
-      "sha256": "c4477b6e5336558e07ed734edc694be911307adc5d02389e55b6793e05e8f379"
+      "sha256": "8bb7d66c341f54a35dd8bc5758a8e5f8b2f97951599d7eea9a87ebfea4d5b5c5"
     },
     {
       "path": "scripts/drift-diff.ps1",
       "sha256": "7af33b6dd471e3370153f0d56c3a5a3d3d02f8c471fc329fd3159c400d40d900"
+    },
+    {
+      "path": "scripts/git-status-entries.ps1",
+      "sha256": "1ce6d660a0b7852897253537bcb2988e845d617f752abb7b14abcafa125aefd9"
     },
     {
       "path": "scripts/initialize-workshop-controller-state.ps1",
@@ -519,6 +523,10 @@
       "sha256": "23e1a84adf04e5bce4cf172fc6174a5b4e65fae30c63db29c845ef924fd117f8"
     },
     {
+      "path": "scripts/live-engine-resolution.ps1",
+      "sha256": "b73a8b242ed902d935a86619cda47e67d7323f9c2d77c1eada65deb1c53c1996"
+    },
+    {
       "path": "scripts/manage-escalation-state.ps1",
       "sha256": "eff62b8df745aa35880aa74c7d4aea1c2a81371f1257d7ca0ce4a18e5890bc80"
     },
@@ -528,7 +536,7 @@
     },
     {
       "path": "scripts/provider-adapter.ps1",
-      "sha256": "7567515e7655eb5881648148ddbfb3ddac03cec49ca7c622e8edecda5f598f3c"
+      "sha256": "4d808366c0ccb1ae75f523a94d27061e95bb5b5161068d1d21591b5b0a6f4c71"
     },
     {
       "path": "scripts/provider-generic.ps1",
@@ -544,7 +552,7 @@
     },
     {
       "path": "scripts/record-design-decision.ps1",
-      "sha256": "73a8815f9f221a1ca60731a876f3c291310cae02d51f1362c26704c37740ca07"
+      "sha256": "150a933c7bf4521b3351ddc5d61a97c1380e77906a3d392426f51f1a4d8230a3"
     },
     {
       "path": "scripts/refocus.ps1",
@@ -588,7 +596,7 @@
     },
     {
       "path": "scripts/scaffold-retro-artifact.ps1",
-      "sha256": "f93a96706e4c4cd5fd0c353c7a501def782e63f97a3ab5d9927186ec0beef8da"
+      "sha256": "65a23f2ac672b80a467669e29b02157568fe9fc97406f5acdacef6c29cf9b621"
     },
     {
       "path": "scripts/scaffold-review-artifact.ps1",
@@ -596,31 +604,31 @@
     },
     {
       "path": "scripts/scaffold-reviewer-artifacts.ps1",
-      "sha256": "b5878dd773578b4bec358ecb429ae6eaa5e2e3f9a8780a46634a026cc45f6ac2"
+      "sha256": "6d1821df21190f628915ab846bd827ec6a48eceb9ac3b3e5161359a7bf2af783"
     },
     {
       "path": "scripts/shared-governance.ps1",
-      "sha256": "34ae4e744303151e38d8eb866bf9be4dfe8f3d2422e90c70fe8482a3f8ea2097"
+      "sha256": "922ffb4f55548178e8d0588867856d1f8bc156ca5774c3acef42e345546285e5"
     },
     {
       "path": "scripts/specrew-bootstrap-provider.ps1",
-      "sha256": "7b748664be9769509b663125c406d211428f52aa4b981ae6eb1a872ceb67fa8c"
+      "sha256": "8e128ae9f21c97536ffb27880f7b51c9d8f6cc296f0fdbb1b63d7944e6096050"
     },
     {
       "path": "scripts/specrew-co-review-navigator-provider.ps1",
-      "sha256": "20356e053ebbb4c702fdac5cde1be8375d7997d8eb036d40fe85681451ecc49a"
+      "sha256": "0ec6b35d95448df6665310c9704b3f45dc9091208c171d8103d9c15b2211c855"
     },
     {
       "path": "scripts/specrew-conformance-provider.ps1",
-      "sha256": "91dbae553a15c61bdb8fe54d5b5a9de42c15c58f730d7251929ea9e7e7ecb8bd"
+      "sha256": "ceb9070b75c29d009e440d1a5e0aa244939dff45486dce1e9f5ca8a9fd9502a3"
     },
     {
       "path": "scripts/specrew-handover-provider.ps1",
-      "sha256": "a647fe84cb955ebe847433a2b538284fff88d428701cd504267cf55fed9fb89f"
+      "sha256": "9a6325cecf391926ec2a3052c76b8b1f18acd5993e91758fa9416dd617c046e1"
     },
     {
       "path": "scripts/specrew-hook-dispatcher.ps1",
-      "sha256": "5874771b9d40ce34e558f91a8db163f074c64f3af425581c26c47fbddf221f9c"
+      "sha256": "fe56d6ec9fb47d5b8a4093d9ac668ff3eb59d62c78ad7fb2fa1c33a0866c3886"
     },
     {
       "path": "scripts/sync-boundary-state.ps1",
@@ -636,7 +644,7 @@
     },
     {
       "path": "scripts/Test-CopilotInstructionsChangeType.ps1",
-      "sha256": "6602e8db68636d741d6d2165860553c380b69343231a58bd42b1902b51edceb8"
+      "sha256": "6afb3a0c10cc2f0f59e699f9c2839d92ad3c07db636e58e79c967f558d83a187"
     },
     {
       "path": "scripts/timestamp-read.ps1",
@@ -644,15 +652,15 @@
     },
     {
       "path": "scripts/turn-end-store.ps1",
-      "sha256": "1cb6f8293fbe85c736d6b7c416c4a23d3be619ada6f94800015e669913cb8e8e"
+      "sha256": "17d84f76c7407bf4c32ec97c542f8e60c4845affcbee4ebf4ad39c2f5314d43f"
     },
     {
       "path": "scripts/validate-governance.ps1",
-      "sha256": "7cee2741ed356d8e0071ed6f585a5aaec5479d8da6a5f2d7bb364fc7a5f0e3bc"
+      "sha256": "66a28a63e01b9cb9bfafd44ae9f519d1895d9ca6bd2d56f9f768898d3852f972"
     },
     {
       "path": "scripts/validate-versions.ps1",
-      "sha256": "0e7eff83f88d274bfa428a1c05028bc7de4be14f8bbc7f70b5b70ddcd764a37d"
+      "sha256": "423d9583a4504309dc6b6acdc7ffcdbd45bf549ec283651b88a89d96dfda4be5"
     },
     {
       "path": "scripts/version-label.ps1",
@@ -660,15 +668,15 @@
     },
     {
       "path": "scripts/work-kind-common.ps1",
-      "sha256": "d931bc65f42c12e49fe26993ead29e23daf05b466fa536c0af96c8e591dbd380"
+      "sha256": "17e32e5c847b67dcabeb406bb28d400777249f8f63c46d52d0a4b9eafc5d4651"
     },
     {
       "path": "scripts/work-kind-validator.ps1",
-      "sha256": "73f38118d1c0395ca78f7560d2f2144d34513223d4c1eb3a06f270020dc5faef"
+      "sha256": "3a40a0d5e49e7f3c5978c32572b98d92d42a58c3ca0b8a90167752a2c8d41ba6"
     },
     {
       "path": "scripts/workshop-authority-store.ps1",
-      "sha256": "9508b74abc8e477c12d33a101e2257f5e7b3414e63b0be9157a5f97bb84819c7"
+      "sha256": "6f6758fb84b353de8e51ef412f5acb4f1c65490a9981a3f7dd31a7eec550c972"
     },
     {
       "path": "squad-templates/agents/implementer/charter.md",
@@ -676,7 +684,7 @@
     },
     {
       "path": "squad-templates/agents/planner/charter.md",
-      "sha256": "53fb0c52efd09103865e282fb7db3ae4962dc4b2f773ad13bf0d25f3bc134459"
+      "sha256": "82facbe88b5f748203847b89daf7954be670a86bcab265f591aaf121c14dedfb"
     },
     {
       "path": "squad-templates/agents/retro-facilitator/charter.md",
@@ -692,7 +700,7 @@
     },
     {
       "path": "squad-templates/ceremonies/planning.md",
-      "sha256": "df5e2cb5abd7e3b1dced34efde4321dad23c2a755d6262259e969502a6515a17"
+      "sha256": "40b854a055ca1a6921b7582999b03d2d87377aecdab9a07adae492a8f380fd6d"
     },
     {
       "path": "squad-templates/ceremonies/README.md",
@@ -744,7 +752,7 @@
     },
     {
       "path": "squad-templates/skills/design-workshop.md",
-      "sha256": "1f31a20d697a5760fc900e756597ce73d0649a98f0bb6a41669c60212ccf9dca"
+      "sha256": "ff4b2e3638c098058664d70730f406d42a52d8dd3630d12305dcf644a4576d8c"
     },
     {
       "path": "squad-templates/skills/drift-check.md",
@@ -752,7 +760,7 @@
     },
     {
       "path": "squad-templates/skills/gate-stop.md",
-      "sha256": "0b365567c63b4b106f63e81c5db901a292cb6ac3bef230197cc24f19d31a790b"
+      "sha256": "f257fa2848af411ff88f18a15948ad4b1208a646fdd4695af7e0a5075d61a28f"
     },
     {
       "path": "squad-templates/skills/iteration-resume.md",
@@ -800,7 +808,7 @@
     },
     {
       "path": "squad-templates/skills/turn-end.md",
-      "sha256": "4ffedb8e5cb8a72d784e8ad48e641248663419d8d1ce4e14847a043471a32a44"
+      "sha256": "3b4e7a72d5858e66334b54562c87feebae8602a57f3888966751d3660e8fce2a"
     },
     {
       "path": "squad-templates/skills/user-profile.md",

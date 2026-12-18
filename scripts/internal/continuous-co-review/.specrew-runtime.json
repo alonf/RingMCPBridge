@@ -1,15 +1,15 @@
 {
   "schema_version": "1.0",
-  "specrew_version": "0.40.0-beta41",
-  "runtime_bundle_sha256": "f98ec871c1dace4b267e5771ffe12ec79f1dda142d2151b91d815fe671cecf14",
+  "specrew_version": "0.40.0-beta42",
+  "runtime_bundle_sha256": "9429886d12b323e986df6f809b93c39de58878d4390bd987d999d8662e144bdc",
   "managed_files": [
     {
       "path": "_load.ps1",
-      "sha256": "da3696cb3949d3784c31ff2891c244db3e6a281a6f976897a232eb163b060f7e"
+      "sha256": "c53b6c215546ac3eb0acd5fcb72d18e1f491431a756ecd2abdc1e487d075dc90"
     },
     {
       "path": "checkpoint-diff-provider.ps1",
-      "sha256": "a9d1c961b76df567b39f0ce4537586ff0af1d8d6ddf20b97642c585d27139ab6"
+      "sha256": "7dc2635e788edda3903146e1b352a17f79ad13192f8ea0a2e19c730cbf10f804"
     },
     {
       "path": "co-review-lineage-lease.ps1",
@@ -17,19 +17,19 @@
     },
     {
       "path": "co-review-service.ps1",
-      "sha256": "6e30fcac0cac54d7a1030006fa67d54df9458e5624122ad5b1ffa9dcc4a9bee7"
+      "sha256": "52e5ee25fe182fb15c5d046179fcd131318c5ebd69bffbfa48a412085169de12"
     },
     {
       "path": "co-review-trunk-resolver.ps1",
-      "sha256": "744db01a36b7277a313e50d7fdf8734c56e42a7c67b5e6313e318f8442dea106"
+      "sha256": "7b9609f527ef4a203a028ceff575a43ed0343a490b1cc1db7613bd0df00e45dc"
     },
     {
       "path": "continuous-co-review-navigator.ps1",
-      "sha256": "8218da7872fdae22a6a2d29301c4acbb38421e17d4ffe943799ad91f092db2fb"
+      "sha256": "8cec582ecedd036c4aa5e57c944cf973ffcb0931badf42474006bab53e56bcc1"
     },
     {
       "path": "escalation-latch.ps1",
-      "sha256": "5a4b2872bd227f76ebde332be2f831ad26ad0debfa8d223279e3b203f7a7a4d7"
+      "sha256": "e96d85f045fd8c788f4005058738a14ff948164715eabd28b09f04e2f4e1bfe9"
     },
     {
       "path": "hook-health-receipt.ps1",
@@ -44,12 +44,16 @@
       "sha256": "8ecb52699fe116486fd8f77f8ad57e4af051a2503de9a8bbc1f1eec8cdc84f17"
     },
     {
+      "path": "human-authority-store-root.ps1",
+      "sha256": "3730f2cc942c8e96f9c7995c03c91bc02617fe25f3bca463e64ad89e4f1cacc9"
+    },
+    {
       "path": "inline-review-gate-evaluator.ps1",
       "sha256": "341430b2d73f134b27778fa7d4ff24f1ca5a2d596fe444364225698c587dc7f9"
     },
     {
       "path": "path-identity.ps1",
-      "sha256": "e9cb817f0e04307eb6486cffdd0bade77e02377ac05082426ca48c5b48dc8091"
+      "sha256": "b732bbd3becc7ed1ee84f67083892c18683674f3290b33d3ad651fe88e416fe6"
     },
     {
       "path": "reparse-tag-policy.ps1",
@@ -61,7 +65,7 @@
     },
     {
       "path": "review-authority-core.ps1",
-      "sha256": "f25a9fbeedea5cf83a7dc68d5d46e3933befbe88c7bbe852a16d84b8f9690d24"
+      "sha256": "16aaa9b762ae27badac89e82dd7672a50f9d48bee339b3668ec272ecf309e8c7"
     },
     {
       "path": "review-authority-cutover.ps1",
@@ -73,7 +77,7 @@
     },
     {
       "path": "review-authority-store.ps1",
-      "sha256": "ec3dedcf0f58ed33202abe4a0c367300bef33186687300c6189eba45dddb00e6"
+      "sha256": "fd2c2058d67f51391250273b4909b0ec5490445f0cd52dacf871b37125c4c096"
     },
     {
       "path": "review-blackboard-writer.ps1",
@@ -81,7 +85,7 @@
     },
     {
       "path": "review-campaign-orchestrator.ps1",
-      "sha256": "fa72fb5c7f1ff97ad74b475acbb434cb40fd1d10d69f0c77fb5dec98a04f3994"
+      "sha256": "8bc2392924be80a79d80ad867d2ce4c85059ad4c7474c957ae562144d0acdb96"
     },
     {
       "path": "review-claude-harness-port.ps1",
@@ -133,7 +137,7 @@
     },
     {
       "path": "review-result-ingestor.ps1",
-      "sha256": "6bdfa78dc153705b6dde0e312307adc72f66b32d4be49ff6920e356f00e34e7b"
+      "sha256": "d89ce1686da72f31f73abb00e796e4ff59e060db4abd2b4a55622b4f3f586472"
     },
     {
       "path": "review-retro-projection.ps1",
@@ -157,19 +161,19 @@
     },
     {
       "path": "review-signoff-evidence-gate.ps1",
-      "sha256": "90e3208f68c55651a2b595e508c1d1d86791a478c3c964e52084c048278f0034"
+      "sha256": "08bd0740c8ea0c8c34a8ba644de3ea99f6c51030b3ca89d39d1cd004eb4252fc"
     },
     {
       "path": "review-target-port.ps1",
-      "sha256": "a770cc41a64deba0aa8e6de2ed001afa20c5127c381c4675fffecc3a37669d46"
+      "sha256": "dc75d6df7dceb64c31c7eb4158db4465d4709fc682fad5c0eb4623af26699b96"
     },
     {
       "path": "review-windows-runtime-port.ps1",
-      "sha256": "b814bc85e6e54c78c0856044df781cd09f012a8e73d2081b260d02d899e3b04f"
+      "sha256": "30c5f610b1d3f0dee9f2b16b97d77bdd534cc15189385028489e4f014f6c2b24"
     },
     {
       "path": "reviewed-state-digest.ps1",
-      "sha256": "86e6c8c1650cf05aa6de938288c2be38d3ba4e298b5b97962948843e6614487c"
+      "sha256": "dd73e04bcfd16b7ab665a53e10055187dc6b2f2fa647321fe8460afe4ab77a2b"
     },
     {
       "path": "reviewer-authorization-gate.ps1",
@@ -177,7 +181,7 @@
     },
     {
       "path": "reviewer-candidate-prompt.md",
-      "sha256": "cf5b31b027f303b16a3c3926f37f059207ed04b5859f78b73708d589af772b61"
+      "sha256": "c08a58e24e4ad4ca2ff6e1a72863081b3c887a6f1aca0216351de0d3187a8fbe"
     },
     {
       "path": "reviewer-contracts.ps1",
@@ -201,7 +205,7 @@
     },
     {
       "path": "signoff-gate-wiring.ps1",
-      "sha256": "4c6f8a6ec08fc5f65ab59e85698ebc080b4eafee29dc9c28ceb5ea370140f0f2"
+      "sha256": "641d5844e9af9f6ae85c0333e5f6ee8a36dcc5f0aabb2f74bc59e8cd438d2823"
     },
     {
       "path": "stop-intent-contract.ps1",
@@ -209,11 +213,11 @@
     },
     {
       "path": "test-evidence-recorder.ps1",
-      "sha256": "7695b7a45d6180d841bbe4028ad390d6c3858262e5847d25d1a1a1cfedee7d70"
+      "sha256": "1f1cfc541e5ea8dbe40cd82e2106645561b4baf9e6496a7f35bea4622264c111"
     },
     {
       "path": "tracker-honesty-check.ps1",
-      "sha256": "77403fd45df94528e6a8c37edebdce6f70ad4f65634e95cb83925f14574b42de"
+      "sha256": "aecf7d02ca2af9be3f2c9bfc4e23826cb6a5e01af1188e7959cc1c7f0be85b1c"
     },
     {
       "path": "verification-plan-contract.ps1",
@@ -225,7 +229,7 @@
     },
     {
       "path": "verification-plan-runner.ps1",
-      "sha256": "c09eb7c6aac2ea9656fe55e28ce1af55748e9ebafb49621637625ebbd8c76b6d"
+      "sha256": "1768a63fa0221b229faf084a307cd0ea9005f5b30be8c1543f653539348f629a"
     },
     {
       "path": "verification-plan-supplier.ps1",
@@ -233,7 +237,7 @@
     },
     {
       "path": "worktree-navigator.ps1",
-      "sha256": "6064a6811959d41015dffbb2371f62663f8d54c936d43519c0ff5fbf91847000"
+      "sha256": "8bdc9761e559adbc01e6728a26168f9b4049d64f6f3d7052a2cecd1919a41910"
     },
     {
       "path": "worktree-review-detached-entry.ps1",
@@ -241,11 +245,11 @@
     },
     {
       "path": "worktree-review-orchestrator.ps1",
-      "sha256": "65c36f0e5bc41e1e98af263e5e8a91709898da22f5acf250f983e99b3b64cd5c"
+      "sha256": "6e743660abc9303775725b4406dfb463da84ffa34cca1e7291bf38a7cde5d9fd"
     },
     {
       "path": "worktree-reviewer.ps1",
-      "sha256": "b8df351bf819e5494232649dd8ba42c6fa86a2132c491f1cccef3bc17e6ccd08"
+      "sha256": "c5a9d38d745acb04fedf22be1d1174c95eab383eaec3825f1b9ef491b0cd778f"
     }
   ],
   "source": "specrew-init-or-update"

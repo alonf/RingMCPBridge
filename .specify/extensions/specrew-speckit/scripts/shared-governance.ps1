@@ -1,6 +1,29 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
+# The ONE git status reader (Get-SpecrewGitStatusEntries, ConvertFrom-SpecrewGitStatusZ, Invoke-SpecrewGitNulRecords) lives
+# beside this file so scripts that do not load this one can load it alone (feature 207 round 2). Loaded when present: a
+# copy of this file placed alone - as several suites stage it - still loads, and only a caller that reads status needs it.
+$script:SpecrewGitStatusEntriesPath = Join-Path $PSScriptRoot 'git-status-entries.ps1'
+if (Test-Path -LiteralPath $script:SpecrewGitStatusEntriesPath -PathType Leaf) { . $script:SpecrewGitStatusEntriesPath }
+
+function Get-SpecrewEngineInternalRoot {
+    # Feature 203 T002 (DA-8): the scripts/internal root that engine helpers load from. No live-engine pin
+    # configured -> the project's own scripts/internal, as before. A valid pin -> the pin's. A configured but
+    # unusable pin -> $null, so callers load nothing rather than fall back to unreviewed project-tree code.
+    param([Parameter(Mandatory)][string]$ProjectRoot)
+    $helper = Join-Path $PSScriptRoot 'live-engine-resolution.ps1'
+    if (-not (Test-Path -LiteralPath $helper -PathType Leaf)) {
+        # A pin record with the helper missing is a configured pin that cannot be resolved (T002 round 5, finding 3).
+        if (Test-Path -LiteralPath (Join-Path $ProjectRoot '.specrew/runtime/live-engine.json') -PathType Leaf) { return $null }
+        return (Join-Path $ProjectRoot 'scripts/internal')
+    }
+    if (-not (Get-Command Resolve-SpecrewLiveEngineInternalRoot -ErrorAction SilentlyContinue)) { . $helper }
+    $resolved = Resolve-SpecrewLiveEngineInternalRoot -ProjectRoot $ProjectRoot
+    if ([bool]$resolved.Refused) { return $null }
+    return [string]$resolved.Root
+}
+
 function Resolve-ProjectPath {
     # Resolve a project path argument against PowerShell's current location rather than the
     # .NET process CurrentDirectory, which on Windows often stays at the shell startup dir
@@ -698,7 +721,8 @@ function Get-SpecrewClosedIterationIndexPath {
 
 function Get-SpecrewClosedIterationIndex {
     # Proposal 085: reads .specrew/closed-iterations.yml; returns a hashtable
-    # keyed by "<feature>/<iteration>" with values @{ closed_at = '<ISO8601>' }.
+    # keyed by "<feature>/<iteration>" with values @{ closed_at = '<ISO8601>'; closed_at_source = 'closeout' | $null }.
+    # closed_at_source (FR-008) is 'closeout' only on entries iteration closeout wrote; the rest have none.
     # Returns an empty hashtable when the file is missing or empty.
     param(
         [Parameter(Mandatory = $true)]
@@ -724,7 +748,7 @@ function Get-SpecrewClosedIterationIndex {
         if ($line -match '^\s*-\s+feature:\s*(.+?)\s*$') {
             if ($null -ne $current -and $current.ContainsKey('feature') -and $current.ContainsKey('iteration')) {
                 $key = "$($current['feature'])/$($current['iteration'])"
-                $result[$key] = @{ closed_at = $current['closed_at'] }
+                $result[$key] = @{ closed_at = $current['closed_at']; closed_at_source = $current['closed_at_source'] }
             }
             $current = @{ feature = $Matches[1].Trim('"').Trim("'") }
             continue
@@ -738,10 +762,14 @@ function Get-SpecrewClosedIterationIndex {
             $current['closed_at'] = $Matches[1].Trim('"').Trim("'")
             continue
         }
+        if ($line -match '^\s*closed_at_source:\s*(.+?)\s*$') {
+            $current['closed_at_source'] = $Matches[1].Trim('"').Trim("'")
+            continue
+        }
     }
     if ($null -ne $current -and $current.ContainsKey('feature') -and $current.ContainsKey('iteration')) {
         $key = "$($current['feature'])/$($current['iteration'])"
-        $result[$key] = @{ closed_at = $current['closed_at'] }
+        $result[$key] = @{ closed_at = $current['closed_at']; closed_at_source = $current['closed_at_source'] }
     }
     return $result
 }
@@ -758,9 +786,175 @@ function Normalize-SpecrewIterationNumber {
     return $trimmed
 }
 
+function Get-SpecrewLegacyFrozenIterationKeys {
+    # The frozen legacy list (FR-007), .specrew/legacy-frozen.yml. Returns its
+    # "<feature-dir>/<NNN>" keys; an absent or empty file gives none.
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$ProjectRoot
+    )
+    $path = Join-Path -Path (Resolve-ProjectPath -Path $ProjectRoot) -ChildPath '.specrew\legacy-frozen.yml'
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+        return @()
+    }
+    $keys = New-Object System.Collections.Generic.List[string]
+    foreach ($rawLine in @(Get-Content -LiteralPath $path -Encoding UTF8)) {
+        if ($rawLine -match '^\s*-\s+iteration:\s*(.+?)\s*$') {
+            $value = $Matches[1].Trim('"').Trim("'")
+            if ($value -match '^(.+)/([^/]+)$') {
+                $keys.Add(('{0}/{1}' -f $Matches[1], (Normalize-SpecrewIterationNumber -IterationNumber $Matches[2]))) | Out-Null
+            }
+        }
+    }
+    return $keys.ToArray()
+}
+
+function Get-SpecrewIterationStatusValue {
+    # The state.md "Iteration Status" value (FR-008a), lower-cased, without markdown backticks.
+    # Returns '' when state.md or the field is missing.
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$StatePath
+    )
+    if (-not (Test-Path -LiteralPath $StatePath -PathType Leaf)) {
+        return ''
+    }
+    foreach ($line in @(Get-Content -LiteralPath $StatePath -Encoding UTF8)) {
+        if ($line -match '^\s*\*\*Iteration Status\*\*\s*:\s*(.*)$') {
+            return (($Matches[1] -replace '`', '').Trim()).ToLowerInvariant()
+        }
+    }
+    return ''
+}
+
+function Test-SpecrewIterationRulingRecorded {
+    # FR-008 (T009): true when state.md records a maintainer ruling on the iteration: a `## Disposition`
+    # section with a sentence that records the abandonment, by the maintainer's dated ruling, in an affirmative form.
+    # 174/007, 197/006, 198/010 and 198/011 record one; an abandonment reason with no Disposition does not.
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$StatePath
+    )
+    if (-not (Test-Path -LiteralPath $StatePath -PathType Leaf)) {
+        return $false
+    }
+    # Iteration 002 review round 2, finding 3: the section is read as Markdown. A code fence's lines are not text and
+    # are no heading; any heading (any level) ends the section; HTML comments are removed before the sentences are read.
+    $inDisposition = $false
+    $fence = $null
+    $section = New-Object System.Collections.Generic.List[string]
+    # Iteration 002 review round 3, finding-a9d93413b59ece33: HTML comments are removed from the whole page before the
+    # headings are read, so a Disposition heading inside a comment opened above it is no heading.
+    $pageText = [string](Get-Content -LiteralPath $StatePath -Raw -Encoding UTF8)
+    $pageText = [regex]::Replace(($pageText -replace "`r`n?", "`n"), '(?s)<!--.*?-->', '')
+    foreach ($line in @($pageText -split "`n")) {
+        if ($null -ne $fence) {
+            if ($line -match ('^\s{0,3}' + [regex]::Escape($fence) + '\s*$')) { $fence = $null }
+            continue
+        }
+        if ($line -match '^\s{0,3}(?<f>```+|~~~+)') { $fence = $Matches['f']; continue }
+        if ($line -match '^#{1,6}\s') {
+            if ($inDisposition) { break }
+            if ($line -match '^##\s+Disposition\b') {
+                # The heading is not read: its date is when the section was written, not a ruling.
+                $inDisposition = $true
+            }
+            continue
+        }
+        if ($inDisposition) { $section.Add($line) | Out-Null }
+    }
+    if ($section.Count -eq 0) {
+        return $false
+    }
+    # One sentence must record the abandonment in an affirmative form (maintainer ruling, 2026-11-14: only the
+    # listed forms count; a sentence in any other shape - rejected, declined, pending, proposed - is no ruling):
+    #   abandoned[ and superseded | , superseded by iteration NNN,][,] by the maintainer's ruling|decision of|on YYYY-MM-DD[ (note)]
+    #   [closed as ]abandoned[-superseded] (YYYY-MM-DD, maintainer's ruling|decision)
+    # The sentence starts with the abandonment and ends with the ruling's date (or one bracketed note after it).
+    $apostrophe = "['’]"
+    $date = '\d{4}-\d{2}-\d{2}'
+    $byRuling = "by the maintainer(?:$apostrophe" + 's)?\s+(?:ruling|decision)\s+(?:of|on)\s+' + $date
+    $bracketed = '\(' + $date + ",\s+maintainer(?:$apostrophe" + 's)?\s+(?:ruling|decision)\)'
+    # Iteration 002 review round 2, finding 3: the one bracketed note after the date is a listed form - where the
+    # ruling was given, "(at ...)" - and never a word that denies or conditions it. The date is a real date, not later
+    # than tomorrow (UTC, so a ruling typed late on the maintainer's local day still reads).
+    $note = '\(at\s[^)]*\)'
+    $affirmative = '^(?:closed as\s+)?abandoned(?:-superseded)?(?:,?\s+(?:and\s+)?superseded(?:\s+by\s+iteration\s+\d+)?)?,?\s+(?:' + $byRuling + '|' + $bracketed + ')(?:\s*' + $note + ')?$'
+    $denies = '\b(?:not|no|never|pending|withdrawn|revoked|reversed|rejected|unconfirmed|awaiting|proposed|draft|if|unless|once|until|subject)\b'
+    $latest = [datetime]::UtcNow.Date.AddDays(1)
+    $text = ((([regex]::Replace(($section -join "`n"), '(?s)<!--.*?-->', ' ')) -replace '\s+', ' ') -replace '\*', '').ToLowerInvariant()
+    foreach ($sentence in @($text -split '[.;!?](?:\s+|$)')) {
+        $candidate = $sentence.Trim()
+        if ($candidate -notmatch $affirmative) { continue }
+        $noteText = [regex]::Match($candidate, '\([^)]*\)\s*$').Value
+        if ($noteText -and $noteText -notmatch ('^\(' + $date) -and $noteText -match $denies) { continue }
+        $dateOk = $true
+        foreach ($d in [regex]::Matches($candidate, $date)) {
+            $parsed = [datetime]::MinValue
+            if (-not [datetime]::TryParseExact($d.Value, 'yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [ref]$parsed) -or $parsed -gt $latest) { $dateOk = $false }
+        }
+        if ($dateOk) { return $true }
+    }
+    return $false
+}
+
+function Test-SpecrewIterationAbandonedByRuling {
+    # FR-008 (T009; maintainer, 2026-11-11): state.md says `abandoned` and records the maintainer's ruling.
+    # Such an iteration is not held to the plan-status rule (retro.md exists) or the review-verdict rule.
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$StatePath
+    )
+    return ((Get-SpecrewIterationStatusValue -StatePath $StatePath) -eq 'abandoned') -and (Test-SpecrewIterationRulingRecorded -StatePath $StatePath)
+}
+
+function Test-SpecrewClosedCheckApplies {
+    # FR-008 (T009): a check that judges closed iterations declares the date it shipped (`since`). It judges
+    # an iteration only when iteration closeout stamped its index entry (closed_at_source: closeout) with a
+    # closed_at on or after that date. An entry without the stamp (the 2026-08-06 rebuild and every older
+    # one), or no entry, has no trusted closure date; that history is covered by the frozen list.
+    param(
+        [Parameter(Mandatory = $true)]
+        [hashtable]$ClosedIndex,
+
+        [Parameter(Mandatory = $true)]
+        [string]$Feature,
+
+        [Parameter(Mandatory = $true)]
+        [string]$Iteration,
+
+        [Parameter(Mandatory = $true)]
+        [datetime]$Since
+    )
+    $key = '{0}/{1}' -f $Feature, (Normalize-SpecrewIterationNumber -IterationNumber $Iteration)
+    if (-not $ClosedIndex.ContainsKey($key)) {
+        return $false
+    }
+    # Read by key, not by property: an index from an older reader has no closed_at_source key, and under
+    # strict mode a missing key read as a property throws. A missing key means no stamp.
+    $entry = $ClosedIndex[$key]
+    if ($entry -isnot [System.Collections.IDictionary] -or -not $entry.Contains('closed_at_source') -or [string]$entry['closed_at_source'] -ne 'closeout') {
+        return $false
+    }
+    $closedAt = [datetimeoffset]::MinValue
+    $styles = [System.Globalization.DateTimeStyles]::AssumeUniversal
+    if (-not $entry.Contains('closed_at') -or -not [datetimeoffset]::TryParse([string]$entry['closed_at'], [System.Globalization.CultureInfo]::InvariantCulture, $styles, [ref]$closedAt)) {
+        return $false
+    }
+    return ($closedAt.UtcDateTime.Date -ge $Since.Date)
+}
+
 function Test-SpecrewIterationClosed {
-    # Proposal 085: returns $true if the (feature, iteration) tuple is recorded
-    # in the closed-iteration index.
+    # THE definition of a closed iteration (FR-008a), used by the validator's closed
+    # filter, the dashboard check and the dashboard renderer.
+    #   closed = in .specrew/closed-iterations.yml (Proposal 085), or state.md Iteration Status
+    #            `complete`, or `abandoned` with the maintainer's ruling recorded (Test-SpecrewIterationRulingRecorded,
+    #            T026), or a status that claims closure (Test-SpecrewClosureClaimStatus:
+    #            the validator's own claim words, in one of the listed affirmative forms);
+    #   an entry of .specrew/legacy-frozen.yml is never closed (frozen: judged by no check, FR-007);
+    #   a review verdict never makes an iteration closed, and the old state.md text heuristic decides
+    #   nothing here.
+    # -ClosedIndex / -FrozenKeys let a caller that loops over many iterations read each file once.
     param(
         [Parameter(Mandatory = $true)]
         [string]$ProjectRoot,
@@ -769,16 +963,76 @@ function Test-SpecrewIterationClosed {
         [string]$Feature,
 
         [Parameter(Mandatory = $true)]
-        [string]$Iteration
+        [string]$Iteration,
+
+        [AllowNull()]
+        [hashtable]$ClosedIndex,
+
+        [AllowNull()]
+        [AllowEmptyCollection()]
+        [string[]]$FrozenKeys
     )
     $normalizedIteration = Normalize-SpecrewIterationNumber -IterationNumber $Iteration
-    $index = Get-SpecrewClosedIterationIndex -ProjectRoot $ProjectRoot
     $key = "$Feature/$normalizedIteration"
-    return $index.ContainsKey($key)
+
+    $frozen = if ($PSBoundParameters.ContainsKey('FrozenKeys') -and $null -ne $FrozenKeys) { $FrozenKeys } else { @(Get-SpecrewLegacyFrozenIterationKeys -ProjectRoot $ProjectRoot) }
+    if ($frozen -contains $key) {
+        return $false
+    }
+
+    $index = if ($null -ne $ClosedIndex) { $ClosedIndex } else { Get-SpecrewClosedIterationIndex -ProjectRoot $ProjectRoot }
+    if ($index.ContainsKey($key)) {
+        return $true
+    }
+
+    $statePath = Join-Path -Path (Resolve-ProjectPath -Path $ProjectRoot) -ChildPath ('specs\{0}\iterations\{1}\state.md' -f $Feature, $Iteration)
+    $status = Get-SpecrewIterationStatusValue -StatePath $statePath
+    if ($status -eq 'abandoned') {
+        # T026: abandoned is closed only with the maintainer's ruling recorded in state.md's
+        # Disposition section. An abandonment reason alone is the agent's account, not a ruling.
+        return (Test-SpecrewIterationRulingRecorded -StatePath $statePath)
+    }
+    return (($status -eq 'complete') -or (Test-SpecrewClosureClaimStatus -IterationStatus $status))
+}
+
+function Test-SpecrewClosureClaimStatus {
+    # FR-008a: true when an Iteration Status claims closure in an affirmative form (maintainer ruling,
+    # 2026-11-14: only the listed forms count, so "not closed", "to be closed", "may be closed" and "closed? no"
+    # are no claims, without a list of the words that make them so). Each clause - the status split at '.' or ';'
+    # followed by a space, or at a spaced dash - is read on its own, and one clause must be, in full:
+    #   <claim>[ via|by|on|at|after|with ...]
+    #   [the ][feature NNN ]iteration[ NNN][ is| was| has been][ formally] <claim>[ via|by|on|at|after|with ...]
+    # where <claim> is "closed", "closeout complete", "iteration-closeout complete" or "closure complete".
+    # A status written before the closed index existed ("iteration closed on 2026-05-13 via ...") still reads
+    # closed; every status in this repository reads as it did before the ruling.
+    # Test-ClosedIterationStatus itself is unchanged; its other caller (the closeout-evidence check) keeps
+    # reading any claim word, so a "not closed" status is still checked for closeout evidence there.
+    param([AllowNull()][string]$IterationStatus)
+
+    if ([string]::IsNullOrWhiteSpace($IterationStatus)) {
+        return $false
+    }
+    $claim = '(?:closed|(?:iteration-)?closeout complete|closure complete)'
+    $tail = '(?:\s+(?:via|by|on|at|after|with)\b.*)?'
+    $forms = @(
+        ('^' + $claim + $tail + '$'),
+        ('^(?:the\s+)?(?:feature\s+\d+\s+)?iteration(?:\s+\d+)?\s+(?:(?:is|was|has been)\s+)?(?:formally\s+)?' + $claim + $tail + '$')
+    )
+    foreach ($clause in @($IterationStatus.ToLowerInvariant() -split '[.;](?:\s+|$)|\s+[-–—]\s+')) {
+        $text = $clause.Trim()
+        foreach ($form in $forms) {
+            if ($text -match $form) {
+                return $true
+            }
+        }
+    }
+    return $false
 }
 
 function Add-SpecrewClosedIterationEntry {
     # Proposal 085: appends a {feature, iteration, closed_at} entry to the index.
+    # Its one caller is the iteration-closeout approval, so the entry carries closed_at_source: closeout
+    # (FR-008): closed_at is the real closure time. -RebuildClosedIndex writes entries without it.
     # Idempotent: if an entry already exists, no-op. Uses Invoke-WithFileLock to
     # serialize concurrent writes (multi-dev safety).
     param(
@@ -812,7 +1066,8 @@ function Add-SpecrewClosedIterationEntry {
         $newEntryLines = @(
             "  - feature: $Feature",
             "    iteration: $normalizedIteration",
-            "    closed_at: $ClosedAt"
+            "    closed_at: $ClosedAt",
+            "    closed_at_source: closeout"
         )
         $needsHeader = -not (Test-Path -LiteralPath $indexPath -PathType Leaf) -or [string]::IsNullOrWhiteSpace((Get-Content -LiteralPath $indexPath -Raw -Encoding UTF8))
         if ($needsHeader) {
@@ -2080,13 +2335,16 @@ function Select-SpecrewProductSourcePaths {
         [AllowEmptyCollection()][object[]]$Paths = @()
     )
 
-    $candidates = @($Paths | ForEach-Object { ([string]$_).Replace([char]92, [char]47) } |
-            Where-Object { -not [string]::IsNullOrWhiteSpace($_) -and (Test-SpecrewReviewAuthorshipSourcePath -Path $_) })
+    # The paths are git's (diff -z and the status reader): taken as they are, never rewritten (feature 207 round 5 sweep).
+    $candidates = @($Paths | ForEach-Object { [string]$_ } |
+            Where-Object { -not [string]::IsNullOrEmpty($_) -and (Test-SpecrewReviewAuthorshipSourcePath -Path $_) })
     if ($candidates.Count -eq 0) { return @() }
 
     if (-not (Get-Command -Name 'Get-ContinuousCoReviewMachineryPaths' -ErrorAction SilentlyContinue)) {
-        $resolverPath = Join-Path $ProjectRoot 'scripts/internal/continuous-co-review/worktree-reviewer.ps1'
-        if (Test-Path -LiteralPath $resolverPath -PathType Leaf) { try { . $resolverPath } catch { $null = $_ } }
+        $resolverPath = $null
+        $engineInternal = Get-SpecrewEngineInternalRoot -ProjectRoot $ProjectRoot
+        if ($engineInternal) { $resolverPath = Join-Path $engineInternal 'continuous-co-review/worktree-reviewer.ps1' }
+        if ($resolverPath -and (Test-Path -LiteralPath $resolverPath -PathType Leaf)) { try { . $resolverPath } catch { $null = $_ } }
     }
     $machineryRoots = @()
     if (Get-Command -Name 'Get-ContinuousCoReviewMachineryPaths' -ErrorAction SilentlyContinue) {
@@ -2179,11 +2437,13 @@ function Get-SpecrewUnauthorizedSourceDrift {
     $null = & git -C $ProjectRoot cat-file -e ("{0}^{{commit}}" -f $anchor) 2>$null
     if ($LASTEXITCODE -ne 0) { $result.reason = 'anchor-commit-unresolvable'; return $result }
 
-    $committedRaw = @(& git -C $ProjectRoot diff --name-only ("{0}..HEAD" -f $anchor) 2>$null)
-    if ($LASTEXITCODE -ne 0) { $result.reason = 'diff-failed'; return $result }
-    $uncommittedRaw = @(& git -C $ProjectRoot status --porcelain --untracked-files=all 2>$null | ForEach-Object {
-            $line = [string]$_
-            if ($line.Length -gt 3) { $line.Substring(3).Trim('"') } })
+    # Feature 207 round 2 sweep (reader 2): both sides read NUL-separated, UTF-8 decoded, so a non-ASCII path is named
+    # literally (both reads escaped it) and a staged rename is its new path (the status read kept "old -> new").
+    $committedRun = Invoke-SpecrewGitNulRecords -ProjectRoot $ProjectRoot -Arguments @('diff', '--name-only', '-z', ("{0}..HEAD" -f $anchor))
+    if (-not $committedRun.Ok) { $result.reason = 'diff-failed'; return $result }
+    $committedRaw = @($committedRun.Records)
+    $uncommittedStatus = Get-SpecrewGitStatusEntries -ProjectRoot $ProjectRoot
+    $uncommittedRaw = @(if ($uncommittedStatus.Ok) { @($uncommittedStatus.Entries) | ForEach-Object { [string]$_.Path } })
 
     # W48: machinery-aware - a `specrew update` refreshing the deployed bundle is not the project
     # writing product code, and the first downstream firing proved the difference matters.
@@ -2488,8 +2748,11 @@ function Get-SpecrewBoundaryStageEvidence {
             return (& $unverifiable 'the active feature could not be resolved inside this project, so its evidence cannot be verified')
         }
 
-        $lsTree = @(& git -C $root ls-tree -r --name-only $ArtifactStateId 2>$null)
-        if ($LASTEXITCODE -ne 0 -or $lsTree.Count -eq 0) {
+        # NUL-separated, through the shared reader, and no path is trimmed (feature 207 round 5 sweep, group #3): read as
+        # lines, under a feature folder git quotes every entry was quoted, and the owed artifacts read as missing.
+        $lsTreeRun = Invoke-SpecrewGitNulRecords -ProjectRoot $root -Arguments @('ls-tree', '-r', '-z', '--name-only', $ArtifactStateId)
+        $lsTree = @($lsTreeRun.Records)
+        if (-not $lsTreeRun.Ok -or $lsTree.Count -eq 0) {
             return (& $unverifiable ("the bound tree {0} could not be read, so the evidence cannot be verified" -f $ArtifactStateId.Substring(0, [Math]::Min(12, $ArtifactStateId.Length))))
         }
         # certify f4 (run-f198-beta2-c0c3cda6-certify): git tree entry names are CASE-SENSITIVE, and
@@ -2497,7 +2760,7 @@ function Get-SpecrewBoundaryStageEvidence {
         # let a committed Review.md satisfy the canonical review.md while the canonical artifact was
         # genuinely absent from the bound tree. Ordinal, matching the medium being read.
         $tracked = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
-        foreach ($line in $lsTree) { $null = $tracked.Add((($line -replace '\\', '/').Trim())) }
+        foreach ($entry in $lsTree) { $null = $tracked.Add([string]$entry) }
 
         $missing = New-Object System.Collections.Generic.List[string]
         foreach ($rel in @($row.Paths)) {
@@ -2519,8 +2782,11 @@ function Get-SpecrewBoundaryStageEvidence {
                 elseif (-not [string]::IsNullOrWhiteSpace([string]$row.Marker)) { $markers = @([regex]::Escape([string]$row.Marker)) }
                 if ($markers.Count -eq 0) { continue }
 
-                # Content comes from the BOUND TREE too, not the working copy.
-                $raw = (@(& git -C $root show ("{0}:{1}" -f $ArtifactStateId, $treePath) 2>$null) -join "`n")
+                # Content comes from the BOUND TREE too, not the working copy. The path is the one ls-tree listed, relative
+                # to the project root git runs in; `<tree>:<path>` would take it from the repository's top level, so it is
+                # read as `<tree>:./<path>`, relative to the same folder - in a project nested inside its repository the
+                # owed content was listed but never read (review round 6 sweep, git-object pair).
+                $raw = (@(& git -C $root show ("{0}:./{1}" -f $ArtifactStateId, $treePath) 2>$null) -join "`n")
                 if ($LASTEXITCODE -ne 0) {
                     return (& $unverifiable ("'{0}' could not be read from the bound tree, so its content cannot be verified" -f $relNorm))
                 }
@@ -2638,6 +2904,24 @@ function Get-SpecrewReplyRecordingHealthLine {
         if (-not ($pending -gt 0 -or $legacy -or $lastDegraded)) { return $null }
         $since = if ($lastDegraded -and -not [string]::IsNullOrWhiteSpace([string]$last.first_seen)) { [string]$last.first_seen } else { 'an earlier session' }
         return ('Reply recording: degraded since {0}. Specrew could not write its usual record of its own output, so it is checking your replies against a backup record instead; it returns to normal on its own at the next successful write, and nothing is lost.' -f $since)
+    }
+    catch { return $null }
+}
+
+function Get-SpecrewAuthorizationSenderHealthLine {
+    # Feature 203 T013 (B5F-066; maintainer ruling 2026-11-12): ONE line, shown while an approval was used whose transcript
+    # record carried none of the fields that say who sent it (an older Claude), so the text rules alone decided it was the
+    # human's. That is the unprotected path, and it must be visible. $null when no such approval has been used.
+    param([Parameter(Mandatory)][string]$ProjectRoot)
+    try {
+        $path = Join-Path ([IO.Path]::GetFullPath($ProjectRoot)) '.specrew/runtime/authorization-sender-unverified.jsonl'
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return $null }
+        $rows = @(Get-Content -LiteralPath $path -ErrorAction Stop | Where-Object { $_.Trim() } | ForEach-Object { try { $_ | ConvertFrom-Json -ErrorAction Stop } catch { $null } } | Where-Object { $null -ne $_ })
+        if ($rows.Count -eq 0) { return $null }
+        $last = [string]$rows[$rows.Count - 1].checked_at
+        # Maintainer ruling 2026-11-12: shown by host. Codex and Copilot record no sender, and an older Claude may not either.
+        $byHost = @($rows | Group-Object { $h = [string]$_.host_kind; if ([string]::IsNullOrWhiteSpace($h)) { 'claude' } else { $h } } | Sort-Object Name | ForEach-Object { '{0}: {1}' -f $_.Name, $_.Count }) -join ', '
+        return ('Approvals: {0} used since {1} that Specrew could not confirm you typed ({2}): the host records no sender, so only the text rules checked them. On Claude, update Claude Code so the sender is recorded.' -f $rows.Count, $(if ($last) { $last } else { 'an earlier session' }), $byHost)
     }
     catch { return $null }
 }
@@ -2988,9 +3272,28 @@ function Write-SpecrewCrossingMintRefusal {
         [AllowNull()][string[]]$Missing,
         [AllowNull()][string]$ExpectedUnder,
         [AllowNull()][string]$Iteration,
-        [AllowNull()][string]$NowUtc
+        [AllowNull()][string]$NowUtc,
+        # Feature 203 T012 (FR-041): the typed turn the refused sync ran in. The sync has no message of its own, so when the
+        # caller names none it is the newest turn the prompt hook reserved (Find-SpecrewNewestTypedTurn).
+        [AllowNull()][AllowEmptyString()][string]$TurnIdentity
     )
     $when = if ([string]::IsNullOrWhiteSpace($NowUtc)) { (Get-Date).ToUniversalTime().ToString('o') } else { $NowUtc }
+    # Maintainer ruling 2026-11-12: the record says how it got its turn. A sync can run in a continuation nobody typed (a
+    # background task finishing, a scheduled task), and then the newest typed turn is an older, unrelated message.
+    $turnSource = if ([string]::IsNullOrWhiteSpace($TurnIdentity)) { '' } else { 'caller' }
+    if ([string]::IsNullOrWhiteSpace($TurnIdentity)) {
+        try {
+            if (-not (Get-Command Find-SpecrewNewestTypedTurn -ErrorAction SilentlyContinue)) {
+                $decisionStore = Join-Path $PSScriptRoot 'design-decision-store.ps1'
+                if (Test-Path -LiteralPath $decisionStore -PathType Leaf) { . $decisionStore }
+            }
+            if (Get-Command Find-SpecrewNewestTypedTurn -ErrorAction SilentlyContinue) {
+                $newestTurn = Find-SpecrewNewestTypedTurn -ProjectRoot $ProjectRoot -Text ''
+                if ([bool]$newestTurn.Found) { $TurnIdentity = [string]$newestTurn.TurnIdentity; $turnSource = 'newest-typed-turn' }
+            }
+        }
+        catch { $TurnIdentity = '' }
+    }
     $iterationText = if ([string]::IsNullOrWhiteSpace($Iteration)) { '' } else { (' for iteration {0}' -f $Iteration) }
     $whereText = if ([string]::IsNullOrWhiteSpace($ExpectedUnder)) { '' } else { (' (expected under {0})' -f $ExpectedUnder) }
     $message = ("The '{0}' -> '{1}' crossing was not opened: '{1}' owes {2}{3}{4} and it does not exist. The approvals already recorded are unchanged, and no new verdict is being asked for. Produce {2} through the '{1}' stage's own step, then run that boundary's sync again." -f $FromBoundary, $ToBoundary, (@($Missing) -join ', '), $iterationText, $whereText)
@@ -2999,7 +3302,7 @@ function Write-SpecrewCrossingMintRefusal {
         $journal = Join-Path (Resolve-ProjectPath -Path $ProjectRoot) '.specrew/runtime/handover-journal.jsonl'
         $dir = Split-Path -Parent $journal
         if ($dir -and -not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
-        (([pscustomobject]@{ event = 'crossing-not-minted-owed-artifacts-absent'; recorded_at = $when; from = $FromBoundary; to = $ToBoundary; missing = @($Missing); expected_under = $ExpectedUnder; iteration = $Iteration; message = $message }) | ConvertTo-Json -Compress) | Add-Content -LiteralPath $journal -Encoding UTF8
+        (([pscustomobject]@{ event = 'crossing-not-minted-owed-artifacts-absent'; recorded_at = $when; from = $FromBoundary; to = $ToBoundary; missing = @($Missing); expected_under = $ExpectedUnder; iteration = $Iteration; message = $message; turn_identity = [string]$TurnIdentity; turn_identity_source = $turnSource }) | ConvertTo-Json -Compress) | Add-Content -LiteralPath $journal -Encoding UTF8
     }
     catch { $null = $_ }
     return $message
@@ -3641,7 +3944,7 @@ function Test-SpecrewBoundaryAuthorization {
     # would otherwise authorize the current cycle's same-named crossing with zero human
     # involvement. It consumes THE shared cycle-scoped matcher the unreconciled primitive
     # uses - one read, no per-site copy to drift.
-    $matchedVerdict = Find-SpecrewCycleScopedAuthorization -History @($enforcementState.EffectiveState['verdict_history']) -ToBoundary $requestedCanonical -FromBoundary $matchFromBoundary -LastAuthorizedBoundary ([string]$enforcementState.EffectiveState['last_authorized_boundary'])
+    $matchedVerdict = Find-SpecrewCycleScopedAuthorization -ProjectRoot $ProjectRoot -History @($enforcementState.EffectiveState['verdict_history']) -ToBoundary $requestedCanonical -FromBoundary $matchFromBoundary -LastAuthorizedBoundary ([string]$enforcementState.EffectiveState['last_authorized_boundary'])
 
     if ($null -ne $matchedVerdict) {
         Add-SpecrewBoundaryEnforcementLedgerEntry -ProjectRoot $ProjectRoot -Boundary $requestedCanonical -EnforcementAction 'authorized' -CurrentBoundary $displayCurrentBoundary -RequestedBoundary $requestedCanonical -LaunchMode $launchMode -AgentResponseSnippet $snippet -Reason 'Persisted authorization matched the requested boundary.'
@@ -3700,6 +4003,11 @@ function Find-SpecrewCycleScopedAuthorization {
     #   - A cycle-reset edge (from == 'iteration-closeout' into plan-or-later-before-closeout)
     #     starts the current cycle: the edge itself may match, and everything older stops.
     param(
+        # Feature 203 T013 (B5F-066; maintainer ruling 2026-11-12): mandatory, so every caller runs the sender check on the
+        # verdict it would use; a captured verdict the human did not type covers nothing.
+        [Parameter(Mandatory = $true)]
+        [string]$ProjectRoot,
+
         [AllowNull()]
         [object[]]$History,
 
@@ -3734,6 +4042,11 @@ function Find-SpecrewCycleScopedAuthorization {
         $entryMatches = ($to -eq $targetTo) -and
         ($null -eq $targetFrom -or $from -eq $targetFrom) -and
         ((-not $RequireAuthorizingHuman) -or (-not [string]::IsNullOrWhiteSpace($human)))
+        # Feature 203 T013 (B5F-066): a verdict captured from the conversation covers its crossing only when the human typed
+        # it. A declared out-of-band authorization (recorded as a bypass) has no captured turn to check.
+        if ($entryMatches -and ([string]$entryMap['evidence_source']) -match '^hook-captured') {
+            $entryMatches = [bool](Test-SpecrewAuthorizationSenderForUse -ProjectRoot $ProjectRoot -Record $entryMap -Purpose ('approval for ' + $to))
+        }
         if ($to -eq 'iteration-closeout') {
             if (-not $walkedMidCycle -and $entryMatches) { return $entryMap }
             return $null
@@ -3820,7 +4133,7 @@ function Get-SpecrewUnreconciledBoundary {
     # iteration's crossing. The cycle scoping lives in Find-SpecrewCycleScopedAuthorization,
     # THE shared matcher this primitive and the live authorization gate both consume - a
     # per-site copy of the scan is exactly how a live gate can stay cycle-blind.
-    $reconciledEntry = Find-SpecrewCycleScopedAuthorization -History $history -ToBoundary $working -RequireAuthorizingHuman -LastAuthorizedBoundary $lastAuthorized
+    $reconciledEntry = Find-SpecrewCycleScopedAuthorization -ProjectRoot $ProjectRoot -History $history -ToBoundary $working -RequireAuthorizingHuman -LastAuthorizedBoundary $lastAuthorized
     if ($null -ne $reconciledEntry) { return $null }
 
     return [pscustomobject]@{
@@ -3937,6 +4250,44 @@ function Set-SpecrewMarkdownMetadataLine {
     return [pscustomobject]@{ Path = $Path; Label = $Label; Found = $true; Changed = $true; Previous = $previous }
 }
 
+function Set-SpecrewPlanCompletedDate {
+    # Feature 206 T036 (FR-018): the Completed date of an iteration that has just moved to complete. A recorded
+    # date is kept; a blank or placeholder value is filled; a plan with no Completed line gets one after Started
+    # (or after Status). This is the one metadata line the mirror writer adds, because the governance check
+    # requires it of every complete iteration and nothing else writes it.
+    [CmdletBinding()]
+    param([Parameter(Mandatory = $true)][string]$Path, [Parameter(Mandatory = $true)][string]$Date)
+    $result = [pscustomobject]@{ Path = $Path; Changed = $false; Previous = $null }
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $result }
+    $previous = Get-SpecrewMirrorMetadataValue -Path $Path -Label 'Completed'
+    $result.Previous = $previous
+    if ($null -ne $previous) {
+        if ($previous -notmatch '^(?:|—|-|none|null|n/a|\(none\)|blank|pending|tbd)$') { return $result }
+        # The whole line is rewritten, so a blank `**Completed**:` with no trailing space still reads `**Completed**: <date>`.
+        $content = Get-Content -LiteralPath $Path -Raw -Encoding UTF8
+        $blank = [regex]::Match($content, '(?m)^\*\*Completed\*\*:[^\r\n]*?(?=\r?$)')
+        if (-not $blank.Success) { return $result }
+        $updated = $content.Substring(0, $blank.Index) + '**Completed**: ' + $Date + $content.Substring($blank.Index + $blank.Length)
+        [IO.File]::WriteAllText($Path, $updated, [Text.UTF8Encoding]::new($false))
+        $result.Changed = $true
+        return $result
+    }
+    $content = Get-Content -LiteralPath $Path -Raw -Encoding UTF8
+    $anchor = $null
+    foreach ($label in @('Started', 'Status')) {
+        $match = [regex]::Match($content, '(?m)^\*\*' + [regex]::Escape($label) + '\*\*:[^\r\n]*(?<eol>\r?\n|$)')
+        if ($match.Success) { $anchor = $match; break }
+    }
+    if ($null -eq $anchor) { return $result }
+    $eol = if ($anchor.Groups['eol'].Value) { $anchor.Groups['eol'].Value } elseif ($content.Contains("`r`n")) { "`r`n" } else { "`n" }
+    $insertAt = $anchor.Index + $anchor.Length
+    $line = '**Completed**: ' + $Date
+    $updated = if ($anchor.Groups['eol'].Value) { $content.Substring(0, $insertAt) + $line + $eol + $content.Substring($insertAt) } else { $content + $eol + $line }
+    [IO.File]::WriteAllText($Path, $updated, [Text.UTF8Encoding]::new($false))
+    $result.Changed = $true
+    return $result
+}
+
 function Get-SpecrewMirrorMetadataValue {
     [CmdletBinding()]
     param([Parameter(Mandatory = $true)][string]$Path, [Parameter(Mandatory = $true)][string]$Label)
@@ -4044,6 +4395,13 @@ function Sync-SpecrewCrossingMirrors {
             $w3 = Set-SpecrewMarkdownMetadataLine -Path $paths.PlanPath -Label 'Status' -Value ([string]$map.PlanStatus)
             if ([bool]$w3.Changed) { $wrote.Add(('plan.md Status: {0} -> {1}' -f $w3.Previous, $map.PlanStatus)) | Out-Null }
             elseif (-not [bool]$w3.Found) { $left.Add('plan.md has no Status line; not invented') | Out-Null }
+            # Feature 206 T036 (FR-018, bug list item 44): an iteration at complete must record its Completed date,
+            # and the move to complete is this write. Written once: a recorded date is kept.
+            if ([bool]$w3.Found -and ([string]$map.PlanStatus).ToLowerInvariant() -eq 'complete') {
+                $completedDate = if ([string]::IsNullOrWhiteSpace($NowUtc)) { (Get-Date).ToUniversalTime().ToString('yyyy-MM-dd') } else { ([datetimeoffset]$NowUtc).ToUniversalTime().ToString('yyyy-MM-dd') }
+                $wc = Set-SpecrewPlanCompletedDate -Path $paths.PlanPath -Date $completedDate
+                if ([bool]$wc.Changed) { $wrote.Add(('plan.md Completed: {0}' -f $completedDate)) | Out-Null }
+            }
         }
     }
     $result.Wrote = $wrote.ToArray()
@@ -4140,6 +4498,99 @@ function Get-SpecrewCrossingMirrorIssues {
     return $issues.ToArray()
 }
 
+function Get-SpecrewReviewEngineLoadPath {
+    # Feature 203 T007: the review engine's loader, from the same module tree the approval capture loads its other helpers
+    # from (Resolve-SpecrewModuleInternalDirectory: the live-engine pin, SPECREW_MODULE_PATH, this file's module tree, the
+    # installed module the extension was deployed from). $null when none carries it.
+    param([Parameter(Mandatory)][string]$ProjectRoot)
+    $internal = $null
+    try { $internal = Resolve-SpecrewModuleInternalDirectory -ProjectRoot $ProjectRoot } catch { $internal = $null }
+    if ([string]::IsNullOrWhiteSpace($internal)) { return $null }
+    $load = Join-Path $internal 'continuous-co-review/_load.ps1'
+    if (Test-Path -LiteralPath $load -PathType Leaf) { return $load }
+    return $null
+}
+
+function New-SpecrewReviewBudgetRefusal {
+    # Feature 203 T007 (DRIFT-048): one refusal of the before-implement verdict for its review budget. The capture reports
+    # it as 'review-budget-refused' and shows the message as written, so the message carries the whole refusal standard:
+    # what was not recorded, that nothing else changed, and the one action that unblocks it.
+    param([Parameter(Mandatory)][string]$Message)
+    $refusal = [System.InvalidOperationException]::new($Message)
+    $refusal.Data['specrew_reason'] = 'review-budget-refused'
+    return $refusal
+}
+
+function Invoke-SpecrewReviewBudgetSnapshot {
+    # Feature 203 T007 (FR-002, FR-003, FR-008): recording the before-implement verdict snapshots the plan's review budget
+    # for this iteration into a single grant, citing the verdict entry. Called by Add-SpecrewBoundaryAuthorization BEFORE
+    # the verdict is saved, so whenever no grant can be written nothing is recorded: the refusal says why and how to go
+    # on, and the human approves again. That covers a budget the snapshot refuses (above co_review_max_rounds, an unknown
+    # reviewer, a block it cannot read), an approval that names no feature or iteration, and a review engine that cannot
+    # be loaded. A before-implement verdict recorded without a grant would leave the iteration nothing to spend and no
+    # way to make a grant, since a second approval for a boundary already crossed authorizes nothing (maintainer ruling,
+    # DRIFT-048). Every refusal carries Data['specrew_reason'] = 'review-budget-refused' for the capture.
+    param(
+        [Parameter(Mandatory)][string]$ProjectRoot,
+        [AllowNull()][AllowEmptyString()][string]$FeatureRef,
+        [AllowNull()][AllowEmptyString()][string]$IterationNumber,
+        [Parameter(Mandatory)][string]$VerdictEntry,
+        [Parameter(Mandatory)][string]$ObservedAt,
+        # Feature 203 T012 (FR-041): the typed turn the verdict was captured from, named on the budget grant it snapshots.
+        [AllowNull()][AllowEmptyString()][string]$TurnIdentity = ''
+    )
+    $feature = if ([string]::IsNullOrWhiteSpace($FeatureRef)) { '' } else { Split-Path -Leaf $FeatureRef.Trim() }
+    $iteration = if ([string]::IsNullOrWhiteSpace($IterationNumber)) { '' } else { $IterationNumber.Trim() }
+    if ($iteration -match '^\d{1,2}$') { $iteration = '{0:000}' -f [int]$iteration }
+    $resync = 'Sync the before-implement boundary again, naming the feature and the iteration (sync-boundary-state.ps1 -BoundaryType before-implement -FeatureRef <feature> -IterationNumber <NNN>), then send: approved for before-implement'
+    if ([string]::IsNullOrWhiteSpace($feature)) {
+        throw (New-SpecrewReviewBudgetRefusal -Message ('Specrew did not record the before-implement approval, because the lifecycle state names no feature for it, so the review budget it grants cannot be recorded. Nothing else was changed. ' + $resync))
+    }
+    if ($iteration -notmatch '^\d{3,}$') {
+        throw (New-SpecrewReviewBudgetRefusal -Message ("Specrew did not record the before-implement approval, because the lifecycle state names no iteration of {0} for it, so the review budget it grants cannot be recorded. Nothing else was changed. {1}" -f $feature, $resync))
+    }
+    $loadedFrom = $null
+    if (-not (Get-Command Resolve-ReviewBudgetForIteration -ErrorAction SilentlyContinue)) {
+        $loadedFrom = Get-SpecrewReviewEngineLoadPath -ProjectRoot $ProjectRoot
+        if ($null -ne $loadedFrom) { . $loadedFrom }
+    }
+    if (-not (Get-Command Resolve-ReviewBudgetForIteration -ErrorAction SilentlyContinue)) {
+        $why = if ($null -eq $loadedFrom) { 'no Specrew review engine was found to load' } else { ("the review engine at {0} has no review budget support, so it is older than the approval capture" -f (Split-Path -Parent (Split-Path -Parent $loadedFrom))) }
+        throw (New-SpecrewReviewBudgetRefusal -Message ("Specrew did not record the before-implement approval, because {0}, so the review budget it grants cannot be recorded. Nothing else was changed. Run specrew update to bring the project's Specrew files and its review engine to the same version, then send: approved for before-implement" -f $why))
+    }
+    $resolution = Resolve-ReviewBudgetForIteration -RepoRoot $ProjectRoot -FeatureId $feature -IterationNumber $iteration
+    if (-not [bool]$resolution.ok) {
+        throw (New-SpecrewReviewBudgetRefusal -Message ([string]$resolution.refusal))
+    }
+    $campaignId = Get-ReviewCampaignIdForIteration -FeatureId $feature -IterationNumber $iteration
+    $grantArgs = @{ CampaignId = $campaignId; Resolution = $resolution; VerdictEntry = $VerdictEntry; ObservedAt = $ObservedAt }
+    # A review engine older than T012 has no -TurnIdentity; the grant is still written, without the turn.
+    if (-not [string]::IsNullOrWhiteSpace($TurnIdentity) -and (Get-Command New-ReviewBudgetGrantFact).Parameters.ContainsKey('TurnIdentity')) { $grantArgs['TurnIdentity'] = $TurnIdentity }
+    $fact = New-ReviewBudgetGrantFact @grantArgs
+    $null = Add-ReviewCampaignBudgetGrantFact -StoreRoot (Join-Path $ProjectRoot '.specrew/review/authority') -Fact $fact
+    return $fact
+}
+
+function Invoke-SpecrewReviewBudgetPlanGate {
+    # Feature 203 T007 (FR-002): the plan sync refuses a plan whose review budget the before-implement snapshot would
+    # refuse, so the problem is met where the plan is written and not when the human approves the implementation.
+    param([Parameter(Mandatory)][string]$ProjectRoot, [AllowNull()][AllowEmptyString()][string]$FeatureRef)
+    $feature = if ([string]::IsNullOrWhiteSpace($FeatureRef)) { '' } else { Split-Path -Leaf $FeatureRef.Trim() }
+    if ([string]::IsNullOrWhiteSpace($feature)) { return $null }
+    if (-not (Test-Path -LiteralPath (Join-Path $ProjectRoot "specs/$feature/plan.md") -PathType Leaf)) { return $null }
+    if (-not (Get-Command Test-ReviewBudgetPlan -ErrorAction SilentlyContinue)) {
+        $load = Get-SpecrewReviewEngineLoadPath -ProjectRoot $ProjectRoot
+        if ($null -ne $load) { . $load }
+    }
+    if (-not (Get-Command Test-ReviewBudgetPlan -ErrorAction SilentlyContinue)) {
+        Write-Warning 'The plan''s review budget was not checked here because the review engine could not be loaded; the before-implement approval checks it again.'
+        return $null
+    }
+    $check = Test-ReviewBudgetPlan -RepoRoot $ProjectRoot -FeatureId $feature
+    if (-not [bool]$check.ok) { throw ([string]$check.refusal) }
+    return $check
+}
+
 function Add-SpecrewBoundaryAuthorization {
     param(
         [Parameter(Mandatory = $true)]
@@ -4199,7 +4650,30 @@ function Add-SpecrewBoundaryAuthorization {
         # surface, or a capture that missed its original stop). Recorded on the entry so
         # retroactive approvals are auditably distinct.
         [AllowNull()]
-        [string]$Kind
+        [string]$Kind,
+
+        # Feature 203 T004 (FR-022): A CAPTURED LABEL IS HONOURED ONLY THROUGH THE TURN IT CITES. The 2026-08-12 ruling
+        # above made a non-capture caller declare itself, and left the captured labels on the caller's word: an agent
+        # that cited the maintainer's real `confirm` turn got a verdict recorded (spec US2 scenario 5). A captured
+        # source now needs the turn it came from: the host's id for it (or its act identity) and the host's record to
+        # read it back from - the transcript, or the prompt as the host delivered it, which the prompt hook's own
+        # reservation must vouch for. The turn is re-read and classified (Resolve-SpecrewCitedTypedAct), and only a
+        # boundary verdict for this crossing is recorded, with the verdict line the turn says. Write-SpecrewTypedAct is
+        # the writer that calls this; a direct call gets no further than it would.
+        [AllowNull()]
+        [string]$TurnIdentity,
+
+        [AllowNull()]
+        [string]$TranscriptPath,
+
+        [AllowNull()]
+        [string]$PromptText,
+
+        [AllowNull()]
+        [string]$HostKind,
+
+        [AllowNull()]
+        [string]$MessageIdentity
     )
 
     $currentCanonical = if ([string]::IsNullOrWhiteSpace($CurrentBoundary)) { $null } else { Resolve-SpecrewCanonicalBoundaryType -Boundary $CurrentBoundary -ParameterName 'CurrentBoundary' }
@@ -4253,6 +4727,53 @@ function Add-SpecrewBoundaryAuthorization {
         throw "Boundary enforcement state is malformed: $($enforcementState.Issues -join '; ')"
     }
 
+    $effectiveEvidenceSource = if ([string]::IsNullOrWhiteSpace($EvidenceSource)) { 'unspecified' } else { $EvidenceSource.Trim() }
+    # The sources the capture path actually emits, read from HandoverStore.ps1 rather than composed.
+    # W45 added 'hook-captured-user-prompt': the prompt-entry event's own text, on hosts whose prompt
+    # event carries no transcript path - the same channel and label the partial-signoff, workshop-repair
+    # and round-approval writers use. It is captured provenance, not out-of-band: the hook saw the
+    # human's typed turn at the moment they submitted it.
+    $capturedEvidenceSources = @('hook-captured-from-transcript', 'hook-captured-from-transcript-pending-artifact', 'hook-captured-user-prompt')
+    $isCapturedProvenance = $capturedEvidenceSources -ccontains $effectiveEvidenceSource
+    # Feature 203 T004 (FR-022): the cited turn, re-derived before anything is read as a duplicate or written.
+    $citedTurnIdentity = $null
+    if ($isCapturedProvenance) {
+        if (-not (Get-Command Resolve-SpecrewCitedTypedAct -ErrorAction SilentlyContinue)) {
+            throw "A captured verdict is recorded only from the typed turn it came from, and the reader for that turn is not loaded; nothing was recorded."
+        }
+        if ([string]::IsNullOrWhiteSpace($TurnIdentity)) {
+            throw ("A captured verdict is recorded only from the typed turn it came from, and no turn was cited; nothing was recorded. " +
+                "Pass -TurnIdentity with the host's record of that turn, or, if a human approved out of band, -OutOfBandReason with a non-capture -EvidenceSource.")
+        }
+        $cited = Resolve-SpecrewCitedTypedAct -ProjectRoot $ProjectRoot -HostKind $HostKind -TurnIdentity $TurnIdentity -TranscriptPath $TranscriptPath -PromptText $PromptText -MessageIdentity $MessageIdentity
+        if ([string]$cited.Kind -ceq 'none' -and [string]$cited.Reason -ceq 'already-recorded') {
+            foreach ($recorded in @($enforcementState.EffectiveState['verdict_history'])) {
+                $recordedMap = if ($recorded -is [System.Collections.IDictionary]) { $recorded } else { $recorded | ConvertTo-Json -Depth 12 | ConvertFrom-Json -AsHashtable -Depth 12 }
+                if ($null -ne $recordedMap -and [string]$recordedMap['turn_identity'] -ceq [string]$cited.TurnIdentity) {
+                    return [pscustomobject]@{
+                        AuthorizedBoundary = Normalize-SpecrewCanonicalBoundaryType -Boundary ([string]$recordedMap['to_boundary'])
+                        StoredVerdict      = [string]$recordedMap['verdict_text']
+                        RecordedAt         = [string]$recordedMap['recorded_at']
+                        DirectiveSentinel  = 'SPECREW_BOUNDARY_AUTHORIZED'
+                    }
+                }
+            }
+        }
+        if ([string]$cited.Kind -cne 'boundary-verdict') {
+            # Feature 207 E84a P1: the act's reason travels with the refusal, so the capture can say the two order refusals a
+            # real approval can meet in plain words (ConvertTo-SpecrewVerdictOrderCaptureRefusal). Same message, same type.
+            $notVerdict = [System.Management.Automation.RuntimeException]::new(("The cited turn is not a boundary verdict ({0}: {1}); nothing was recorded." -f [string]$cited.Kind, [string]$cited.Reason))
+            $notVerdict.Data['specrew_reason'] = [string]$cited.Reason
+            throw $notVerdict
+        }
+        $expectedTarget = '{0}->{1}' -f [string]$currentCanonical, $authorizedCanonical
+        if ([string]$cited.Target -cne $expectedTarget) {
+            throw ("The cited verdict answers '{0}', not '{1}'; nothing was recorded." -f [string]$cited.Target, $expectedTarget)
+        }
+        $VerdictText = [string]$cited.VerdictText
+        $citedTurnIdentity = [string]$cited.TurnIdentity
+    }
+
     # IDEMPOTENCE ON (CROSSING + VERDICT TEXT) - T004/FR-010, maintainer constraint 2026-08-10.
     #
     # ONE human verdict reaches this writer TWICE BY DESIGN: Invoke-SpecrewBoundaryVerdictCapture is
@@ -4280,12 +4801,27 @@ function Add-SpecrewBoundaryAuthorization {
     # NEWEST-ENTRY-ONLY is what keeps it from eating a legitimate repeat: a later iteration cycle
     # re-approving the same boundary with byte-identical text has other entries appended in between,
     # so it appends normally. Only a verdict that is its own immediate predecessor is a duplicate.
+    #
+    # Feature 207 E84a (the reviewer session's ruling, 13 Dec): KEYED ON THE CROSSING where both sides name one. An entry
+    # carries the crossing it answered (crossing_id). The same crossing and the same boundary is one verdict, whatever the
+    # turns (a queued retype gives no second entry, allowance or budget effect); a different crossing is never a duplicate
+    # (a fresh approval with the same words as the last one was swallowed). An entry or a write with no crossing id keeps
+    # the text rule above.
+    $waitingCrossingId = ''
+    try {
+        $waitingForDuplicate = Get-SpecrewPendingVerdictState -ProjectRoot $ProjectRoot
+        if ($null -ne $waitingForDuplicate -and [bool]$waitingForDuplicate.HasPendingVerdict) { $waitingCrossingId = ([string]$waitingForDuplicate.CrossingId).Trim() }
+    }
+    catch { $waitingCrossingId = '' }
     $existingHistory = @($enforcementState.EffectiveState['verdict_history'])
     if ($existingHistory.Count -gt 0) {
         $newestEntry = $existingHistory[-1]
         $newestMap = if ($newestEntry -is [System.Collections.IDictionary]) { $newestEntry } else { $newestEntry | ConvertTo-Json -Depth 12 | ConvertFrom-Json -AsHashtable -Depth 12 }
-        if ((Normalize-SpecrewCanonicalBoundaryType -Boundary ([string]$newestMap['to_boundary'])) -eq $authorizedCanonical -and
-            [string]$newestMap['verdict_text'] -ceq [string]$VerdictText) {
+        $newestCrossingId = if ($newestMap.Contains('crossing_id')) { ([string]$newestMap['crossing_id']).Trim() } else { '' }
+        $sameBoundary = ((Normalize-SpecrewCanonicalBoundaryType -Boundary ([string]$newestMap['to_boundary'])) -eq $authorizedCanonical)
+        $isDuplicate = if (-not [string]::IsNullOrWhiteSpace($newestCrossingId) -and -not [string]::IsNullOrWhiteSpace($waitingCrossingId)) { $sameBoundary -and $newestCrossingId -ceq $waitingCrossingId }
+        else { $sameBoundary -and [string]$newestMap['verdict_text'] -ceq [string]$VerdictText }
+        if ($isDuplicate) {
             return [pscustomobject]@{
                 AuthorizedBoundary = $authorizedCanonical
                 StoredVerdict      = [string]$newestMap['verdict_text']
@@ -4299,15 +4835,6 @@ function Add-SpecrewBoundaryAuthorization {
     foreach ($entry in @($enforcementState.State['verdict_history'])) {
         $verdictHistory.Add($entry) | Out-Null
     }
-    $effectiveEvidenceSource = if ([string]::IsNullOrWhiteSpace($EvidenceSource)) { 'unspecified' } else { $EvidenceSource.Trim() }
-
-    # The sources the capture path actually emits, read from HandoverStore.ps1 rather than composed.
-    # W45 added 'hook-captured-user-prompt': the prompt-entry event's own text, on hosts whose prompt
-    # event carries no transcript path - the same channel and label the partial-signoff, workshop-repair
-    # and round-approval writers use. It is captured provenance, not out-of-band: the hook saw the
-    # human's typed turn at the moment they submitted it.
-    $capturedEvidenceSources = @('hook-captured-from-transcript', 'hook-captured-from-transcript-pending-artifact', 'hook-captured-user-prompt')
-    $isCapturedProvenance = $capturedEvidenceSources -ccontains $effectiveEvidenceSource
     $isOutOfBand = -not $isCapturedProvenance
     if ($isOutOfBand -and [string]::IsNullOrWhiteSpace($OutOfBandReason)) {
         throw ("This authorization was not recorded by Specrew's verdict capture, so it cannot be recorded as one. " +
@@ -4336,6 +4863,25 @@ function Add-SpecrewBoundaryAuthorization {
     # 202 T011 (FR-026): new entries name their feature. Added after the id, which hashes a fixed field list, so the
     # id derivation is unchanged; legacy entries are never rewritten.
     if (-not [string]::IsNullOrWhiteSpace($authorizationFeatureRef)) { $newAuthorization['feature_ref'] = $authorizationFeatureRef }
+    # Feature 207 E84a: the crossing this verdict answered, for the duplicate rule (added after the id, as feature_ref is).
+    if (-not [string]::IsNullOrWhiteSpace($waitingCrossingId)) { $newAuthorization['crossing_id'] = $waitingCrossingId }
+    # Feature 203 T004 (FR-022, FR-023): a captured entry names the act identity it was re-derived from, never the text.
+    if (-not [string]::IsNullOrWhiteSpace($citedTurnIdentity)) { $newAuthorization['turn_identity'] = $citedTurnIdentity }
+    # Feature 207 E93 fix 3 (the reviewer session's ruling, 13 Dec): and the host that turn was typed on, so the sender check
+    # looks for it on that host's record. An entry without it was looked up as a Claude turn: a Codex verdict was not found.
+    if (-not [string]::IsNullOrWhiteSpace($citedTurnIdentity) -and -not [string]::IsNullOrWhiteSpace($HostKind)) { $newAuthorization['host_kind'] = $HostKind.Trim().ToLowerInvariant() }
+    # Feature 203 T007 (FR-003): the before-implement verdict snapshots the review budget before it is saved, so a refused
+    # budget records neither (Invoke-SpecrewReviewBudgetSnapshot).
+    if ($authorizedCanonical -ceq 'before-implement') {
+        $budgetSession = if ($null -ne $enforcementState.Context -and $enforcementState.Context.Contains('session_state') -and $null -ne $enforcementState.Context['session_state']) { ConvertTo-SpecrewBoundaryMap -Value $enforcementState.Context['session_state'] } else { $null }
+        # The session's iteration belongs to the session's feature; when the pending crossing names another feature, it is
+        # not this approval's iteration, and the snapshot refuses rather than grant the wrong one.
+        $budgetSessionFeature = if ($null -ne $budgetSession -and $budgetSession.Contains('feature_ref') -and -not [string]::IsNullOrWhiteSpace([string]$budgetSession['feature_ref'])) { Split-Path -Leaf ([string]$budgetSession['feature_ref']).Trim() } else { '' }
+        $budgetFeature = if ([string]::IsNullOrWhiteSpace($authorizationFeatureRef)) { '' } else { Split-Path -Leaf ([string]$authorizationFeatureRef).Trim() }
+        $budgetIteration = if ($null -ne $budgetSession -and $budgetSession.Contains('iteration_number') -and $budgetSessionFeature -ceq $budgetFeature) { [string]$budgetSession['iteration_number'] } else { $null }
+        $null = Invoke-SpecrewReviewBudgetSnapshot -ProjectRoot $ProjectRoot -FeatureRef $authorizationFeatureRef -IterationNumber $budgetIteration `
+            -VerdictEntry ([string]$newAuthorization['authorization_id']) -ObservedAt $effectiveRecordedAt -TurnIdentity $citedTurnIdentity
+    }
     $verdictHistory.Add($newAuthorization) | Out-Null
 
     # THE BYPASS RECORD IS THE POINT. Without this, a declared out-of-band authorization would still
@@ -4442,6 +4988,14 @@ function Add-SpecrewBoundaryAuthorization {
         if ($authorizedCanonical -ceq 'iteration-closeout' -and $null -ne $mirrorResult -and [bool]$mirrorResult.Attempted -and
             $mirrorResult.PSObject.Properties['IterationDir'] -and -not [string]::IsNullOrWhiteSpace([string]$mirrorResult.IterationDir) -and
             (Get-Command -Name 'Invoke-SpecrewCloseoutSeal' -ErrorAction SilentlyContinue)) {
+            # Feature 206 T035 (FR-017): redraw the closeout dashboard from the advanced records, then seal it. A failed
+            # redraw is loud but never blocks the seal or un-records the verdict.
+            try {
+                Invoke-SpecrewCloseoutDashboardRedraw -ProjectRoot $ProjectRoot -IterationDirectory ([string]$mirrorResult.IterationDir) -Feature $rebindFeature -Iteration $rebindIteration
+            }
+            catch {
+                try { [Console]::Error.WriteLine(('[specrew-governance] WARN CLOSEOUT_DASHBOARD_NOT_REDRAWN the closeout verdict for {0}/{1} is recorded and the iteration is sealed, but its dashboard still shows the arrival''s view: {2}. Run: specrew where --capture-kind iteration-closeout, then specrew reseal --feature {0} --iteration {1}' -f $rebindFeature, $rebindIteration, $_.Exception.Message)) } catch { $null = $_ }
+            }
             try {
                 $sealPath = Invoke-SpecrewCloseoutSeal -ProjectRoot $ProjectRoot -IterationDirectory ([string]$mirrorResult.IterationDir) -Feature $rebindFeature -Iteration $rebindIteration
                 if (-not [string]::IsNullOrWhiteSpace([string]$sealPath)) { $mirrorResult | Add-Member -NotePropertyName 'SealPath' -NotePropertyValue ([string]$sealPath) -Force }
@@ -4670,6 +5224,9 @@ function Get-ChangedMarkdownFiles {
     $resolvedProjectRoot = Resolve-ProjectPath -Path $ProjectRoot
 
     $markdownFiles = New-Object System.Collections.Generic.List[string]
+    # Deduplicated ordinally (review round 7 sweep, C2): -notcontains compares without case, so on a case-sensitive
+    # checkout the second of two changed files differing only in case was dropped and never linted.
+    $seenMarkdownFiles = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
 
     $baseRef = Get-SpecrewLocalScopeBaseRef -ProjectRoot $resolvedProjectRoot
     $usedDiffPath = $false
@@ -4681,16 +5238,19 @@ function Get-ChangedMarkdownFiles {
         $global:LASTEXITCODE = 0
 
         if ($headExists) {
-            $diffOutput = @(& git -C $resolvedProjectRoot diff --name-only --diff-filter=d "$baseRef...HEAD" -- '*.md' 2>$null)
-            $diffExit = $LASTEXITCODE
-            $global:LASTEXITCODE = 0
-            if ($diffExit -eq 0) {
+            # Both reads are NUL-separated, through the shared reader, and no path is trimmed (feature 207 round 5,
+            # finding-45e3fe48fba68bc6): read as lines, git C-quoted a name with non-ASCII bytes, a tab or a double quote
+            # under core.quotePath=true ("docs/na\303\257ve.md"), Test-Path missed that spelling and the file was silently
+            # not linted; the trim lost a name's leading space.
+            $diffRun = Invoke-SpecrewGitNulRecords -ProjectRoot $resolvedProjectRoot -Arguments @('diff', '--name-only', '-z', '--diff-filter=d', "$baseRef...HEAD", '--', '*.md')
+            if ($diffRun.Ok) {
                 $usedDiffPath = $true
-                foreach ($relPath in $diffOutput) {
-                    $trimmed = [string]$relPath
-                    if ([string]::IsNullOrWhiteSpace($trimmed)) { continue }
-                    $absPath = Join-Path -Path $resolvedProjectRoot -ChildPath $trimmed.Trim()
-                    if (Test-Path -LiteralPath $absPath -PathType Leaf) {
+                foreach ($relPath in @($diffRun.Records)) {
+                    if ([string]::IsNullOrEmpty([string]$relPath)) { continue }
+                    # Path.Combine and [IO.File], not Join-Path / Test-Path: off Windows those turn a backslash in a name
+                    # git gave into '/' and name a different file (feature 207 round 5 sweep).
+                    $absPath = [System.IO.Path]::Combine($resolvedProjectRoot, [string]$relPath)
+                    if ([System.IO.File]::Exists($absPath) -and $seenMarkdownFiles.Add($absPath)) {
                         $null = $markdownFiles.Add($absPath)
                     }
                 }
@@ -4702,17 +5262,14 @@ function Get-ChangedMarkdownFiles {
     # Activates when base-ref or HEAD is unavailable, OR when the diff path returned zero matches and
     # there might still be uncommitted edits the model just wrote.
     if (-not $usedDiffPath -or $markdownFiles.Count -eq 0) {
-        $statusOutput = @(& git -C $resolvedProjectRoot ls-files -m -o --exclude-standard -- '*.md' 2>$null)
-        $statusExit = $LASTEXITCODE
-        $global:LASTEXITCODE = 0
-        if ($statusExit -eq 0) {
-            foreach ($relPath in $statusOutput) {
-                $trimmed = [string]$relPath
-                if ([string]::IsNullOrWhiteSpace($trimmed)) { continue }
-                $absPath = Join-Path -Path $resolvedProjectRoot -ChildPath $trimmed.Trim()
-                if (Test-Path -LiteralPath $absPath -PathType Leaf) {
-                    # Dedupe against anything already collected from the diff path.
-                    if ($markdownFiles -notcontains $absPath) {
+        $listRun = Invoke-SpecrewGitNulRecords -ProjectRoot $resolvedProjectRoot -Arguments @('ls-files', '-z', '-m', '-o', '--exclude-standard', '--', '*.md')
+        if ($listRun.Ok) {
+            foreach ($relPath in @($listRun.Records)) {
+                if ([string]::IsNullOrEmpty([string]$relPath)) { continue }
+                $absPath = [System.IO.Path]::Combine($resolvedProjectRoot, [string]$relPath)
+                if ([System.IO.File]::Exists($absPath)) {
+                    # Dedupe against anything already collected, from the diff path or earlier in this list.
+                    if ($seenMarkdownFiles.Add($absPath)) {
                         $null = $markdownFiles.Add($absPath)
                     }
                 }
@@ -4725,18 +5282,49 @@ function Get-ChangedMarkdownFiles {
     # `---` separators markdownlint mis-reads as setext heading underlines (MD003) — unfixable false
     # positives that otherwise HALT every boundary-sync / feature closeout. They are append-only
     # runtime logs, not prose docs the gate should enforce; iteration artifacts + repo docs still lint.
+    # Feature 207 (CI red on d49caac0b, rework on T010): every machinery root is excluded, not only .squad/. The step
+    # linted and repaired Specrew's own untracked .specrew/runtime/pending-verdict-stop.md and halted the tasks sync on
+    # its MD041; it passed before only because the tool ran from the caller's folder and read that folder's config. The
+    # match is on the WHOLE first path segment, so a product file such as docs/.specrew-notes.md is still linted.
+    $machineryRoots = @('.specrew', '.specify', '.squad')
     $filtered = @($markdownFiles.ToArray() | Where-Object {
         $keep = $true
         if ([string]::IsNullOrWhiteSpace($_)) {
             $keep = $false
         }
         elseif ($_.StartsWith($resolvedProjectRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
-            $relative = $_.Substring($resolvedProjectRoot.Length).TrimStart('\', '/')
-            if ((($relative -split '[\\/]', 2)[0]) -eq '.squad') { $keep = $false }
+            # Split on the platform's separators only: off Windows a backslash is part of a name, and the root file
+            # '.specrew\x.md' is a product file, not under .specrew (feature 207 round 5 sweep).
+            $separators = [char[]]@('/', [System.IO.Path]::DirectorySeparatorChar)
+            $relative = $_.Substring($resolvedProjectRoot.Length).TrimStart($separators)
+            if (($relative.Split($separators, 2)[0]) -in $machineryRoots) { $keep = $false }
         }
         $keep
     })
     return @($filtered)
+}
+
+function Test-SpecrewMarkdownLintUnavailableOutput {
+    # The one rule both passes of the lint step use to decide that the tool is unavailable (feature 207 round 5,
+    # finding-1131cf538678c533). Only npm's or the shell's own words count: npm's ENOENT code line, or a shell saying npx,
+    # npm, node or markdownlint is not found or not recognized, each at the start of its line. Output that names a
+    # Markdown file and line is never this: markdownlint prints the diagnostics it could not repair, each naming its file,
+    # so a file named docs/ENOENT.md was read as the tool unavailable by the fix pass's old rule (any of ENOENT, "command
+    # not found", "is not recognized" or "cannot find" anywhere), and the step returned with no violation. The tool's own
+    # errors (a file it cannot open, a module it cannot find) are not the tool unavailable either: the tool ran.
+    param(
+        [AllowNull()]
+        [AllowEmptyString()]
+        [string]$Text
+    )
+
+    if ([string]::IsNullOrEmpty($Text)) { return $false }
+    if ($Text -match '(?m)^.+\.md:\d+') { return $false }
+    $tool = '(?:npx|npm|node|markdownlint(?:-cli)?)'
+    if ($Text -match '(?m)^npm (?:ERR!|error) code ENOENT\b') { return $true }
+    if ($Text -match ('(?m)^(?:\S+: )?(?:line \d+: )?{0}: command not found' -f $tool)) { return $true }
+    if ($Text -match ("(?m)^'{0}' is not recognized as an internal or external command" -f $tool)) { return $true }
+    return $false
 }
 
 function Invoke-MarkdownLintAutoFix {
@@ -4754,77 +5342,178 @@ function Invoke-MarkdownLintAutoFix {
         [string[]]$MarkdownFiles,
 
         [Parameter(Mandatory = $true)]
-        [string]$ProjectRoot
+        [string]$ProjectRoot,
+
+        # Feature 207 T012 (E44, FR-050): run only the check pass; nothing is launched with --fix, no file is written,
+        # and UnfixableViolations then holds every finding (fixable or not).
+        [switch]$CheckOnly
     )
 
+    #   LaunchFailure        the reason a launch could not start (feature 207 T010, FR-007), or $null
+    #   OversizedPaths       paths that alone make one launch longer than the limit; named, not launched
+    #   UncheckedBatches     check launches that ran and exited nonzero naming no file and line: {FileCount, ExitCode,
+    #                        Tail}. Their files were not checked (feature 207 round 3, finding-f2ddb1d3c354dc5f).
     $result = [pscustomobject]@{
         AutoFixedFiles          = @()
         UnfixableViolations     = @()
         MarkdownLintUnavailable = $false
+        LaunchFailure           = $null
+        OversizedPaths          = @()
+        UncheckedBatches        = @()
+    }
+
+    # Every field the step gathers lives here from the start, and every return goes through $complete, which writes them
+    # all into the result in one place. Three review rounds found one shape in this function: an early return dropped what
+    # earlier batches had established - the repairs (round 2, finding-a7f9180d3f20d020), the unexplained exits (round 3,
+    # finding-f2ddb1d3c354dc5f), the violations (round 4, finding-47ea153bdf4733aa). A return that builds its own subset
+    # is how each was lost, so no return does.
+    $launchable = New-Object System.Collections.Generic.List[string]
+    $hashesBefore = @{}
+    $violations = New-Object System.Collections.Generic.List[string]
+    $unchecked = New-Object System.Collections.Generic.List[object]
+    $complete = {
+        # The files whose content the fix pass changed, by hash: after a fix pass that stopped part-way, the earlier
+        # batches' repairs are on disk and the caller must know them. In check-only mode nothing was written, and the
+        # list is empty.
+        $autoFixed = New-Object System.Collections.Generic.List[string]
+        foreach ($file in $launchable) {
+            if (-not $hashesBefore.ContainsKey($file) -or -not [System.IO.File]::Exists($file)) { continue }
+            if ($hashesBefore[$file] -ne [Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData([System.IO.File]::ReadAllBytes($file)))) { $null = $autoFixed.Add($file) }
+        }
+        $result.AutoFixedFiles = @($autoFixed.ToArray())
+        $result.UnfixableViolations = @($violations.ToArray())
+        $result.UncheckedBatches = @($unchecked.ToArray())
+        return $result
     }
 
     if (-not $MarkdownFiles -or $MarkdownFiles.Count -eq 0) {
-        return $result
+        return (& $complete)
     }
 
     $resolvedProjectRoot = Resolve-ProjectPath -Path $ProjectRoot
 
     if ($null -eq (Get-Command npx -ErrorAction SilentlyContinue)) {
         $result.MarkdownLintUnavailable = $true
-        return $result
+        return (& $complete)
     }
+
+    # Feature 207 T010 (E05, FR-006, FR-007): every changed file used to go, as an ABSOLUTE path, onto ONE npx command
+    # line per pass; with enough files that line passed Windows' limit and the launch failed with an exception that
+    # escaped the sync raw. Now: paths relative to the project root, launched from it, in batches whose command line stays
+    # within 8,000 characters; a path that alone would exceed it is named, not launched; a launch that cannot start is
+    # returned as LaunchFailure with its reason. The findings are the same: every batch's are collected.
+    # An oversized path is set aside BEFORE any file-system call: on Linux, Test-Path throws PathTooLongException on a
+    # name component over 255 bytes (measured in WSL on the first form of this fix), so it never reaches the disk.
+    # The paths follow '--': markdownlint-cli reads an argument that starts with '-' as an option until it sees one, so a
+    # relative path such as '--draft.md' stopped the run with "unknown option" before any file of its batch was checked
+    # (measured on markdownlint-cli 0.50.1; feature 207 round 3, finding-f2ddb1d3c354dc5f). The marker is counted in the
+    # line length.
+    $lineLimit = 8000
+    $linePrefix = 'npx --yes markdownlint-cli --fix --'
+    $rootPrefix = $resolvedProjectRoot.TrimEnd('\', '/')
+    $relativePaths = New-Object System.Collections.Generic.List[string]
+    $oversized = New-Object System.Collections.Generic.List[string]
+    foreach ($file in $MarkdownFiles) {
+        $full = [IO.Path]::GetFullPath([string]$file)
+        $path = if ($full.StartsWith($rootPrefix + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase) -or $full.StartsWith($rootPrefix + '/', [StringComparison]::OrdinalIgnoreCase)) {
+            # Only the platform's separator becomes '/': off Windows a backslash is part of the name git gave, and
+            # markdownlint-cli takes an argument that exists as a file literally (its prepareFileList), so the path is
+            # passed as it is, never escaped (feature 207 round 5 sweep).
+            [IO.Path]::GetRelativePath($resolvedProjectRoot, $full).Replace([IO.Path]::DirectorySeparatorChar, '/')
+        }
+        else { $full }
+        $argLength = 1 + $path.Length + $(if ($path -match '\s') { 2 } else { 0 })
+        if ($linePrefix.Length + $argLength -gt $lineLimit) { $oversized.Add($path) | Out-Null; continue }
+        $launchable.Add([string]$file) | Out-Null
+        $relativePaths.Add($path) | Out-Null
+    }
+    $result.OversizedPaths = @($oversized.ToArray())
 
     # Capture SHA256 hashes BEFORE invoking --fix so we can detect content
     # changes from --fix (regardless of git tracking state).
-    $hashesBefore = @{}
-    foreach ($file in $MarkdownFiles) {
-        if (Test-Path -LiteralPath $file -PathType Leaf) {
-            $hashesBefore[$file] = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash
+    foreach ($file in $launchable) {
+        # [IO.File], not Test-Path / Get-FileHash: off Windows those turn a backslash in a name into '/' (feature 207 round
+        # 5 sweep). The same upper-case hex SHA-256 as Get-FileHash.
+        if ([System.IO.File]::Exists($file)) {
+            $hashesBefore[$file] = [Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData([System.IO.File]::ReadAllBytes($file)))
         }
     }
 
-    # Pass 1: invoke markdownlint-cli --fix
-    $fixArgs = @('--yes', 'markdownlint-cli', '--fix') + $MarkdownFiles
-    $fixOutput = & npx @fixArgs 2>&1
-    $fixOutputText = ($fixOutput | ForEach-Object { [string]$_ }) -join "`n"
-
-    # Detect "command not found" / launch failure (graceful degradation)
-    if ($fixOutputText -match 'ENOENT|command not found|is not recognized|cannot find') {
-        $result.MarkdownLintUnavailable = $true
-        return $result
-    }
-
-    # Detect auto-fixed files by comparing content hash before/after --fix.
-    $autoFixed = New-Object System.Collections.Generic.List[string]
-    foreach ($file in $MarkdownFiles) {
-        if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { continue }
-        $hashAfter = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash
-        if ($hashesBefore.ContainsKey($file) -and $hashesBefore[$file] -ne $hashAfter) {
-            $null = $autoFixed.Add($file)
+    $batches = New-Object System.Collections.Generic.List[object]
+    $current = New-Object System.Collections.Generic.List[string]
+    $currentLength = $linePrefix.Length
+    foreach ($path in $relativePaths) {
+        $argLength = 1 + $path.Length + $(if ($path -match '\s') { 2 } else { 0 })
+        if ($currentLength + $argLength -gt $lineLimit -and $current.Count -gt 0) {
+            $batches.Add($current.ToArray()) | Out-Null
+            $current = New-Object System.Collections.Generic.List[string]
+            $currentLength = $linePrefix.Length
         }
+        $current.Add($path) | Out-Null
+        $currentLength += $argLength
     }
-    $result.AutoFixedFiles = @($autoFixed.ToArray())
+    if ($current.Count -gt 0) { $batches.Add($current.ToArray()) | Out-Null }
+    if ($batches.Count -eq 0) { return (& $complete) }
 
-    # Pass 2: run markdownlint-cli without --fix to detect unfixable violations
-    $checkArgs = @('--yes', 'markdownlint-cli') + $MarkdownFiles
-    $checkOutput = & npx @checkArgs 2>&1
-    $checkExit = $LASTEXITCODE
-
-    if ($checkExit -ne 0) {
-        $checkText = ($checkOutput | ForEach-Object { [string]$_ }) -join "`n"
-        $violations = New-Object System.Collections.Generic.List[string]
-        foreach ($line in ($checkText -split "`r?`n")) {
-            # markdownlint-cli prints `file:line error MD001/heading-increment ...` (the `error` column since
-            # 0.3x); the pattern without it matched nothing, so unfixable violations were never detected and
-            # this branch was dead (B4F-087, found building PRED-BETA4-043's unfixable case). Optional column.
-            if ($line -match '^(.+\.md):(\d+)(?::\d+)?\s+(?:error\s+|warning\s+)?(MD\d+/\S+)') {
-                $null = $violations.Add(("{0}:{1}: {2}" -f $matches[1], $matches[2], $matches[3]))
+    Push-Location -LiteralPath $resolvedProjectRoot
+    try {
+        # Pass 1: invoke markdownlint-cli --fix, batch by batch (never in check-only mode)
+        foreach ($batch in $batches) {
+            if ($CheckOnly.IsPresent) { break }
+            $fixArgs = @('--yes', 'markdownlint-cli', '--fix', '--') + @($batch)
+            try { $fixOutput = & npx @fixArgs 2>&1 }
+            catch { $result.LaunchFailure = [string]$_.Exception.Message; return (& $complete) }
+            $fixOutputText = ($fixOutput | ForEach-Object { [string]$_ }) -join "`n"
+            # The tool unavailable at a fix launch, by the same rule as the check pass: the diagnostics this pass prints
+            # for what it could not repair name their files, and a file's name is never read as the tool missing.
+            if (Test-SpecrewMarkdownLintUnavailableOutput -Text $fixOutputText) {
+                $result.MarkdownLintUnavailable = $true
+                return (& $complete)
             }
         }
-        $result.UnfixableViolations = @($violations.ToArray())
-    }
 
-    return $result
+        # Pass 2: run markdownlint-cli without --fix to detect unfixable violations, batch by batch
+        foreach ($batch in $batches) {
+            $checkArgs = @('--yes', 'markdownlint-cli', '--') + @($batch)
+            $global:LASTEXITCODE = 0
+            try { $checkOutput = & npx @checkArgs 2>&1 }
+            catch { $result.LaunchFailure = [string]$_.Exception.Message; return (& $complete) }
+            $checkExit = $LASTEXITCODE
+            $checkText = ($checkOutput | ForEach-Object { [string]$_ }) -join "`n"
+            # The tool unavailable at a check launch (npm's ENOENT, a missing command) is the unavailable case, as it is in
+            # the fix pass, whatever the exit code: before round 4 it was read as clean (exit 0) or as an unchecked batch
+            # (nonzero), and the batches after it were launched anyway. Only npm's or the shell's own words count here, not
+            # the tool's: markdownlint reporting a file it cannot open ("ENOENT: no such file") or a config it cannot find
+            # ran and failed, and stays an unchecked batch. A line naming a file and line is never read as this. Both
+            # passes use the one rule (round 5, finding-1131cf538678c533).
+            if (Test-SpecrewMarkdownLintUnavailableOutput -Text $checkText) {
+                $result.MarkdownLintUnavailable = $true
+                return (& $complete)
+            }
+            if ($checkExit -ne 0) {
+                $batchFindings = 0
+                foreach ($line in ($checkText -split "`r?`n")) {
+                    # markdownlint-cli prints `file:line error MD001/heading-increment ...` (the `error` column since
+                    # 0.3x); the pattern without it matched nothing, so unfixable violations were never detected and
+                    # this branch was dead (B4F-087, found building PRED-BETA4-043's unfixable case). Optional column.
+                    if ($line -match '^(.+\.md):(\d+)(?::\d+)?\s+(?:error\s+|warning\s+)?(MD\d+/\S+)') {
+                        $null = $violations.Add(("{0}:{1}: {2}" -f $matches[1], $matches[2], $matches[3]))
+                        $batchFindings++
+                    }
+                }
+                # The tool ran and failed without naming a file and line (an option error, a crash, a bad config): this
+                # batch was not checked, and is never read as clean (feature 207 round 3, finding-f2ddb1d3c354dc5f).
+                # The tool being unavailable is the separate MarkdownLintUnavailable / LaunchFailure case.
+                if ($batchFindings -eq 0) {
+                    $tail = @($checkText -split "`r?`n" | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -Last 3) -join ' / '
+                    $null = $unchecked.Add([pscustomobject]@{ FileCount = @($batch).Count; ExitCode = $checkExit; Tail = $tail })
+                }
+            }
+        }
+    }
+    finally { Pop-Location }
+
+    return (& $complete)
 }
 
 function Resolve-SpecrewGitBaseRefCandidate {
@@ -4881,13 +5570,16 @@ function Get-SpecrewLocalScopeBaseRef {
     # diff doesn't reflect the fixture's iteration state — auto-scoping against
     # it returns zero changed iterations and the validator silently skips work.
     # Refuse to auto-scope in that case; caller falls back to full-repo.
-    $gitTopLevelOutput = & git -C $resolvedProjectRoot rev-parse --show-toplevel 2>$null
-    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace([string]$gitTopLevelOutput)) {
+    # The top level through the shared single-value reader (its own process, UTF-8, only the final newline removed;
+    # feature 207 round 5 sweep, D): through the native pipe a console whose code page is not UTF-8 decoded a folder
+    # named 'café' as 'caf├⌐', Resolve-Path failed, and validation silently widened to the whole repository.
+    $gitTopLevelRead = Invoke-SpecrewGitValue -ProjectRoot $resolvedProjectRoot -Arguments @('rev-parse', '--show-toplevel')
+    if (-not $gitTopLevelRead.Ok -or [string]::IsNullOrEmpty([string]$gitTopLevelRead.Value)) {
         return $null
     }
 
     try {
-        $gitTopLevelNormalized = (Resolve-Path -LiteralPath ([string]$gitTopLevelOutput).Trim()).Path
+        $gitTopLevelNormalized = (Resolve-Path -LiteralPath ([string]$gitTopLevelRead.Value)).Path
         $projectRootNormalized = (Resolve-Path -LiteralPath $resolvedProjectRoot).Path
     }
     catch {
@@ -4969,12 +5661,12 @@ function Get-ChangedIterations {
         }
     }
 
-    $allDiffFiles = @(
-        & git -C $resolvedProjectRoot diff --name-only "$resolvedBaseRef...HEAD" -- 2>$null |
-            ForEach-Object { [string]$_ } |
-            Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
-    )
-    if ($LASTEXITCODE -ne 0) {
+    # Both reads are NUL-separated, through the shared reader, and no path is trimmed (feature 207 round 5 sweep, group
+    # #4): read as lines, a changed iteration under a feature folder git quotes ("specs/207-caf\303\251/...") failed the
+    # iteration match below, and that iteration was silently not validated.
+    $allDiffRun = Invoke-SpecrewGitNulRecords -ProjectRoot $resolvedProjectRoot -Arguments @('diff', '--name-only', '-z', "$resolvedBaseRef...HEAD", '--')
+    $allDiffFiles = @($allDiffRun.Records)
+    if (-not $allDiffRun.Ok) {
         return [pscustomobject]@{
             UseScopedTargets = $false
             BaseRef          = $resolvedBaseRef
@@ -4985,13 +5677,10 @@ function Get-ChangedIterations {
     }
 
     $diffFileCount = $allDiffFiles.Count
-    $globalStateArgs = @('diff', '--name-only', "$resolvedBaseRef...HEAD", '--') + @(Get-ValidatorGlobalStatePathspecs)
-    $globalStateChanges = @(
-        & git -C $resolvedProjectRoot @globalStateArgs 2>$null |
-            ForEach-Object { [string]$_ } |
-            Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
-    )
-    if ($LASTEXITCODE -ne 0) {
+    $globalStateArgs = @('diff', '--name-only', '-z', "$resolvedBaseRef...HEAD", '--') + @(Get-ValidatorGlobalStatePathspecs)
+    $globalStateRun = Invoke-SpecrewGitNulRecords -ProjectRoot $resolvedProjectRoot -Arguments $globalStateArgs
+    $globalStateChanges = @($globalStateRun.Records)
+    if (-not $globalStateRun.Ok) {
         return [pscustomobject]@{
             UseScopedTargets = $false
             BaseRef          = $resolvedBaseRef
@@ -5018,13 +5707,15 @@ function Get-ChangedIterations {
 
     $iterationPaths = New-Object System.Collections.Generic.List[string]
     foreach ($changedFile in $changedIterationFiles) {
-        $match = [regex]::Match($changedFile.Trim(), '^(specs/[^/]+/iterations/[^/]+)(?:/|$)')
+        $match = [regex]::Match([string]$changedFile, '^(specs/[^/]+/iterations/[^/]+)(?:/|$)')
         if (-not $match.Success) {
             continue
         }
 
-        $iterationPath = Join-Path $resolvedProjectRoot $match.Groups[1].Value
-        if ((Test-Path -LiteralPath $iterationPath -PathType Container) -and -not $iterationPaths.Contains($iterationPath)) {
+        # Path.Combine and [IO.Directory], not Join-Path / Test-Path: off Windows those turn a backslash in the feature
+        # folder's name into '/', and the iteration was never validated (feature 207 round 5 sweep).
+        $iterationPath = [System.IO.Path]::Combine($resolvedProjectRoot, $match.Groups[1].Value)
+        if ([System.IO.Directory]::Exists($iterationPath) -and -not $iterationPaths.Contains($iterationPath)) {
             $null = $iterationPaths.Add($iterationPath)
         }
     }
@@ -6309,6 +7000,33 @@ function Add-SpecrewHandoffEvidence {
     $payload | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $evidencePath -Encoding UTF8
 }
 
+function Test-SpecrewRelativeFileListedAsSpelled {
+    # True when the '/'-separated relative path names a file whose every segment is listed in its parent folder with exactly
+    # this spelling. Test-Path folds case on a case-insensitive volume, so it also finds a file under a spelling git does not
+    # hold (review round 7 sweep, C1). '.' and '..' segments are followed as they are.
+    param(
+        [Parameter(Mandatory = $true)][string]$Root,
+        [Parameter(Mandatory = $true)][string]$RelativePath
+    )
+    try {
+        $current = $Root
+        $segments = @($RelativePath -split '/' | Where-Object { $_ -ne '' })
+        if ($segments.Count -eq 0) { return $false }
+        foreach ($segment in $segments) {
+            if ($segment -ceq '.' -or $segment -ceq '..') { $current = [System.IO.Path]::Combine($current, $segment); continue }
+            if (-not [System.IO.Directory]::Exists($current)) { return $false }
+            $listed = $false
+            foreach ($entry in [System.IO.Directory]::EnumerateFileSystemEntries($current)) {
+                if ([System.IO.Path]::GetFileName($entry) -ceq $segment) { $listed = $true; break }
+            }
+            if (-not $listed) { return $false }
+            $current = [System.IO.Path]::Combine($current, $segment)
+        }
+        return [System.IO.File]::Exists($current)
+    }
+    catch { return $false }
+}
+
 function Test-ReviewCitedFilesInTree {
     <#
     .SYNOPSIS
@@ -6355,9 +7073,12 @@ function Test-ReviewCitedFilesInTree {
 
     $tracked = @()
     try {
-        $lsTree = & git -C $ProjectRoot ls-tree -r --name-only $treeHash 2>$null
-        if ($LASTEXITCODE -eq 0 -and $null -ne $lsTree) {
-            $tracked = @($lsTree | ForEach-Object { ($_ -replace '\\', '/').Trim() } | Where-Object { $_ })
+        # NUL-separated, through the shared reader, and no path is trimmed or rewritten (feature 207 round 5 sweep, group
+        # #5): read as lines, a cited non-ASCII file in the tree was not found in the quoted listing, and because it was
+        # on disk it was reported MissingProduction.
+        $lsTreeRun = Invoke-SpecrewGitNulRecords -ProjectRoot $ProjectRoot -Arguments @('ls-tree', '-r', '-z', '--name-only', $treeHash)
+        if ($lsTreeRun.Ok) {
+            $tracked = @($lsTreeRun.Records)
             $result.TreeResolved = $true
         }
     }
@@ -6366,15 +7087,18 @@ function Test-ReviewCitedFilesInTree {
     }
     if (-not $result.TreeResolved) { return $result }
 
-    $trackedSet = @{}
-    foreach ($t in $tracked) { $trackedSet[$t] = $true }
+    # Ordinal sets (review round 7 sweep, C1): a git tree is exact about case, and a PowerShell hashtable is not. Two
+    # citations differing only in case folded into one check, and a cited 'src/foo.ps1' read as found because the tree held
+    # 'src/Foo.ps1', so on a case-sensitive checkout a cited file present only in the working tree passed as delivered.
+    $trackedSet = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+    foreach ($t in $tracked) { [void]$trackedSet.Add([string]$t) }
 
-    $citedSet = @{}
+    $citedSet = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
     $pathRegex = [regex]'(?<path>(?:[\w.\-]+/)+[\w.\-]+\.(?:cs|tsx|ts|jsx|js|py|rs|go|ps1|psm1|psd1|java|rb|php|sql|md|ya?ml|json))'
     foreach ($m in $pathRegex.Matches($reviewText)) {
         $p = ($m.Groups['path'].Value -replace '\\', '/').Trim()
         $p = $p -replace '^\./', ''
-        if ($p) { $citedSet[$p] = $true }
+        if ($p) { [void]$citedSet.Add($p) }
     }
 
     $productionExt = @('.cs', '.tsx', '.ts', '.jsx', '.js', '.py', '.rs', '.go', '.ps1', '.psm1', '.java', '.rb', '.php')
@@ -6382,13 +7106,15 @@ function Test-ReviewCitedFilesInTree {
     $missingTest = New-Object System.Collections.Generic.List[string]
     $unresolved = New-Object System.Collections.Generic.List[string]
 
-    foreach ($cited in $citedSet.Keys) {
+    foreach ($cited in $citedSet) {
         $result.CheckedCount++
-        if ($trackedSet.ContainsKey($cited)) { continue }
+        if ($trackedSet.Contains($cited)) { continue }
 
         $ext = [System.IO.Path]::GetExtension($cited).ToLowerInvariant()
         $isTest = ($cited -match '(?i)(^|/)tests?/') -or ($cited -match '(?i)\.(test|spec|tests)\.')
-        $onDisk = Test-Path -LiteralPath (Join-Path $ProjectRoot ($cited -replace '/', [System.IO.Path]::DirectorySeparatorChar)) -PathType Leaf
+        # On disk only under this exact spelling: a case-insensitive volume finds the tree's own 'src/Foo.ps1' under a
+        # cited 'src/foo.ps1', and that is not a working-tree-only file (review round 7 sweep, C1).
+        $onDisk = Test-SpecrewRelativeFileListedAsSpelled -Root $ProjectRoot -RelativePath $cited
 
         if ($isTest) {
             $missingTest.Add($cited) | Out-Null
@@ -7080,6 +7806,27 @@ function Test-HardeningConcernBlocksImplementation {
     return [bool]$evaluation.BlocksImplementation
 }
 
+function Get-SpecrewCloseoutOpenHardeningItems {
+    # Feature 206 T036 (FR-018, bug list item 44): what the governance check will refuse in quality/hardening-gate.md
+    # once plan.md is at complete - the same three tests, asked at the retro -> iteration-closeout arrival so the
+    # closeout packet names them before the verdict instead of the check finding them after it. Returns one line per
+    # open item; an iteration without a gate file returns none (the check reports the missing file on its own).
+    param([Parameter(Mandatory = $true)][string]$IterationDirectory, [string]$ProjectRoot)
+    $items = New-Object System.Collections.Generic.List[string]
+    $gatePath = Join-Path $IterationDirectory 'quality/hardening-gate.md'
+    if (-not (Test-Path -LiteralPath $gatePath -PathType Leaf)) { return @() }
+    $gateLines = @(Get-MarkdownContent -Path $gatePath)
+    $verification = Normalize-MarkdownCell (Get-MarkdownMetadataValue -Lines $gateLines -Label 'Post-Implementation Verification')
+    if ((Test-IsNullish $verification) -or $verification.ToLowerInvariant().Contains('pending')) { $items.Add('Post-Implementation Verification is still pending') | Out-Null }
+    $verifiedAt = Normalize-MarkdownCell (Get-MarkdownMetadataValue -Lines $gateLines -Label 'Verified At')
+    if ((Test-IsNullish $verifiedAt) -or $verifiedAt.ToLowerInvariant().Contains('pending')) { $items.Add('Verified At is not recorded') | Out-Null }
+    $gateState = Get-HardeningGateState -Path $gatePath -ProjectRoot $ProjectRoot
+    foreach ($concern in @($gateState.ConcernRows | Where-Object { Test-HardeningConcernBlocksClosure -Concern $_ -ProjectRoot $ProjectRoot })) {
+        $items.Add(("concern '{0}' has no recorded post-implementation evidence ({1} / {2})" -f $concern.Concern, $concern.EvidenceBasis, $concern.RuntimeEvidenceStatus)) | Out-Null
+    }
+    return @($items)
+}
+
 function Test-HardeningConcernBlocksClosure {
     param(
         [Parameter(Mandatory = $true)]
@@ -7472,9 +8219,13 @@ function Test-SpecrewReviewAuthorshipSourcePath {
     # paperwork. Kept deliberately identical in shape - if the two ever disagree, a session could
     # author code that this rule cannot see.
     param([Parameter(Mandatory)][AllowEmptyString()][string]$Path)
-    $p = ([string]$Path).Trim().Replace([char]92, [char]47)
+    # A path is classified exactly as given, never trimmed (feature 207 round 5 sweep): trimmed, a change under a
+    # top-level folder named " specs" read as specs/. A caller that parses free text trims where it parses.
+    # Nor rewritten: a backslash in a path git gave is part of a name, and 'specs\x.ps1' at the root is source. A caller
+    # holding a Windows file-system or free-text path converts it where it reads it (feature 207 round 5 sweep).
+    $p = [string]$Path
     while ($p.StartsWith('./')) { $p = $p.Substring(2) }
-    if ([string]::IsNullOrWhiteSpace($p)) { return $false }
+    if ([string]::IsNullOrEmpty($p)) { return $false }
     if ($p -match '(?i)^(specs|docs)/') { return $false }
     # Round-16 finding (DRIFT-199-I001-126): .github/ was non-source WHOLESALE, so a commit
     # touching only .github/workflows/publish.yml read as records-only and signoff reused a review
@@ -7501,7 +8252,9 @@ function Test-SpecrewReviewAuthorshipSourcePath {
 
 function Get-SpecrewReviewRecordPathMatch {
     param([Parameter(Mandatory)][AllowEmptyString()][string]$Path)
-    $p = ([string]$Path).Trim().Replace([char]92, [char]47)
+    # Classified exactly as given, never trimmed or rewritten (feature 207 round 5 sweep): a backslash in a path git gave
+    # is part of a name. The file-system callers convert where they read the path.
+    $p = [string]$Path
     while ($p.StartsWith('./')) { $p = $p.Substring(2) }
     if ($p -match '(?i)^specs/[^/]+/iterations/[^/]+/review\.md$') { return $p }
     return $null
@@ -7549,9 +8302,9 @@ function Write-SpecrewReviewAuthorshipObservation {
     # degraded, because a caller that does not say how it attributed cannot support a claim about
     # who wrote what.
     if ([string]::IsNullOrWhiteSpace($AttributionMode) -or $AttributionMode -cne 'exact-turn') { return }
-    $paths = @(@($ChangedPaths) | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) })
+    $paths = @(@($ChangedPaths) | Where-Object { -not [string]::IsNullOrEmpty([string]$_) })
     if ($paths.Count -eq 0) { return }
-    $reviewPaths = @($paths | ForEach-Object { Get-SpecrewReviewRecordPathMatch -Path $_ } | Where-Object { $null -ne $_ })
+    $reviewPaths =@($paths | ForEach-Object { Get-SpecrewReviewRecordPathMatch -Path $_ } | Where-Object { $null -ne $_ })
     $wroteSource = @($paths | Where-Object { Test-SpecrewReviewAuthorshipSourcePath -Path $_ }).Count -gt 0
     if ($reviewPaths.Count -eq 0 -and -not $wroteSource) { return }
 
@@ -7808,8 +8561,10 @@ function Get-SpecrewReviewCoverageState {
     # Source drift since the covered tree, on the ONE refined classification (machinery-aware,
     # execution-records-quiet, standard-artifacts-stale).
     if (-not (Get-Command -Name 'Get-ContinuousCoReviewReviewedStateDigest' -ErrorAction SilentlyContinue)) {
-        $digestHelper = Join-Path $ProjectRoot 'scripts/internal/continuous-co-review/reviewed-state-digest.ps1'
-        if (Test-Path -LiteralPath $digestHelper -PathType Leaf) { try { . $digestHelper } catch { $null = $_ } }
+        $digestHelper = $null
+        $engineInternal = Get-SpecrewEngineInternalRoot -ProjectRoot $ProjectRoot
+        if ($engineInternal) { $digestHelper = Join-Path $engineInternal 'continuous-co-review/reviewed-state-digest.ps1' }
+        if ($digestHelper -and (Test-Path -LiteralPath $digestHelper -PathType Leaf)) { try { . $digestHelper } catch { $null = $_ } }
     }
     if (Get-Command -Name 'Get-ContinuousCoReviewReviewedStateDigest' -ErrorAction SilentlyContinue) {
         try {
@@ -7829,8 +8584,10 @@ function Get-SpecrewReviewCoverageState {
     # Rounds remaining, from the ONE production counter - never a parallel reimplementation. The
     # engine ladder-loads from the project's own deployed bundle (or this repository's source).
     if (-not (Get-Command -Name 'Get-ReviewCampaignRoundBudgetState' -ErrorAction SilentlyContinue)) {
-        $engineLoad = Join-Path $ProjectRoot 'scripts/internal/continuous-co-review/_load.ps1'
-        if (Test-Path -LiteralPath $engineLoad -PathType Leaf) { try { . $engineLoad } catch { $null = $_ } }
+        $engineLoad = $null
+        $engineInternal = Get-SpecrewEngineInternalRoot -ProjectRoot $ProjectRoot
+        if ($engineInternal) { $engineLoad = Join-Path $engineInternal 'continuous-co-review/_load.ps1' }
+        if ($engineLoad -and (Test-Path -LiteralPath $engineLoad -PathType Leaf)) { try { . $engineLoad } catch { $null = $_ } }
     }
     if (Get-Command -Name 'Get-ReviewCampaignRoundBudgetState' -ErrorAction SilentlyContinue) {
         try {
@@ -7981,6 +8738,8 @@ function Write-SpecrewCoverageDeferralAuthorization {
         [Parameter(Mandatory)][string]$Response,
         [AllowNull()][string]$HostKind,
         [AllowNull()][string]$SourceEvent,
+        # 203 T004 (FR-021): the typed act's identity; a later deferral supersedes the held one with a recorded fact.
+        [AllowNull()][string]$TurnIdentity,
         [string]$NowUtc = ([DateTimeOffset]::UtcNow.ToString('o'))
     )
     if (-not (Get-Command -Name 'ConvertTo-SpecrewHumanAuthoritySourceEvent' -ErrorAction SilentlyContinue)) { return $null }
@@ -8010,6 +8769,17 @@ function Write-SpecrewCoverageDeferralAuthorization {
         current_tree_at_deferral = $(if ($null -ne $coverage) { [string]$coverage.current_tree } else { '' })
         source_drift_at_deferral = $(if ($null -ne $coverage) { [int]$coverage.source_drift_count } else { 0 })
         observed_at = $NowUtc
+        turn_identity = [string]$TurnIdentity
+    }
+    # 203 T004 (FR-021): the deferral used to overwrite with no record of what it replaced. With the act's identity, the
+    # same message is the same act, an older one arriving late keeps the newer, and a later one journals what it retires.
+    if ([IO.File]::Exists($path) -and (Get-Command Resolve-SpecrewTypedActSupersession -ErrorAction SilentlyContinue)) {
+        $existing = $null
+        try { $existing = Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json -Depth 8 -ErrorAction Stop } catch { $existing = $null }
+        $succession = Resolve-SpecrewTypedActSupersession -Existing $existing -TurnIdentity $TurnIdentity -NowUtc $NowUtc `
+            -JournalPath (Join-Path $root 'supersessions.jsonl') -FactType 'coverage-deferral'
+        if ($succession -cin @('same-act', 'keep-newer')) { return $existing }
+        if ($succession -ceq 'refused') { return $null }
     }
     $json = $fact | ConvertTo-Json -Depth 8
     if (Get-Command Write-SpecrewFileAtomic -ErrorAction SilentlyContinue) { Write-SpecrewFileAtomic -Path $path -Content $json }
@@ -8019,6 +8789,36 @@ function Write-SpecrewCoverageDeferralAuthorization {
         Clear-SpecrewQuestionUiPhraseObservation -ProjectRoot $ProjectRoot
     }
     return $fact
+}
+
+function Test-SpecrewAuthorizationSenderForUse {
+    # Feature 203 T013 (B5F-066; maintainer rulings 2026-11-12): the store readers in this file run the same check as the
+    # bootstrap store's (Test-SpecrewAuthorizationRecordSender): an authorization is used only when the human typed the
+    # message it came from. This file is loaded by the sync scripts without the bootstrap store, so the check is loaded on
+    # demand from the engine beside this file, or the installed module. A check that cannot be loaded refuses: an
+    # authorization whose sender cannot be confirmed is not used.
+    [OutputType([bool])]
+    param([Parameter(Mandatory)][string]$ProjectRoot, [AllowNull()]$Record, [AllowNull()][AllowEmptyString()][string]$Purpose)
+    if (-not (Get-Command Test-SpecrewAuthorizationRecordSender -ErrorAction SilentlyContinue)) {
+        # Iteration review round C, finding 1: the check is loaded through the pin-aware loader beside this file
+        # (Import-SpecrewAuthorizationSenderCheck): a configured live-engine pin is its only source, and an unusable pin, or
+        # a loader that cannot be found, resolves none.
+        $liveEnginePath = Join-Path $PSScriptRoot 'live-engine-resolution.ps1'
+        try {
+            if (-not (Get-Command Import-SpecrewAuthorizationSenderCheck -ErrorAction SilentlyContinue) -and (Test-Path -LiteralPath $liveEnginePath -PathType Leaf)) { . $liveEnginePath }
+            if (Get-Command Import-SpecrewAuthorizationSenderCheck -ErrorAction SilentlyContinue) { $null = Import-SpecrewAuthorizationSenderCheck -ProjectRoot $ProjectRoot }
+        }
+        catch { $null = $_ }
+    }
+    if (-not (Get-Command Test-SpecrewAuthorizationRecordSender -ErrorAction SilentlyContinue)) {
+        $what = if ([string]::IsNullOrWhiteSpace($Purpose)) { 'approval' } else { $Purpose }
+        $pinned = Test-Path -LiteralPath (Join-Path $ProjectRoot '.specrew/runtime/live-engine.json') -PathType Leaf
+        $text = if ($pinned) { "Specrew: this {0} was not used, because the reviewed engine this project is pinned to cannot confirm that you typed it (the pinned copy has no such check, or cannot be used). Nothing else changed. The crew can move the pin to a reviewed commit that has the check (scripts/internal/live-engine-pin.ps1); ask it to, then type the line again in the terminal session." }
+        else { "Specrew: this {0} was not used, because Specrew could not load the check that confirms you typed it. Nothing else changed. Run 'specrew update' (or reinstall Specrew), then type the line again in the terminal session." }
+        try { [Console]::Error.WriteLine(($text -f $what)) } catch { $null = $_ }
+        return $false
+    }
+    return [bool](Test-SpecrewAuthorizationRecordSender -ProjectRoot $ProjectRoot -Record $Record -Purpose $Purpose)
 }
 
 function Get-SpecrewCoverageDeferralAuthorization {
@@ -8037,6 +8837,8 @@ function Get-SpecrewCoverageDeferralAuthorization {
     if ([string]$fact.fact_type -cne 'coverage-deferral' -or [string]$fact.authority_kind -cne 'human') { return $null }
     if ([string]$fact.response_hash -cne (Get-SpecrewCoverageAuthorityHash -Text ([string]$fact.verdict_text))) { return $null }
     if (-not [bool](Test-SpecrewCoverageDeferralPhrase -Text ([string]$fact.verdict_text)).Matched) { return $null }
+    # Feature 203 T013 (B5F-066): used only when the human typed it.
+    if (-not (Test-SpecrewAuthorizationSenderForUse -ProjectRoot $ProjectRoot -Record $fact -Purpose 'coverage deferral')) { return $null }
     return $fact
 }
 
@@ -8163,6 +8965,31 @@ function Add-SpecrewSealJournalEvent {
             Add-Content -LiteralPath $journal -Encoding UTF8
     }
     catch { $null = $_ }
+}
+
+function Invoke-SpecrewCloseoutDashboardRedraw {
+    # Feature 206 T035 (FR-017, bug list item 41, design D3-a): the closeout sync draws the iteration dashboard when the
+    # retro -> iteration-closeout crossing opens, before the verdict. The capture redraws it after its mirrors have
+    # moved the records to complete, so the sealed snapshot shows what the verdict accepted. specrew-where.ps1 sits in
+    # the module's scripts/ folder, three levels above this file in both the module and the source tree. Throws when it
+    # cannot be found or fails; the caller warns and seals anyway.
+    param(
+        [Parameter(Mandatory)][string]$ProjectRoot,
+        [Parameter(Mandatory)][string]$IterationDirectory,
+        [AllowNull()][string]$Feature,
+        [AllowNull()][string]$Iteration
+    )
+    $candidates = @(Join-Path (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSScriptRoot))) 'scripts/specrew-where.ps1')
+    if (-not [string]::IsNullOrWhiteSpace($env:SPECREW_MODULE_PATH)) { $candidates += Join-Path $env:SPECREW_MODULE_PATH 'scripts/specrew-where.ps1' }
+    $whereScript = @($candidates | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1)
+    if ($whereScript.Count -eq 0) { throw 'specrew-where.ps1 was not found beside this module' }
+    $whereArgs = @('-ProjectPath', $ProjectRoot, '-OutputPath', (Join-Path $IterationDirectory 'dashboard.md'), '-CaptureKind', 'iteration-closeout', '-NoColor')
+    if (-not [string]::IsNullOrWhiteSpace($Feature)) { $whereArgs += @('-FeatureId', $Feature) }
+    if (-not [string]::IsNullOrWhiteSpace($Iteration)) { $whereArgs += @('-IterationNumber', $Iteration) }
+    & pwsh -NoProfile -ExecutionPolicy Bypass -File $whereScript[0] @whereArgs *>&1 | Out-Null
+    $whereExit = $LASTEXITCODE
+    $global:LASTEXITCODE = 0
+    if ($whereExit -ne 0) { throw ("specrew-where exited with code {0}" -f $whereExit) }
 }
 
 function Invoke-SpecrewCloseoutSeal {
@@ -8355,6 +9182,23 @@ function Resolve-SpecrewModuleInternalDirectory {
         [string]$ExtensionScriptsRoot = $PSScriptRoot,
         [AllowNull()][object[]]$InstalledModules
     )
+
+    # Feature 203 T002 (DA-8): a configured live-engine pin is the only source; an unusable one resolves nothing.
+    $liveEngineHelper = Join-Path $PSScriptRoot 'live-engine-resolution.ps1'
+    if (Test-Path -LiteralPath $liveEngineHelper -PathType Leaf) {
+        if (-not (Get-Command Resolve-SpecrewLiveEngineInternalRoot -ErrorAction SilentlyContinue)) { . $liveEngineHelper }
+        $liveEngine = Resolve-SpecrewLiveEngineInternalRoot -ProjectRoot $ProjectRoot
+        if ([bool]$liveEngine.Pin.Configured) {
+            if ([bool]$liveEngine.Refused) { return $null }
+            $pinned = [string]$liveEngine.Root
+            if ((Test-Path -LiteralPath (Join-Path $pinned 'session-management.ps1') -PathType Leaf) -and
+                (Test-Path -LiteralPath (Join-Path $pinned 'feature-claims.ps1') -PathType Leaf)) { return $pinned }
+            return $null
+        }
+    }
+    elseif (Test-Path -LiteralPath (Join-Path $ProjectRoot '.specrew/runtime/live-engine.json') -PathType Leaf) {
+        return $null   # a pin record with the helper missing resolves nothing (T002 round 5, finding 3)
+    }
 
     $candidates = [System.Collections.Generic.List[string]]::new()
     if (-not [string]::IsNullOrWhiteSpace($env:SPECREW_MODULE_PATH)) { $candidates.Add((Join-Path $env:SPECREW_MODULE_PATH 'scripts/internal')) }
@@ -8608,8 +9452,12 @@ function Test-SpecrewLifecycleExecutionRecordPath {
         [Parameter(Mandatory)][AllowEmptyString()][string]$Path,
         [AllowNull()][AllowEmptyString()][string]$FeatureId
     )
-    if ([string]::IsNullOrWhiteSpace($Path) -or [string]::IsNullOrWhiteSpace($FeatureId)) { return $false }
-    $normalized = ([string]$Path).Replace([char]92, [char]47).Trim().Trim('/')
+    if ([string]::IsNullOrEmpty($Path) -or [string]::IsNullOrWhiteSpace($FeatureId)) { return $false }
+    # The path is classified exactly as given, never trimmed of spaces (feature 207 round 5 sweep): trimmed, a change
+    # under a top-level folder named " specs" read as the active feature's records.
+    # Nor rewritten '\' -> '/': a backslash in a path git gave is part of a name, and the root file
+    # 'specs\<feature>\review.md' read as the feature's record (feature 207 round 5 sweep).
+    $normalized = ([string]$Path).Trim('/')
     $featurePrefix = 'specs/' + $FeatureId.Trim().Trim('/') + '/'
     if (-not $normalized.StartsWith($featurePrefix, [System.StringComparison]::OrdinalIgnoreCase)) { return $false }
 
@@ -8628,19 +9476,26 @@ function Test-SpecrewLifecycleExecutionRecordPath {
         'drift-log.md', 'state.md', 'tasks-progress.yml',
         'review.md', 'reviewer-index.md', 'code-map.md', 'coverage-evidence.md', 'dependency-report.md', 'review-diagrams.md',
         'dashboard.md', 'security-surface.md',
-        'review-signoff.md', 'retro.md'
+        'review-signoff.md', 'review-signoff-listing.json', 'retro.md'
     )
     $comparison = [System.StringComparison]::OrdinalIgnoreCase
     foreach ($name in $recordFiles) {
         if ($relative.Equals($name, $comparison)) { return $true }
     }
-    if ($relative.StartsWith('closeout', $comparison) -and $relative -notmatch '/') { return $true }
+    # Round 2 of 203 iteration 002's review (finding-7a5e1b6f01a5008d): a closeout* name and the descendants of quality/,
+    # checklists/, dashboards/ and gates/ are records only when they are a record KIND, the document and data forms the
+    # lifecycle writes there. Anything else is source wherever it sits (a script under quality/ can run). This list is for
+    # places where nothing executes data files; do not copy it to a place where a .yml or .json is an agent definition or
+    # hook settings. The gate's fallback copy of this function holds the same list (records-only-source-repo-narrowed
+    # holds the two bodies equal).
+    $recordKind = [IO.Path]::GetExtension($relative).ToLowerInvariant() -cin @('.md', '.markdown', '.txt', '.rst', '.adoc', '.json', '.jsonl', '.yml', '.yaml')
+    if ($relative.StartsWith('closeout', $comparison) -and $relative -notmatch '/') { return $recordKind }
 
     # workshop/ IS DELIBERATELY ABSENT (maintainer ruling, 2026-08-11): the workshop holds the binding
     # standard the implementation is judged against - INPUT by the ruling's own test. An allowlist is
     # safe because omissions nag; that safety is void for any entry wrongly included.
     foreach ($directory in @('quality/', 'checklists/', 'dashboards/', 'gates/')) {
-        if ($relative.StartsWith($directory, $comparison)) { return $true }
+        if ($relative.StartsWith($directory, $comparison)) { return $recordKind }
     }
     return $false
 }
@@ -8681,14 +9536,16 @@ function Get-SpecrewReviewedTreeSourceDrift {
 
     $changed = @()
     try {
-        $output = & git -C $ProjectRoot diff --name-only $CitedTreeId $CurrentTreeId 2>$null
-        if ($LASTEXITCODE -ne 0) {
+        # NUL-separated, through the shared reader, and no path is trimmed (feature 207 round 5 sweep, group #6): read as
+        # lines, a records-only change whose name git quotes missed the records exemptions and counted as source.
+        $diffRun = Invoke-SpecrewGitNulRecords -ProjectRoot $ProjectRoot -Arguments @('diff', '--name-only', '-z', $CitedTreeId, $CurrentTreeId)
+        if (-not $diffRun.Ok) {
             # The reviewed tree is a dangling object - written by the digest, never committed, and
             # collectable. Once it is gone, what changed cannot be established, and the honest answer is
             # that the citation can no longer be checked rather than that it is fine.
             return [pscustomobject]@{ comparable = $false; changed = @(); source = @(); reason = 'reviewed-tree-not-in-object-store' }
         }
-        $changed = @(@($output) | ForEach-Object { [string]$_ } | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+        $changed = @($diffRun.Records)
     }
     catch {
         return [pscustomobject]@{ comparable = $false; changed = @(); source = @(); reason = 'diff-failed' }
@@ -8713,7 +9570,7 @@ function Get-SpecrewReviewedTreeSourceDrift {
             $path = $_
             if (Test-SpecrewReviewAuthorshipSourcePath -Path $path) { return $true }
             if ($null -ne $activeFeaturePrefix -and
-                ([string]$path).Replace([char]92, [char]47).StartsWith($activeFeaturePrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
+                ([string]$path).StartsWith($activeFeaturePrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
                 return (-not (Test-SpecrewLifecycleExecutionRecordPath -Path $path -FeatureId $activeFeature))
             }
             return $false
@@ -8727,8 +9584,10 @@ function Get-SpecrewReviewCurrentTreeId {
     param([Parameter(Mandatory)][string]$ProjectRoot)
     try {
         if (-not (Get-Command -Name 'Get-ContinuousCoReviewReviewedStateDigest' -ErrorAction SilentlyContinue)) {
-            $helper = Join-Path $ProjectRoot 'scripts/internal/continuous-co-review/reviewed-state-digest.ps1'
-            if (Test-Path -LiteralPath $helper -PathType Leaf) { . $helper }
+            $helper = $null
+            $engineInternal = Get-SpecrewEngineInternalRoot -ProjectRoot $ProjectRoot
+            if ($engineInternal) { $helper = Join-Path $engineInternal 'continuous-co-review/reviewed-state-digest.ps1' }
+            if ($helper -and (Test-Path -LiteralPath $helper -PathType Leaf)) { . $helper }
         }
         if (-not (Get-Command -Name 'Get-ContinuousCoReviewReviewedStateDigest' -ErrorAction SilentlyContinue)) { return '' }
         $state = Get-ContinuousCoReviewReviewedStateDigest -RepoRoot $ProjectRoot
@@ -8828,7 +9687,11 @@ function Get-SpecrewReviewRunCandidates {
             if ([string]$result.validation -cne 'valid') { continue }
             $sourceCount = $null
             if ($result.PSObject.Properties['examined_paths']) {
-                $declared = @(@($result.examined_paths) | ForEach-Object { [string]$_ } | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+                # A reviewer's declared paths are free text: trimmed here, where they are parsed, since the shared
+                # classifiers take a path exactly as given (feature 207 round 5 sweep).
+                # ...and a backslash in them, as a reviewer may write a Windows path, is converted here too: the shared
+                # classifiers no longer rewrite (feature 207 round 5 sweep).
+                $declared = @(@($result.examined_paths) | ForEach-Object { ([string]$_).Trim().Replace([char]92, [char]47) } | Where-Object { -not [string]::IsNullOrEmpty($_) })
                 # Round-13 finding (DRIFT-199-I001-122): a PRESENT empty list is declared ZERO coverage.
                 if (@($declared).Count -eq 0) { continue }
                 $sourceCount = @($declared | Where-Object { Test-SpecrewDerivedCoverageSourcePath -Path $_ }).Count

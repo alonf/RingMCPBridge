@@ -126,7 +126,35 @@ try {
     $rel = 'scripts/internal/continuous-co-review/worktree-navigator.ps1'
     $navFn = 'Invoke-ContinuousCoReviewWorktreeNavigator'
 
-    $logicPath = Resolve-CoReviewNavigatorLogicPath -ProjectRoot $projectRoot -Rel $rel
+    # Feature 203 T002 (DA-8): a configured live-engine pin is the only source of the navigator logic. An unusable
+    # pin loads nothing and stops visibly: the human must act, and a silent fall back to the project tree would
+    # let unreviewed review code run.
+    $logicPath = $null
+    $liveEngine = $null
+    $liveEnginePath = Join-Path $PSScriptRoot 'live-engine-resolution.ps1'
+    if (Test-Path -LiteralPath $liveEnginePath -PathType Leaf) {
+        . $liveEnginePath
+        $liveEngine = Resolve-SpecrewLiveEngineInternalRoot -ProjectRoot $projectRoot
+    }
+    elseif (-not [string]::IsNullOrWhiteSpace($projectRoot) -and (Test-Path -LiteralPath (Join-Path $projectRoot '.specrew/runtime/live-engine.json') -PathType Leaf)) {
+        # A pin record with the helper missing is a configured pin this provider cannot resolve, not "no pin"
+        # (T002 round 5, finding 3).
+        Write-CoReviewNavigatorTrace -ProjectRoot $projectRoot -Action 'refused' -Reason 'live-engine pin unusable: helper-unavailable'
+        if ($isStop) { Write-Output ("<<<SPECREW-STOP-BLOCK>>>`n" + 'Specrew could not load its reviewed engine for this project, so it recorded nothing from this turn. The engine that ran is missing its pin helper (live-engine-resolution.ps1), so it cannot find the pinned copy. Your earlier approvals and answers are unchanged. To fix it, the crew can re-create the pinned copy with scripts/internal/live-engine-pin.ps1. Should it do that?') }
+        exit 0
+    }
+    if ($null -ne $liveEngine -and [bool]$liveEngine.Pin.Configured) {
+        if ([bool]$liveEngine.Refused) {
+            Write-CoReviewNavigatorTrace -ProjectRoot $projectRoot -Action 'refused' -Reason ('live-engine pin unusable: ' + [string]$liveEngine.Pin.Reason)
+            if ($isStop) { Write-Output ("<<<SPECREW-STOP-BLOCK>>>`n" + (Get-SpecrewLiveEngineRefusalMessage -Pin $liveEngine.Pin)) }
+            exit 0
+        }
+        $pinned = Join-Path ([string]$liveEngine.Root) ($rel -replace '^scripts/internal/', '')
+        if (Test-Path -LiteralPath $pinned -PathType Leaf) { $logicPath = $pinned }
+    }
+    else {
+        $logicPath = Resolve-CoReviewNavigatorLogicPath -ProjectRoot $projectRoot -Rel $rel
+    }
     if ([string]::IsNullOrWhiteSpace($logicPath)) {
         # Diagnosable degrade (NOT a silent dead provider): WARN (diagnostic) + a VISIBLE note + a durable
         # trace, so a dark navigator is OBSERVABLE this time (D-197-I009-001: it was stderr-silent for days).
@@ -143,6 +171,28 @@ try {
         Write-Output "[co-review] navigator is DARK — continuous co-review is NOT running ($navFn undefined; the deployed provider likely drifted from source). The signoff-gate floor still applies; re-sync the deployed mirror to restore auto-review."
         exit 0
     }
+
+    # Feature 207 E86: name the human authority store before the navigator reads it (the stop surface's typed stop lines,
+    # the escalation latch's typed turn). A deployed engine has no store beside it, and whatever is there is the project
+    # tree's. Candidates in order - the pin's store, the source-repository layout this provider sits in, SPECREW_MODULE_PATH,
+    # the installed module - each taken only when its final path lies outside the project, so a planted copy that looks like
+    # the source repository, or a pin record pointing into the project, is passed over. With none, no root is set and an
+    # engine inside the project refuses as authority-store-unavailable.
+    try {
+        if (-not (Get-Command -Name 'Select-ContinuousCoReviewHumanAuthorityStoreRoot' -ErrorAction SilentlyContinue)) {
+            . (Join-Path (Split-Path -Parent $logicPath) 'human-authority-store-root.ps1')
+        }
+        $storeRootCandidates = [System.Collections.Generic.List[string]]::new()
+        if ($null -ne $liveEngine -and [bool]$liveEngine.Pin.Configured -and -not [string]::IsNullOrWhiteSpace([string]$liveEngine.Root)) {
+            $storeRootCandidates.Add((Join-Path ([string]$liveEngine.Root) 'bootstrap'))
+        }
+        $sourceRepoRoot = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSScriptRoot))
+        if (-not [string]::IsNullOrWhiteSpace($sourceRepoRoot)) { $storeRootCandidates.Add((Join-Path $sourceRepoRoot 'scripts/internal/bootstrap')) }
+        if (-not [string]::IsNullOrWhiteSpace($env:SPECREW_MODULE_PATH)) { $storeRootCandidates.Add((Join-Path $env:SPECREW_MODULE_PATH 'scripts/internal/bootstrap')) }
+        foreach ($installedCandidate in @(Get-ContinuousCoReviewInstalledStoreRootCandidates)) { $storeRootCandidates.Add($installedCandidate) }
+        Set-ContinuousCoReviewHumanAuthorityStoreRoot -BootstrapDirectory ([string](Select-ContinuousCoReviewHumanAuthorityStoreRoot -ProjectRoot $projectRoot -Candidates $storeRootCandidates.ToArray()))
+    }
+    catch { Write-CoReviewNavigatorTrace -ProjectRoot $projectRoot -Action 'store-root-unset' -Reason ([string]$_.Exception.Message) }
 
     # Optional config scalar: the co-review timeout (mirrors co_review_gate_enforcement). Read best-effort
     # from .specrew config if present; else the navigator's safe default applies.
