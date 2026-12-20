@@ -7,7 +7,7 @@
 **Tasks Remaining**: (none)
 **In Progress**: RV
 **Baseline Ref**: 77cf043430f17fac8583cd66f00683b0767cd8da
-**Updated**: 2026-12-20T15:40:57Z
+**Updated**: 2026-12-20T19:11:56Z
 
 ## Execution Summary
 
@@ -26,7 +26,13 @@ Claude reviewed commit `32649f2` in campaign cmp-001-ring-mcp-bridge-i004, run r
 
 The reviewer covered control and Disarm checks, the owner confirmation routes, part of the Arm dispatch path and audit integrity. Remaining review includes outbox claim and completion idempotency, connector command handling and late results, light execution and auto-off, audit archive delivery and alerts, administrative rights and audit search, and the tests. Also confirm the dependency and field evidence identified above.
 
-The 14 December reset supplied two rounds. The 14 December review of fdee58c and this review used both. A further independent round needs fresh human approval for an allowance reset. The two field deferrals confer no such approval.
+The 14 December reset supplied two rounds. The 14 December review of fdee58c and this review used both. At that point a further independent round required a fresh allowance reset. The two field deferrals confer no such approval.
+
+### RV and RW · 20 December 2026 · pre-dispatch outcomes
+
+Alon authorized reset-d1d9561f957cb5981508 for 004 only. Claude completed risk-based review run-20261220-184546160-8ab3c3a3 against 091eb2b. All six checks exited zero. One minor finding, finding-bd69b607548b5c1a, concerned FR-024 and FR-035. The 14 examined paths did not include outbox claims, migrations, delivery of Arm notices, administrative revocation or paging, page rendering or the D01 harness.
+
+The [reproduction and fix](quality/quality-evidence.md#rw--pre-dispatch-outcome-accuracy) address a known failure before dispatch. Independent verification of this change remains pending. Keep V02 and V03 deferred, SC-002 failed and release on hold. The original plan remains frozen.
 
 <!-- >>> specrew-managed escalation-state >>> -->
 ## Repair Escalation
@@ -46,15 +52,15 @@ The 14 December reset supplied two rounds. The 14 December review of fdee58c and
 <!-- >>> specrew-managed resume-report >>> -->
 ## Resume Report
 
-- **Timestamp**: 2026-12-18T19:42:02Z
+- **Timestamp**: 2026-12-20T19:11:56Z
 - **Mode**: continue
 - **Status**: ready
 - **Last Completed Task**: RW
-- **Next Suggested Task**: V02
+- **Next Suggested Task**: RV
 - **Next Recovery Action**: (none)
-- **In-Progress Tasks**: V02, V03, RV
+- **In-Progress Tasks**: RV
 - **Remaining Tasks**: (none)
 - **Repair Escalation**: inactive
-- **Blockers**: V02 field evidence remains incomplete, V03 failed SC-002 and RV needs independent verification. Await the owner decision on proposed carryover and a fixed Specrew version before final review.
+- **Blockers**: RV awaits independent verification. The maintainer deferred V02 and V03 without accepting recovery.
 - **Salvageable Tasks**: n/a
 <!-- <<< specrew-managed resume-report <<< -->

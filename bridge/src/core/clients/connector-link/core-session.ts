@@ -223,13 +223,20 @@ export class CoreSession {
     current: () => boolean,
     signal: AbortSignal,
   ): Promise<ArmOutcome> {
-    if (
-      !this.supportsControl(cmd.action) ||
-      !(await this.#activeKey()) ||
-      !(await authorized()) ||
-      !current()
-    )
+    if (!this.supportsControl(cmd.action)) return "not_done";
+    // Key lookup failures are already logged by #checkKey. No command has left the core.
+    if (!(await this.#activeKey().catch(() => false))) return "not_done";
+    try {
+      if (!(await authorized()) || !current()) return "not_done";
+    } catch (error) {
+      this.#logger.error(
+        "connector_link_control_check_failed",
+        undefined,
+        error,
+      );
       return "not_done";
+    }
+    // Keep the send outside the catch. A failed send may have reached the home.
     const command = this.#armActions.includes(RESULT_ACK_CAPABILITY)
       ? { ...cmd, ack_result: true as const }
       : cmd;

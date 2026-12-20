@@ -388,3 +388,13 @@ was not explained by the tests. No deferral had been authorized on 18 December.
 ## Field dispositions · 20 December 2026
 
 Alon deferred V02 and V03 to the 005 backlog on 20 December 2026. Review approval, closeout and starting 005 remain unauthorized. See the [decision packet](../closeout-proposal.md). The production audit on the beta43 checkout at `ad24082` returned zero advisories. A focused Vitest run of the eight [local suites](../coverage-evidence.md) plus migrations and Disarm reported 58 passed and 19 skipped. Those checks do not supply missing field observations or establish recovery.
+
+## RW · Pre-dispatch outcome accuracy
+
+On 20 December 2026 Claude reported finding-bd69b607548b5c1a on 091eb2b. A failed key lookup or authorization callback could produce an unknown outcome before sending any command. FR-024 requires accurate command outcomes. FR-035 requires an accurate audit.
+
+In 6b927b6 the [interactive and automatic simulated Arm tests](../../../../../bridge/test/host/interactive-arm.test.ts) failed with unknown in both the command row and its audit entry. The simulated home received no Arm call. The [session check](../../../../../bridge/src/core/clients/connector-link/core-session.ts) now returns not_done on either failure. The send remains outside the pre-dispatch handler. The two regression tests and the existing disconnect and eventual-receipt test passed. The latter retained unknown after dispatch with a late done receipt and one home call. No live operation ran.
+
+TypeScript passed. Vitest with coverage and four workers ran against SQLite, temporary loopback SQL Server 2022 Developer CU14 and Azurite 3.37.0 with OpenSSL 3.5.9. All 138 files passed, with 2,039 tests passing, zero failures and 22 skips. Lines reached 95.10% (9,106/9,575) and branches 87.79% (6,070/6,914). Both temporary services were removed.
+
+The skips were 12 missing-SQL guards, three missing-OpenSSL guards, five baseline checks, the private recorded-media fixture and the Windows-excluded permissions check. A separate schemas:check run against 77cf043 passed all 87 tests including the five baseline checks. Counts overlap. These local results establish neither independent approval nor recovery of the V03 press.
