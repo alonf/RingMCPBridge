@@ -23,7 +23,7 @@
 ## Summary
 
 **Total drift events**: 11
-**Resolution rate**: 8/11 dispositions recorded. DRIFT-004-09 through DRIFT-004-11 remain open for client error mapping, LOW push descriptions and doorbell recovery. Independent verification of the lockout alert changes passed. Live Arm verification remains pending.
+**Resolution rate**: 9/11 dispositions recorded. DRIFT-004-09 and DRIFT-004-10 await disposition. DRIFT-004-11 is deferred and unresolved. Independent verification of the lockout alert changes passed. Live Arm verification remains pending.
 **Specification drift**: DRIFT-004-02 amends FR-023 and FR-030 for Away to Home. DRIFT-004-08 clarifies FR-028 and FR-035 for undelivered lockout notices.
 
 ## Events
@@ -114,7 +114,7 @@
 - **Investigation** — Azure reported image tag `77cf043`. The [ingest logic](../../../../bridge/src/connector/managers/ingest/ingest.ts) in that revision and in the current tree skips community push and history for camera events covered by an active pairing. Those rely on signed callbacks. For other cameras, [history mapping](../../../../bridge/src/connector/access/ring-adapter/ring-mapping.ts) requires a usable identifier and time. [Direct history](../../../../bridge/src/connector/access/ring-adapter/direct-history.ts) can expose rows using alternate identifiers. The live connector revision, pairing, effective rule, upstream identifier and callback or catch-up outcome for this press have not been verified. These are investigation paths only.
 - **Second client** — Claude independently reached the same end sequence and confirmed the missing doorbell. Its cursor resumed at the next sequence without an epoch change. In revision `77cf043`, a new connector session makes catch-up due on the next scheduler check. A summary covering the time of the press does not establish that a camera history scan succeeded.
 - **Follow-up** — Roughly six hours later Claude reported no further doorbell entry. A different filter name and incomplete LOW coverage leave additional summaries unverified. A recovery group containing a HIGH event inherits HIGH priority in the deployed revision.
-- **Resolution** — Open. Finish the tail check across all priorities. Correlate the press privately with the connector's source selection, callback receipt or camera history checkpoint, outbox and core append outcome. Preserve household rules and deduplication across sources.
+- **Resolution** — Deferred by Alon on 20 December 2026. [Maintainer decision](../../../../.squad/decisions.md#2026-12-20--iteration-004-field-deferrals). SC-002 failed and remains unaccepted. The 13:10:05 UTC callback is uncorrelated. The cause remains unproven. Codex owns the [first-priority 005 regression and repair](../../iteration-005-seed.md#required-deterministic-regression). Finish the tail check across all priorities. Correlate the press privately with the connector's source selection, callback receipt or camera history checkpoint, outbox and core append outcome. Preserve household rules and deduplication across sources.
 - **Class closure**: NONE — On 16 December 105 local tests passed across history normalization, Ring mapping, ingest, event management and cursor reads. These do not demonstrate recovery of this live press. A regression should exercise the identified failure during core downtime and require exactly one readable HIGH doorbell and correct recovery summary coverage when late.
 
 ### Resolution Strategies (Unused)

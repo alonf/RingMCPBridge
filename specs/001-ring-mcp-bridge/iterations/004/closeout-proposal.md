@@ -1,14 +1,14 @@
 # Iteration 004 · Decision packet
 
-Prepared 16 December 2026 against field evidence at `ec2555e`. The iteration is executing. Of 13 tasks, 10 are done and three remain in progress. No scope change is recorded as approved. The estimate totals 42 points, including 6 for the three open tasks. Actual effort was not recorded, so delivered points and estimation variance are unknown.
+Field evidence at `ec2555e`. Alon deferred V02 and V03 to the 005 backlog on 20 December 2026. Review approval, closeout and starting 005 remain unauthorized. [Maintainer decision](../../../../.squad/decisions.md#2026-12-20--iteration-004-field-deferrals). The 42 planned points cover 10 completed tasks (36), two deferred tasks (3) and RV in progress (3). Actual effort is unknown.
 
-## Proposed dispositions
+## Task dispositions
 
-| Task and owner | Evidence and gap | Recommendation pending approval |
+| Task and owner | Evidence and gap | Disposition on 20 December |
 | --- | --- | --- |
-| V02 · Codex · 2 points | The unattended week, SMS timing and partial November invoice have evidence. The reported 10 HIGH and 9 MEDIUM samples lack raw per-event reconciliation. T049 lacks paired visible times and the field processing p95. T056 lacks proof of actual alert email receipt. T061 lacks the simultaneous end-of-soak clock check. | Propose moving only the missing verification to 005. Preserve the original thresholds. Keep historical unknowns separate from new measurements. Do not award a pass for the missing observations. |
-| V03 · Codex · 1 point | **SC-002 failed.** Ring history confirms the known HIGH doorbell at 2026-12-16 09:03:44 UTC. Neither client recovered it. The 13:10:05 UTC callback remains uncorrelated. The independent retained-ID comparison is incomplete. | Propose carrying the unresolved recovery defect, deterministic reproduction, fix and verification to 005 as first priority. Preserve the failed result in 004. Recovery is unaccepted and the cause remains unknown. |
-| RV · Claude · 3 points | The RW review at `fdee58c` predates the field observations and dependency updates. The 18 December production recheck found zero advisories. See [field triage](quality/field-triage.md) and [verification](coverage-evidence.md). | Retain in 004. Require independent verification of the updated dependencies and field dispositions. Obtain the owner decision on the two remaining field gaps before final review. |
+| V02 · Codex · 2 points | The unattended week, SMS timing and partial November invoice have evidence. The reported 10 HIGH and 9 MEDIUM samples lack raw per-event reconciliation. T049 lacks paired visible times and the field processing p95. T056 lacks proof of actual alert email receipt. T061 lacks the simultaneous end-of-soak clock check. | Deferred only the missing verification to the 005 backlog. Preserve the original thresholds. Keep historical unknowns separate from new measurements. Do not award a pass for the missing observations. |
+| V03 · Codex · 1 point | **SC-002 failed.** Ring history confirms the known HIGH doorbell at 2026-12-16 09:03:44 UTC. Neither client recovered it. The 13:10:05 UTC callback remains uncorrelated. The independent retained-ID comparison is incomplete. | Deferred to the 005 backlog as first priority for deterministic reproduction, repair and verification. Preserve the failed result in 004. Recovery is unaccepted and the cause remains unknown. |
+| RV · Claude · 3 points | The RW review at `fdee58c` predates the field observations and dependency updates. The 18 December production recheck found zero advisories. See [field triage](quality/field-triage.md) and [verification](coverage-evidence.md). | Retain in 004. Require independent verification of the updated dependencies and field dispositions. The owner decided both field dispositions. Review sign-off remains pending. |
 
 See the [review](review.md), [field results](quality/quality-evidence.md), [audit](dependency-report.md) and [005 candidate backlog](../../iteration-005-seed.md). DRIFT-004-09 and DRIFT-004-10 remain proposed follow-ups alongside delivery tracing and subscription health. The recovery failure takes priority over those improvements.
 
@@ -16,7 +16,7 @@ See the [review](review.md), [field results](quality/quality-evidence.md), [audi
 
 The two consumers resumed their saved cursors. Dot reached its end through an unfiltered traversal. Claude checked independent filtered traversals. The LOW summary accounted for six late entries. It did not account for the missing press. A later HIGH press worked online. A timestamp discrepancy between Ring history and the live event remains unexplained. No inference about pairing, routing or connector behavior has been accepted as a root cause.
 
-The missed delivery prevents an unqualified reliability claim. No deployment or release is part of this proposal. Any approved deferral must retain the requirement, rationale, named owner, acceptance check and recorded human decision. Until that happens the original tasks remain open.
+The missed delivery prevents an unqualified reliability claim. No deployment or release is part of this proposal. The [task ledger](tasks-progress.yml) records both deferrals. Codex owns the follow-up work and Claude reviews the evidence independently.
 
 ## Retrospective inputs for the later ceremony
 

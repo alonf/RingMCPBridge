@@ -1,7 +1,7 @@
 schema: "v1"
 feature: "001-ring-mcp-bridge"
 iteration: "004"
-updated_at: "2026-12-16T17:26:22Z"
+updated_at: "2026-12-20T15:24:34Z"
 tasks:
   D01:
     title: "Prove protected fresh sign-in and synthetic PIN input in Dot"
@@ -47,16 +47,16 @@ tasks:
     blocked_reason: ""
   V02:
     title: "Collect original V02 field evidence"
-    status: "in-progress"
+    status: "deferred"
     started_at: "2026-12-13T03:56:39.3212298Z"
     completed_at: ""
-    blocked_reason: ""
+    blocked_reason: "Alon Fliess, 2026-12-20, rmb-i004-field-deferrals — Deferred to the 005 backlog. Carry only missing timing, actual alert email receipt and clock evidence under the original criteria."
   V03:
     title: "Measure ChatGPT and Claude catch-up independently after an owner-scheduled restart"
-    status: "in-progress"
+    status: "deferred"
     started_at: "2026-12-16T09:02:17.763Z"
     completed_at: ""
-    blocked_reason: ""
+    blocked_reason: "Alon Fliess, 2026-12-20, rmb-i004-field-deferrals — Deferred to the 005 backlog. SC-002 failed and remains unaccepted. DRIFT-004-11 is first priority. Reproduce, fix and verify recovery."
   V04:
     title: "Exercise 64-stream saturation and exact 32 MiB clip acceptance"
     status: "done"

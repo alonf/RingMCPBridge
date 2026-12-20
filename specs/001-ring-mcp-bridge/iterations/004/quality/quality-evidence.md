@@ -383,4 +383,8 @@ checked the empty-only bypass constraint and heartbeat and history compatibility
 the iteration baseline. No scanner output changed. Independent verification is pending.
 
 V02 remains partial and V03 retains the SC-002 failure. The absence of the known HIGH event
-was not explained by the tests. No task has been deferred and no release is authorized.
+was not explained by the tests. No deferral had been authorized on 18 December.
+
+## Field dispositions · 20 December 2026
+
+Alon deferred V02 and V03 to the 005 backlog on 20 December 2026. Review approval, closeout and starting 005 remain unauthorized. See the [decision packet](../closeout-proposal.md). The production audit on the beta43 checkout at `ad24082` returned zero advisories. A focused Vitest run of the eight [local suites](../coverage-evidence.md) plus migrations and Disarm reported 58 passed and 19 skipped. Those checks do not supply missing field observations or establish recovery.

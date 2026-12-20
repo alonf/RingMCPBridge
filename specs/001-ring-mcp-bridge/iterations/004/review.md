@@ -4,7 +4,7 @@
 **Reviewed**: 2026-12-16
 **Overall Verdict**: needs-rework
 
-This is a review proposal. The owner has not approved any deferral or accepted recovery. The [decision packet](closeout-proposal.md) and [dashboard](dashboard.md) show 10 completed tasks and three open. Test and field observations are in [quality evidence](quality/quality-evidence.md).
+This is a review proposal. Alon deferred V02 and V03 to the 005 backlog on 20 December 2026. Review approval, closeout and starting 005 remain unauthorized. The [decision packet](closeout-proposal.md) and [dashboard](dashboard.md) show 10 completed tasks, two deferrals and RV in progress. Test and field observations are in [quality evidence](quality/quality-evidence.md).
 
 ## Task Verdicts
 
@@ -17,8 +17,8 @@ This is a review proposal. The owner has not approved any deferral or accepted r
 | C03 | FR-027, FR-028, FR-041, FR-045 | pass | Private confirmation, PIN lockout and restart cancellation exercised with synthetic identities and SQLite. |
 | U01 | FR-031, FR-036, FR-039, FR-040, FR-041 | pass | Owner restrictions, revocation, typed confirmation and paged activity exercised locally. |
 | A01 | FR-035, FR-043 | pass | Local integrity and archive retry evidence recorded. Live email receipt remains in V02. |
-| V02 | FR-009, FR-042, FR-043, SC-001, SC-003, SC-010, SC-011 | needs-work | Partial. Missing timing, actual email and final clock evidence. Proposed carry-forward awaits approval. |
-| V03 | FR-011, FR-042, SC-002 | needs-work | Failed SC-002. Both clients resumed. The known HIGH doorbell is absent from recovered history. See DRIFT-004-11. |
+| V02 | FR-009, FR-042, FR-043, SC-001, SC-003, SC-010, SC-011 | needs-work | Partial. Missing timing, actual email and final clock evidence. Deferred to the 005 backlog. |
+| V03 | FR-011, FR-042, SC-002 | needs-work | Failed SC-002. Both clients resumed. The known HIGH doorbell is absent from recovered history. DRIFT-004-11 is deferred as first priority and remains unaccepted. |
 | V04 | FR-010, FR-018, FR-020 | pass | Simulated capacity refusal, readmission and exact media size boundaries verified. |
 | V05 | FR-010, FR-020, FR-035, FR-039 | pass | Reproduced three advisory failures. RW supplied the corrections. |
 | RV | FR-024, FR-028, FR-035, FR-046 | blocked | The 18 December production audit passed after the driver update. Independent verification of the updated graph and evidence remains open. |
@@ -30,13 +30,11 @@ This is a review proposal. The owner has not approved any deferral or accepted r
 
 - **fixed-now** — FR-010, FR-035 and FR-039. V05 reproduced label, cap audit and form-size failures. RW verified delivery after label failure, one audit entry and all 32 receiver selections. See the [regression record](quality/quality-evidence.md).
 - **fixed-now** — FR-028 and FR-035. RW bounded undelivered lockout notices and added audit outcomes. Claude verified the repair at `fdee58c`.
+- **deferred** — V02 (FR-009, FR-042, FR-043, SC-001, SC-003, SC-010, SC-011). Codex will reconcile timing, actual email receipt and clock evidence under the original criteria in the 005 backlog. [Maintainer decision](../../../../.squad/decisions.md#2026-12-20--iteration-004-field-deferrals).
+- **deferred** — V03 (FR-008, FR-009, FR-011, FR-013, FR-042, SC-002). The controlled outage test failed. Recovered history lacked the known HIGH press at 2026-12-16 09:03:44 UTC. The 13:10:05 UTC callback remains uncorrelated. Root cause is unproven. Codex owns [DRIFT-004-11](drift-log.md) at `ec2555e` as first priority for 005 with the [required isolated fixture](../../iteration-005-seed.md#required-deterministic-regression). [Maintainer decision](../../../../.squad/decisions.md#2026-12-20--iteration-004-field-deferrals).
 
-## Open gaps awaiting disposition
+## Outstanding review
 
-These items are still open. The gap ledger has no approved deferrals. The review cannot be accepted while they remain unresolved.
-
-- **V02** — SC-001, FR-042, FR-043 and SC-010. Implementation and local checks exist. Field timing, retained delivery evidence, email receipt and the original clock comparison remain incomplete. The [proposal](closeout-proposal.md) preserves the thresholds.
-- **V03** — FR-008, FR-009, FR-011, FR-013, FR-042 and SC-002. The controlled outage test failed. Ring history confirms the HIGH press at 2026-12-16 09:03:44 UTC. Recovered bridge history lacked the press. The 13:10:05 UTC callback remains uncorrelated. Root cause is unproven. [DRIFT-004-11](drift-log.md) at `ec2555e` and the [required isolated fixture](../../iteration-005-seed.md) define the evidence and proposed next test.
 - **RV** — The [dependency report](dependency-report.md) records remediation of the production SQL advisory and a development Vite advisory. Review the [96 field dispositions](quality/field-triage.md) and [test evidence](coverage-evidence.md) against the final scope. The [drift log](drift-log.md) also tracks the unverified client mapping of retryable errors and inaccurate LOW descriptions. No exception is assumed.
 
 ## Notes

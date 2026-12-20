@@ -2,6 +2,19 @@
 
 ## Active Decisions
 
+### 2026-12-20 — Iteration 004 field deferrals
+
+- **Decision ID**: rmb-i004-field-deferrals
+- **Type**: defer
+- **Affected Requirement**: FR-008, FR-009, FR-011, FR-013, FR-042, FR-043, SC-001, SC-002, SC-003, SC-010, SC-011
+- **Affected Iteration**: specs\001-ring-mcp-bridge\iterations\004
+- **Approving Human**: Alon Fliess (maintainer)
+- **Recorded At**: 2026-12-20T15:24:34Z
+- **Next Action**: Codex owns the [005 backlog items](../specs/001-ring-mcp-bridge/iteration-005-seed.md). Claude reviews independently. Prioritize DRIFT-004-11. Preserve original V02 thresholds and unknown historical observations.
+- **Disposition**: The [004 decision packet](../specs/001-ring-mcp-bridge/iterations/004/closeout-proposal.md) records missing field evidence and failed recovery. No acceptance criteria were relaxed.
+
+> Defer V02 and V03 to the 005 backlog on the terms in closeout-proposal.md: V02's missing timing, email and clock evidence moves to 005; V03 stays failed and unaccepted, with DRIFT-004-11 as 005's first priority. This does not approve review, close 004 or start 005.
+
 ### 2026-12-02 — Verdict: iteration 003 gap ledger deferrals
 
 - **Decision ID**: rmb-i003-field-and-review-deferred
