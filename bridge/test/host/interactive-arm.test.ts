@@ -218,6 +218,74 @@ it("withdraws controls and rejects an outstanding confirmation when the replacem
     ),
   ).toEqual([]);
 }, 60_000);
+it.each(["interactive", "automatic"] as const)(
+  "records %s Arm as not done when the last check throws before dispatch",
+  async (execution) => {
+    const { core, store, arm, call, signal } = await setupArm(false);
+    const { admin, links, state } = core.running.core;
+    await vi.waitFor(
+      async () => {
+        expect((await state.health(signal))?.ring_session_status).toBe("ok");
+      },
+      { timeout: 25_000 },
+    );
+    const session = links.pairedSession;
+    if (!session) throw new Error("Expected the simulated home session.");
+    const send = session.sendControl.bind(session);
+    const dispatch = vi
+      .spyOn(session, "sendControl")
+      .mockImplementationOnce((command, authorized, current, abort) => {
+        const failure = new Error("Simulated store read failure");
+        if (execution === "interactive") {
+          vi.spyOn(admin, "connectorKey").mockRejectedValueOnce(failure);
+          return send(command, authorized, current, abort);
+        }
+        return send(command, () => Promise.reject(failure), current, abort);
+      });
+    const preview = await call("prepare_action", {
+      action: "arm_away",
+      location_id: "owned",
+      execution,
+    });
+    const reply =
+      execution === "automatic"
+        ? preview
+        : await call("confirm_action", {
+            token: (preview.structuredContent as { data: { token: string } })
+              .data.token,
+          });
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(arm).not.toHaveBeenCalled();
+    expect(
+      await store.all(
+        {
+          sql: "SELECT c.outcome, a.result FROM control_command c JOIN audit_entry a ON a.event_id=c.command_id WHERE a.kind='control' AND a.action='outcome'",
+          params: {},
+        },
+        signal,
+      ),
+    ).toEqual([{ outcome: "not_done", result: "not_done" }]);
+    expect(reply.structuredContent).toMatchObject({
+      data: { outcome: "not_done" },
+    });
+    if (execution === "automatic") {
+      const { data } = reply.structuredContent as {
+        data: { command_id: string };
+      };
+      const history = await call("get_events", { location_id: "owned" });
+      const { data: page } = history.structuredContent as {
+        data: { events: { kind: string; control?: { command_id: string } }[] };
+      };
+      const notices = page.events.filter(
+        (event) =>
+          event.kind === "control.arm_outcome" &&
+          event.control?.command_id === data.command_id,
+      );
+      expect(notices).toMatchObject([{ control: { outcome: "not_done" } }]);
+    }
+  },
+  45_000,
+);
 it.each(["grant revocation", "lease loss"] as const)(
   "records a confirmed Arm as not done when %s occurs immediately before dispatch",
   async (cause) => {
