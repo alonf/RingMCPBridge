@@ -398,3 +398,9 @@ In 6b927b6 the [interactive and automatic simulated Arm tests](../../../../../br
 TypeScript passed. Vitest with coverage and four workers ran against SQLite, temporary loopback SQL Server 2022 Developer CU14 and Azurite 3.37.0 with OpenSSL 3.5.9. All 138 files passed, with 2,039 tests passing, zero failures and 22 skips. Lines reached 95.10% (9,106/9,575) and branches 87.79% (6,070/6,914). Both temporary services were removed.
 
 The skips were 12 missing-SQL guards, three missing-OpenSSL guards, five baseline checks, the private recorded-media fixture and the Windows-excluded permissions check. A separate schemas:check run against 77cf043 passed all 87 tests including the five baseline checks. Counts overlap. These local results establish neither independent approval nor recovery of the V03 press.
+
+## RV · Host verification coverage
+
+The review of 6c4cb08 checked the fix in code but did not include its regression cases in the controller commands. For finding-3cb0a91c5c8410a8 the [project verification configuration](../../../../../.specrew/verification-plan.json) retains command ID disarm-page and removes the test-name filter. It now runs the entire simulated interactive-arm suite, including the private Disarm page, key and authorization exceptions, revocation and lease loss, automatic notices and a disconnect after dispatch. The timeout is 600 seconds.
+
+On 20 December, running the executable and arguments read from that JSON entry passed all 12 tests in 201.18 seconds, exit 0. These overlap the full test run above. This is local evidence only. A fresh Specrew review must execute the expanded command and assess the remaining review scope. V03 is still failed and unaccepted.

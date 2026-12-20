@@ -7,7 +7,7 @@
 **Tasks Remaining**: (none)
 **In Progress**: RV
 **Baseline Ref**: 77cf043430f17fac8583cd66f00683b0767cd8da
-**Updated**: 2026-12-20T19:11:56Z
+**Updated**: 2026-12-20T19:30:52Z
 
 ## Execution Summary
 
@@ -32,7 +32,13 @@ The 14 December reset supplied two rounds. The 14 December review of fdee58c and
 
 Alon authorized reset-d1d9561f957cb5981508 for 004 only. Claude completed risk-based review run-20261220-184546160-8ab3c3a3 against 091eb2b. All six checks exited zero. One minor finding, finding-bd69b607548b5c1a, concerned FR-024 and FR-035. The 14 examined paths did not include outbox claims, migrations, delivery of Arm notices, administrative revocation or paging, page rendering or the D01 harness.
 
-The [reproduction and fix](quality/quality-evidence.md#rw--pre-dispatch-outcome-accuracy) address a known failure before dispatch. Independent verification of this change remains pending. Keep V02 and V03 deferred, SC-002 failed and release on hold. The original plan remains frozen.
+The [reproduction and fix](quality/quality-evidence.md#rw--pre-dispatch-outcome-accuracy) address a known failure before dispatch. See the subsequent verification below. Keep V02 and V03 deferred, SC-002 failed and release on hold. The original plan remains frozen.
+
+### RV · 20 December 2026 · verification remains incomplete
+
+Claude inspected 6c4cb08 in run-20261220-191406931-47bfe989, digest 2d0cad1a4b98e12e3b67ea8809362b09e8528009. The result was partial and incomplete with can_approve_current=false. All six declared commands passed. The reviewer confirmed the pre-dispatch logic by inspection and checked command claims, late receipts and audit processing. No major or blocking defect was identified in the paths examined. Administrative revocation, paging and audit search, migrations 0020–0025, Arm notice delivery to subscribers, page rendering and the D01 harness were outside this pass.
+
+Minor finding finding-3cb0a91c5c8410a8 identified a test selection gap. The controller had run only the private Disarm case from the host suite. The [expanded verification command](quality/quality-evidence.md#rv--host-verification-coverage) passed locally. It still needs controller evidence. Both rounds granted by reset-d1d9561f957cb5981508 have been used. A fresh allowance requires human approval. Neither partial review nor a local test result grants sign-off.
 
 <!-- >>> specrew-managed escalation-state >>> -->
 ## Repair Escalation
@@ -52,7 +58,7 @@ The [reproduction and fix](quality/quality-evidence.md#rw--pre-dispatch-outcome-
 <!-- >>> specrew-managed resume-report >>> -->
 ## Resume Report
 
-- **Timestamp**: 2026-12-20T19:11:56Z
+- **Timestamp**: 2026-12-20T19:30:52Z
 - **Mode**: continue
 - **Status**: ready
 - **Last Completed Task**: RW
@@ -61,6 +67,6 @@ The [reproduction and fix](quality/quality-evidence.md#rw--pre-dispatch-outcome-
 - **In-Progress Tasks**: RV
 - **Remaining Tasks**: (none)
 - **Repair Escalation**: inactive
-- **Blockers**: RV awaits independent verification. The maintainer deferred V02 and V03 without accepting recovery.
+- **Blockers**: RV awaits another authorized review with the expanded controller checks. The maintainer deferred V02 and V03 without accepting recovery.
 - **Salvageable Tasks**: n/a
 <!-- <<< specrew-managed resume-report <<< -->

@@ -174,12 +174,10 @@
       "arguments": [
         "node_modules/vitest/vitest.mjs",
         "run",
-        "bridge/test/host/interactive-arm.test.ts",
-        "-t",
-        "requires an enabled owned home"
+        "bridge/test/host/interactive-arm.test.ts"
       ],
-      "timeout_seconds": 120,
-      "label": "Verify the private Disarm page with a simulated owner and connector",
+      "timeout_seconds": 600,
+      "label": "Verify simulated Arm, Disarm and light controls, including pre-dispatch failures and lost replies",
       "env_refs": [
         "PATH",
         "PATHEXT",
