@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0",
-  "specrew_version": "0.40.0-beta42",
-  "runtime_bundle_sha256": "9429886d12b323e986df6f809b93c39de58878d4390bd987d999d8662e144bdc",
+  "specrew_version": "0.40.0-beta43",
+  "runtime_bundle_sha256": "2c4769d9375e8a6cbb38e788d87300fa80fad5aa5c5908be2f2012f6f4d63702",
   "managed_files": [
     {
       "path": "_load.ps1",
@@ -85,7 +85,7 @@
     },
     {
       "path": "review-campaign-orchestrator.ps1",
-      "sha256": "8bc2392924be80a79d80ad867d2ce4c85059ad4c7474c957ae562144d0acdb96"
+      "sha256": "8049c903fbc760eb4eefff7c187184366ac777c3bd84074c1d3ac39da11c5cbd"
     },
     {
       "path": "review-claude-harness-port.ps1",
@@ -121,7 +121,7 @@
     },
     {
       "path": "review-macos-runtime-port.ps1",
-      "sha256": "2cd71261bdac38291b53669ba5a7a7165064981fa18d3eb57cdc4098626600d5"
+      "sha256": "c86a1e13df9ebdc65b2b0963d09344afbaa4172fbbfc54a5ef7756074e1a06b5"
     },
     {
       "path": "review-posix-process-host.ps1",
@@ -149,7 +149,7 @@
     },
     {
       "path": "review-run-reconciler.ps1",
-      "sha256": "958a995526bdb53669c3b456e98f682c4d2def26d02dee8c1b38c0c0d79c9b0d"
+      "sha256": "c5f98eafc159aaf0c521c4d09814a0148335606968fa22bf91f6f25987a91b3f"
     },
     {
       "path": "review-runtime-contract.ps1",
@@ -161,7 +161,7 @@
     },
     {
       "path": "review-signoff-evidence-gate.ps1",
-      "sha256": "08bd0740c8ea0c8c34a8ba644de3ea99f6c51030b3ca89d39d1cd004eb4252fc"
+      "sha256": "9a62beb413a22a641ece5ee7ecad78e4c8c719f8bd742c36f0546a641f2fee40"
     },
     {
       "path": "review-target-port.ps1",
@@ -237,7 +237,7 @@
     },
     {
       "path": "worktree-navigator.ps1",
-      "sha256": "8bdc9761e559adbc01e6728a26168f9b4049d64f6f3d7052a2cecd1919a41910"
+      "sha256": "f16848f38d7391379974792bc269fde6b971c10d4e656fa530a392d3f0623d1e"
     },
     {
       "path": "worktree-review-detached-entry.ps1",
@@ -249,7 +249,7 @@
     },
     {
       "path": "worktree-reviewer.ps1",
-      "sha256": "c5a9d38d745acb04fedf22be1d1174c95eab383eaec3825f1b9ef491b0cd778f"
+      "sha256": "0b8b84afe1e8c2d01b39a4cbded3fc216ba71c0a42949efc2413ff2f37526467"
     }
   ],
   "source": "specrew-init-or-update"

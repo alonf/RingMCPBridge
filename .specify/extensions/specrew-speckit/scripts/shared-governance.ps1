@@ -5368,7 +5368,11 @@ function Invoke-MarkdownLintAutoFix {
     # finding-f2ddb1d3c354dc5f), the violations (round 4, finding-47ea153bdf4733aa). A return that builds its own subset
     # is how each was lost, so no return does.
     $launchable = New-Object System.Collections.Generic.List[string]
-    $hashesBefore = @{}
+    # Keyed ORDINALLY (round 8, finding-904cecaf0412e15b, E156): a PowerShell hashtable compares keys without case, so on a
+    # case-sensitive checkout 'docs/Guide.md' and 'docs/guide.md' shared one entry and the one listed last overwrote it: a
+    # real repair was missed, or an untouched twin named as repaired. On a case-insensitive file system the two spellings
+    # are one file, and each key then holds that one file's hash, so ordinal keys are right there too.
+    $hashesBefore = [System.Collections.Generic.Dictionary[string, string]]::new([System.StringComparer]::Ordinal)
     $violations = New-Object System.Collections.Generic.List[string]
     $unchecked = New-Object System.Collections.Generic.List[object]
     $complete = {
@@ -8195,7 +8199,10 @@ function Test-SpecrewDeployedExtensionIntegrity {
 
     $extensionRoot = Join-Path $ProjectRoot '.specify/extensions/specrew-speckit'
     if (-not (Test-Path -LiteralPath $extensionRoot -PathType Container)) { return $result }
-    $actual = @{}
+    # Keyed ORDINALLY (E171, found by E156's sweep): a PowerShell hashtable folds case, so on a case-sensitive checkout a
+    # case twin of a managed file, holding its recorded bytes, overwrote that file's entry and its change went unreported.
+    # On a case-insensitive file system the two spellings are one file and one entry.
+    $actual = [System.Collections.Generic.Dictionary[string, string]]::new([System.StringComparer]::Ordinal)
     foreach ($entry in (Get-SpecrewDeployedExtensionManifest -ExtensionRoot $extensionRoot)) { $actual[[string]$entry.path] = [string]$entry.sha256 }
 
     $drifted = [System.Collections.Generic.List[string]]::new()
@@ -8666,8 +8673,15 @@ function Get-SpecrewReviewCoverageLine {
     } else { 'rounds remaining unknown' }
     $shortTree = ([string]$state.covered_tree)
     if ($shortTree.Length -gt 8) { $shortTree = $shortTree.Substring(0, 8) }
-    return ('Review coverage: last delivered review {0} covered tree {1}; {2} source file(s) changed since; {3}.' -f `
-            [string]$state.last_delivered_run, $shortTree, [int]$state.source_drift_count, $roundsText)
+    # Feature 207 E157: what moved, in words that never call a plan "source" nor code only a plan, and the advice when a
+    # plan moved. The count is the same drift as before.
+    $driftWording = $null
+    try { $driftWording = Get-SpecrewReviewDriftWording -Paths @($state.source_drift) -FeatureId (Resolve-SpecrewActiveFeatureRef -ProjectRoot $ProjectRoot) } catch { $driftWording = $null }
+    $countedText = if ($null -ne $driftWording) { [string]$driftWording.counted } else { '{0} source file(s)' -f [int]$state.source_drift_count }
+    $line = ('Review coverage: last delivered review {0} covered tree {1}; {2} changed since; {3}.' -f `
+            [string]$state.last_delivered_run, $shortTree, $countedText, $roundsText)
+    if ($null -ne $driftWording -and -not [string]::IsNullOrWhiteSpace([string]$driftWording.advice)) { $line = $line + ' ' + [string]$driftWording.advice }
+    return $line
 }
 
 # ---------------------------------------------------------------------------------------------------
@@ -8796,9 +8810,9 @@ function Test-SpecrewAuthorizationSenderForUse {
     # bootstrap store's (Test-SpecrewAuthorizationRecordSender): an authorization is used only when the human typed the
     # message it came from. This file is loaded by the sync scripts without the bootstrap store, so the check is loaded on
     # demand from the engine beside this file, or the installed module. A check that cannot be loaded refuses: an
-    # authorization whose sender cannot be confirmed is not used.
+    # authorization whose sender cannot be confirmed is not used. -ReadOnly: the same answer, storing and printing nothing.
     [OutputType([bool])]
-    param([Parameter(Mandatory)][string]$ProjectRoot, [AllowNull()]$Record, [AllowNull()][AllowEmptyString()][string]$Purpose)
+    param([Parameter(Mandatory)][string]$ProjectRoot, [AllowNull()]$Record, [AllowNull()][AllowEmptyString()][string]$Purpose, [switch]$ReadOnly)
     if (-not (Get-Command Test-SpecrewAuthorizationRecordSender -ErrorAction SilentlyContinue)) {
         # Iteration review round C, finding 1: the check is loaded through the pin-aware loader beside this file
         # (Import-SpecrewAuthorizationSenderCheck): a configured live-engine pin is its only source, and an unusable pin, or
@@ -8811,6 +8825,7 @@ function Test-SpecrewAuthorizationSenderForUse {
         catch { $null = $_ }
     }
     if (-not (Get-Command Test-SpecrewAuthorizationRecordSender -ErrorAction SilentlyContinue)) {
+        if ($ReadOnly) { return $false }
         $what = if ([string]::IsNullOrWhiteSpace($Purpose)) { 'approval' } else { $Purpose }
         $pinned = Test-Path -LiteralPath (Join-Path $ProjectRoot '.specrew/runtime/live-engine.json') -PathType Leaf
         $text = if ($pinned) { "Specrew: this {0} was not used, because the reviewed engine this project is pinned to cannot confirm that you typed it (the pinned copy has no such check, or cannot be used). Nothing else changed. The crew can move the pin to a reviewed commit that has the check (scripts/internal/live-engine-pin.ps1); ask it to, then type the line again in the terminal session." }
@@ -8818,6 +8833,7 @@ function Test-SpecrewAuthorizationSenderForUse {
         try { [Console]::Error.WriteLine(($text -f $what)) } catch { $null = $_ }
         return $false
     }
+    if ($ReadOnly) { return [bool](Test-SpecrewAuthorizationRecordSender -ProjectRoot $ProjectRoot -Record $Record -Purpose $Purpose -ReadOnly) }
     return [bool](Test-SpecrewAuthorizationRecordSender -ProjectRoot $ProjectRoot -Record $Record -Purpose $Purpose)
 }
 
@@ -9023,9 +9039,12 @@ function Test-SpecrewIterationSealIntegrity {
     if ($null -eq $seal -or -not $seal.PSObject.Properties['sealed_files']) { return $result }
     if (-not (Test-Path -LiteralPath $IterationDirectory -PathType Container)) { return $result }
 
-    $actual = @{}
+    # Keyed ORDINALLY (E170, found by E156's sweep): a PowerShell hashtable folds case, so on a case-sensitive checkout a
+    # case twin of a sealed file, holding its sealed bytes, overwrote that file's entry and both its change and the
+    # addition went unreported. On a case-insensitive file system the two spellings are one file and one entry.
+    $actual = [System.Collections.Generic.Dictionary[string, string]]::new([System.StringComparer]::Ordinal)
     foreach ($entry in (Get-SpecrewIterationSealManifest -IterationDirectory $IterationDirectory)) { $actual[[string]$entry.path] = [string]$entry.sha256 }
-    $sealed = @{}
+    $sealed = [System.Collections.Generic.Dictionary[string, string]]::new([System.StringComparer]::Ordinal)
     foreach ($entry in @($seal.sealed_files)) { $sealed[[string]$entry.path] = [string]$entry.sha256 }
 
     $drifted = [System.Collections.Generic.List[string]]::new()
@@ -9500,6 +9519,153 @@ function Test-SpecrewLifecycleExecutionRecordPath {
     return $false
 }
 
+function Test-SpecrewIterationPlanPath {
+    # Feature 207 E147: an ITERATION's plan.md of the active feature (specs/<feature>/iterations/<n>/plan.md), the one
+    # file the crossing mirror writes its Status and Completed lines into. The feature-level plan.md is not one. Classified
+    # as given, like Test-SpecrewLifecycleExecutionRecordPath: never trimmed of spaces, never rewritten '\' -> '/'.
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)][AllowEmptyString()][string]$Path,
+        [AllowNull()][AllowEmptyString()][string]$FeatureId
+    )
+    if ([string]::IsNullOrEmpty($Path) -or [string]::IsNullOrWhiteSpace($FeatureId)) { return $false }
+    $normalized = ([string]$Path).Trim('/')
+    $featurePrefix = 'specs/' + $FeatureId.Trim().Trim('/') + '/'
+    if (-not $normalized.StartsWith($featurePrefix, [System.StringComparison]::OrdinalIgnoreCase)) { return $false }
+    return ($normalized.Substring($featurePrefix.Length) -match '^iterations/[^/]+/plan\.md$')
+}
+
+function Get-SpecrewReviewDriftWording {
+    # Feature 207 E157 (major, found in a downstream project on beta42, part of E147): bookkeeping written into an
+    # iteration's plan.md after the last review round (a capacity line, a round marked done) counts against that review,
+    # because the plan is part of what it judged - and that is unchanged here. What this gives is the words. Every message
+    # that counted such a change called it "product source" and said nothing about where such notes belong. Now: a
+    # plan-only change is a "reviewed file"; a change that holds code too names both, so a code change is never described
+    # as only a plan change; and when a plan moved, one line of advice says where such notes go and that restoring
+    # plan.md to its reviewed content clears that change. The paths are classified by Test-SpecrewIterationPlanPath, the
+    # classifier the drift itself uses (Get-SpecrewReviewedTreeSourceDrift).
+    [CmdletBinding()]
+    param(
+        [AllowNull()][AllowEmptyCollection()][string[]]$Paths,
+        [AllowNull()][AllowEmptyString()][string]$FeatureId
+    )
+    $plans = [System.Collections.Generic.List[string]]::new()
+    $sources = [System.Collections.Generic.List[string]]::new()
+    foreach ($path in @($Paths)) {
+        if ([string]::IsNullOrEmpty([string]$path)) { continue }
+        if (Test-SpecrewIterationPlanPath -Path ([string]$path) -FeatureId $FeatureId) { [void]$plans.Add([string]$path) }
+        else { [void]$sources.Add([string]$path) }
+    }
+    $planNoun = if ($plans.Count -eq 1) { "the iteration's plan.md" } else { ('{0} iteration plan.md files' -f $plans.Count) }
+    $planVerb = if ($plans.Count -eq 1) { 'has' } else { 'have' }
+    if ($plans.Count -eq 0) {
+        $counted = '{0} source file(s)' -f $sources.Count
+        $moved = 'product source has moved beyond the last delivered review'
+        $advice = ''
+    }
+    else {
+        $counted = if ($sources.Count -eq 0) { '{0} reviewed file(s) ({1})' -f $plans.Count, $planNoun } else { '{0} source file(s) and {1}' -f $sources.Count, $planNoun }
+        $moved = if ($sources.Count -eq 0) { '{0}, which the review judged, {1} changed since the last delivered review' -f $planNoun, $planVerb } else { 'product source and {0} have moved beyond the last delivered review' -f $planNoun }
+        $advice = 'A change to an iteration''s plan.md after the last review round counts against that review, because the plan is part of what it judged. Notes written after the last round, such as capacity lines or a round marked done, belong in state.md, drift-log.md or the quality/ folder; restoring plan.md to its reviewed content clears that change.'
+    }
+    return [pscustomobject]@{ plan_paths = @($plans); source_paths = @($sources); counted = $counted; moved = $moved; advice = $advice }
+}
+
+function Test-SpecrewPlanLifecycleOnlyChange {
+    # Feature 207 E147 (major, found in a downstream project on beta42): SPECREW'S OWN WORDS IN plan.md ARE A RECORD
+    # CHANGE; EVERYTHING ELSE IN plan.md IS NOT.
+    #
+    # The crossing mirror (Sync-SpecrewCrossingMirrors) writes two lines into an iteration's plan.md: **Status**, one word
+    # of the validator's iteration enum, at each iteration-scoped crossing, and **Completed**, a date, at closeout. plan.md
+    # is not an execution record (W51: its design is the standard the code was judged against), and the staleness check
+    # classified by path alone, so the mirror's write at review sign-off read as a design change and voided the review
+    # the sign-off rested on. This compares the file's two versions by content: $true only when every line is unchanged
+    # except a **Status** line whose value moved from one enum word to another, and a **Completed** line whose value moved
+    # from a placeholder (or no line at all) to a date. Anything else - free text in Status, a recorded date changed, a
+    # task row, a title, an effort, a line ending, any other line - answers $false and the file stays source.
+    #
+    # Reads both blobs from git by tree id; an unreadable side, a binary blob, or a missing git reader answers $false
+    # (fail closed: an unread change stales). The sign-off gate holds a standalone copy of this body
+    # (Test-ReviewCampaignPlanChangeIsLifecycleOnly); plan-lifecycle-write-keeps-review.tests.ps1 holds the two equal.
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)][string]$ProjectRoot,
+        [Parameter(Mandatory)][AllowEmptyString()][string]$OldTree,
+        [Parameter(Mandatory)][AllowEmptyString()][string]$NewTree,
+        [Parameter(Mandatory)][AllowEmptyString()][string]$Path
+    )
+    if ([string]::IsNullOrEmpty($Path)) { return $false }
+    foreach ($tree in @($OldTree, $NewTree)) { if ([string]$tree -cnotmatch '^[0-9a-f]{40}(?:[0-9a-f]{24})?$') { return $false } }
+    if (-not (Get-Command -Name 'Invoke-SpecrewGitNulRecords' -ErrorAction SilentlyContinue)) { return $false }
+    $texts = [System.Collections.Generic.List[string]]::new()
+    foreach ($tree in @($OldTree, $NewTree)) {
+        $run = Invoke-SpecrewGitNulRecords -ProjectRoot $ProjectRoot -Arguments @('cat-file', 'blob', ($tree + ':' + $Path))
+        if (-not $run.Ok -or @($run.Records).Count -ne 1) { return $false }
+        $texts.Add([string]@($run.Records)[0])
+    }
+    $old = [System.Collections.Generic.List[string]]::new([string[]][regex]::Split($texts[0], '(?<=\n)'))
+    $new = [System.Collections.Generic.List[string]]::new([string[]][regex]::Split($texts[1], '(?<=\n)'))
+    $enum = @('planning', 'executing', 'reviewing', 'retro', 'complete', 'abandoned')
+    $placeholder = '^(?:|—|-|none|null|n/a|\(none\)|blank|pending|tbd)$'
+    $datePattern = '^\d{4}-\d{2}-\d{2}$'
+    $linePattern = '^(?<head>\*\*(?<label>Status|Completed)\*\*:[ \t]*)(?<value>[^\r\n]*?)[ \t]*(?<eol>\r?\n?)$'
+    # The one line the mirror adds: a Completed line with a date, in a plan that had none.
+    if ($new.Count -eq $old.Count + 1 -and @($old | Where-Object { $_ -cmatch '^\*\*Completed\*\*:' }).Count -eq 0) {
+        $added = @(for ($i = 0; $i -lt $new.Count; $i++) {
+                $m = [regex]::Match($new[$i], $linePattern)
+                if ($m.Success -and $m.Groups['label'].Value -ceq 'Completed' -and $m.Groups['value'].Value -cmatch $datePattern) { $i }
+            })
+        if ($added.Count -eq 1) { $new.RemoveAt($added[0]) }
+    }
+    if ($new.Count -ne $old.Count) { return $false }
+    for ($i = 0; $i -lt $old.Count; $i++) {
+        if ($old[$i] -ceq $new[$i]) { continue }
+        $a = [regex]::Match($old[$i], $linePattern)
+        $b = [regex]::Match($new[$i], $linePattern)
+        if (-not $a.Success -or -not $b.Success) { return $false }
+        if ($a.Groups['head'].Value -cne $b.Groups['head'].Value -or $a.Groups['eol'].Value -cne $b.Groups['eol'].Value) { return $false }
+        $before = $a.Groups['value'].Value.Trim()
+        $after = $b.Groups['value'].Value.Trim()
+        if ($a.Groups['label'].Value -ceq 'Status') {
+            if ($before.ToLowerInvariant() -cin $enum -and $after.ToLowerInvariant() -cin $enum) { continue }
+            return $false
+        }
+        if ($before -match $placeholder -and $after -cmatch $datePattern) { continue }
+        return $false
+    }
+    return $true
+}
+
+function Get-SpecrewLedgerTaskStatuses {
+    # Feature 207 E147: each task's status as tasks-progress.yml records it - the ledger Set-TaskStatus and
+    # Sync-IterationTaskProgress keep, and the one the boundary preflight's task-state check reads. The plan's Tasks table
+    # is written at planning and kept by no writer afterwards, so a terminal-state rule that reads only the table asks for
+    # a hand edit of the plan, which voids the review. Returns task id -> status (lower case); empty when there is no
+    # ledger. Writes nothing.
+    # Feature 207 E160 (the reviewer session, on efc45504e): A TASK ID IS WHAT THE WRITER WRITES, not T and digits. The
+    # writer (ConvertTo-TaskProgressContent) writes each Task cell of the plan's table as it is, and both plan-table parsers
+    # take the cell trimmed with no other rule, so a project's ids may be D01, RV or 'RV 2'; the writer's own reader
+    # (Get-TaskProgressState) takes any key without a colon. This reader takes the same keys (a key with a colon cannot be
+    # read back by any reader). Any other line at a task key's depth or shallower ends the task before it, so a status line
+    # under a key not taken is given to no task, never to the one before it.
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$IterationDirectory)
+    $statuses = @{}
+    $path = Join-Path $IterationDirectory 'tasks-progress.yml'
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return $statuses }
+    $current = $null
+    foreach ($line in [IO.File]::ReadAllLines($path)) {
+        if ($line -match '^  (?<id>[^\s:](?:[^:]*[^\s:])?):\s*$') { $current = $Matches['id']; continue }
+        if ($line -match '^ {0,2}\S') { $current = $null; continue }
+        if ($null -ne $current -and $line -match '^    status:\s*["'']?(?<status>[^"''#\s]+)') {
+            $statuses[$current] = $Matches['status'].Trim().ToLowerInvariant()
+        }
+    }
+    return $statuses
+}
+
 function Get-SpecrewReviewedTreeSourceDrift {
     # DRIFT-007 (2026-08-22): WHETHER THE REVIEWED SURFACE MOVED, NOT WHETHER ANY BYTE MOVED.
     #
@@ -9571,7 +9737,11 @@ function Get-SpecrewReviewedTreeSourceDrift {
             if (Test-SpecrewReviewAuthorshipSourcePath -Path $path) { return $true }
             if ($null -ne $activeFeaturePrefix -and
                 ([string]$path).StartsWith($activeFeaturePrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
-                return (-not (Test-SpecrewLifecycleExecutionRecordPath -Path $path -FeatureId $activeFeature))
+                if (Test-SpecrewLifecycleExecutionRecordPath -Path $path -FeatureId $activeFeature) { return $false }
+                # Feature 207 E147: Specrew's own Status and Completed lines in an iteration's plan.md, read by content.
+                if ((Test-SpecrewIterationPlanPath -Path $path -FeatureId $activeFeature) -and
+                    (Test-SpecrewPlanLifecycleOnlyChange -ProjectRoot $ProjectRoot -OldTree $CitedTreeId -NewTree $CurrentTreeId -Path $path)) { return $false }
+                return $true
             }
             return $false
         })
