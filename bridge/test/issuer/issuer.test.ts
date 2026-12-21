@@ -1137,6 +1137,42 @@ describe("the Issuer", () => {
       );
     });
 
+    it("pins legacy registrations before reseeding and never revives ambiguous clients", async () => {
+      const settings = new SettingsStore({
+        store: rig.layer,
+        clock: rig.clock,
+        defaultBatteryThresholdPct: 20,
+      });
+      const oldClient = { redirect_uris: ["http://localhost:52001/callback"] };
+      const overlap = { ...LOOPBACK_AGENT, client_id: "other-loopback" };
+      const bind = () =>
+        Issuer.bindLegacyClients(rig.grants, settings, never());
+      const allows = (id: string) => rig.issuer.allowsClient(id, never());
+      await rig.grants.upsert(
+        "Client",
+        "legacy",
+        oldClient,
+        undefined,
+        never(),
+      );
+      await bind();
+      expect(await allows("legacy")).toBe(true);
+      await settings.seedAgents([LOOPBACK_AGENT, overlap], never());
+      await rig.grants.upsert(
+        "Client",
+        "ambiguous",
+        oldClient,
+        undefined,
+        never(),
+      );
+      await bind();
+      expect(await allows("ambiguous")).toBe(false);
+      await settings.seedAgents([overlap], never());
+      await bind();
+      expect(await allows("legacy")).toBe(false);
+      expect(await allows("ambiguous")).toBe(false);
+    });
+
     it("ends a registered client when its agent is revoked", async () => {
       const metadata = await metadataOf(rig);
       // eslint-disable-next-line @typescript-eslint/no-deprecated -- the DCR fallback is what this tests

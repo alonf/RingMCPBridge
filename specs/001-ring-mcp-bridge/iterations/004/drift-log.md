@@ -23,7 +23,7 @@
 ## Summary
 
 **Total drift events**: 14
-**Resolution rate**: 9/14 dispositions recorded. DRIFT-004-09, DRIFT-004-10 and DRIFT-004-12 through DRIFT-004-14 await disposition. DRIFT-004-11 is deferred and unresolved. Independent verification of the lockout alert changes passed. Live Arm verification remains pending.
+**Resolution rate**: 12/14 dispositions recorded. DRIFT-004-09 and DRIFT-004-10 await disposition. DRIFT-004-12 through DRIFT-004-14 have local fixes pending independent review. DRIFT-004-11 is deferred and unresolved. Independent verification of the lockout alert changes passed. Live Arm verification remains pending.
 **Specification drift**: DRIFT-004-02 amends FR-023 and FR-030 for Away to Home. DRIFT-004-08 clarifies FR-028 and FR-035 for undelivered lockout notices.
 
 ## Events
@@ -121,22 +121,22 @@
 
 - **Observed**: Claude finding-59e0fac328113ea3 on 10b1edc. In an isolated check with identical synthetic redirect URIs, ListedAgents.byRedirectUris returned the first listing, then the second after revocation of the first. This establishes rematching at lookup only. Continued use of an issued token was not demonstrated.
 - **Requirement citation**: FR-030, FR-031 and FR-039. Revoking one connection must end its access without transferring its identity or rights to another listing.
-- **Resolution**: Open. Check a stable binding for registered clients and fail closed on ambiguous legacy identities. Validate that revoking one client leaves an unrelated client usable.
-- **Class closure**: NONE — Add offline checks for existing and new registrations, overlap including loopback port changes, token and grant reads after revocation, and unaffected distinct listings.
+- **Resolution**: Fixed locally. The issuer pins the listed identity at registration, checks its current authorization on use and omits the binding from replies. Before reseeding, legacy registrations bind once against the previous listing without extending their lifetime. Ambiguous or missing identities fail closed and can require re-registration.
+- **Class closure**: [Issuer tests](../../../../bridge/test/issuer/issuer.test.ts) cover conflicting redirects, loopback port changes, legacy migration, revocation, refresh and a separate usable client. [Adapter tests](../../../../bridge/src/core/clients/issuer/grants-adapter.test.ts) check the metadata boundary.
 
 ### DRIFT-004-13 — Expired uncopied entries can disappear without an archive warning
 
 - **Observed**: Claude finding-35c6a39745f5e797 on 10b1edc. With in-memory SQLite, fake time and an offline archive, a control entry aged from 89 to 91 days and a security entry from 364 to 366 days in separate trials. In each, purge and another monitor cycle cleared lag to zero with mismatch zero. Restoring the archive copied no entry. A separate available-archive control copied the 89-day entry.
 - **Requirement citation**: FR-035, FR-043 and FR-045. Hybrid audit copies, class-specific retention and copy lag reporting must work together. Local mode has no external copy.
-- **Resolution**: Open. The maintainer must decide what happens when the hybrid archive is still unavailable at expiry. Options include keeping the retention limit with a durable copy-gap alert or extending storage of uncopied entries until successful transfer. Neither policy is assumed.
-- **Class closure**: NONE — Exercise both retention classes through outage, expiry, restart and recovery. Verify the selected retention rule, continued visibility of any loss and unchanged all-in-one expiry.
+- **Resolution**: Fixed locally. Keep 90 and 365 day retention. A hybrid purge now records the highest expired sequence without a confirmed copy in the same transaction. The heartbeat and alert rule signal audit_copy_gap until an operator [acknowledges that specific gap](../../../../infra/README.md). No expired payload is retained. Earlier losses cannot be reconstructed this way.
+- **Class closure**: [Audit tests](../../../../bridge/test/core-access/audit-integrity.test.ts) exercise both expiry classes, restart and resumed shipping. Local operation keeps its original expiry behavior. [Deployment tests](../../../../bridge/test/infra/core-deployment.test.ts) check the alert rule.
 
 ### DRIFT-004-14 — Cancelled cleanup leaves a camera-light timer active
 
 - **Observed**: Claude finding-21dd186bb42562d1 on 10b1edc. A fake camera and in-memory outbox returned done for light_off with and without cancellation immediately after applying the change. After simulated manual relighting, the light stayed on in the control case. In the cancelled case the previous timer switched it off at expiry.
 - **Requirement citation**: FR-022, FR-023, FR-024 and User Story 4 scenario 5. A previous automatic switch-off must not act on a later manual activation after confirmed off.
-- **Resolution**: Open. Separate cleanup from the expiring command signal and account for a failed durable write. Never resend a physical command to repair bookkeeping.
-- **Class closure**: NONE — Test normal completion, signal cancellation, storage failure and timer restoration after restart with a simulated light and a manual relight.
+- **Resolution**: Fixed locally. The connector suppresses the previous deadline durably before calling light_off and finishes the receipt with a separate timeout. Only a known not_done restores the deadline. If the outcome is uncertain the old timer remains suppressed to protect a later manual activation.
+- **Class closure**: [Simulated light tests](../../../../bridge/src/connector/managers/execute/execute-light.test.ts) cover cancellation, interrupted storage, restart, manual relighting and explicit refusal. No command is resent for cleanup.
 
 ### Resolution Strategies (Unused)
 

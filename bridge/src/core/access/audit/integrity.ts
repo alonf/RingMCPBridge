@@ -188,6 +188,7 @@ export async function verifyChain(
   chain: Chain,
   signal: AbortSignal,
   cutoff?: number,
+  archiveEnabled = false,
 ) {
   const hint =
     cutoff !== undefined && tx.dialect === "tsql"
@@ -242,6 +243,21 @@ export async function verifyChain(
   if (cutoff === undefined) return;
   const remove = seq;
   const anchor = prev;
+  // Mark only newly expired entries that lack a confirmed copy. The chain lock and the
+  // purge transaction keep the warning durable even if the monitor is offline.
+  if (
+    archiveEnabled &&
+    remove > Number(tip.base_seq ?? 0) &&
+    remove > Number(tip.copied_seq ?? 0)
+  ) {
+    await tx.run(
+      {
+        sql: "UPDATE audit_chain SET copy_gap_seq=@remove WHERE chain=@chain",
+        params: { chain, remove },
+      },
+      signal,
+    );
+  }
   await tx.run(
     {
       sql: "UPDATE audit_chain SET base_seq=@remove,base_hash=@anchor WHERE chain=@chain",

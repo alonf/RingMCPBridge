@@ -38,12 +38,14 @@ describe("Logger lines", () => {
     logger.info("ordinary_info");
     logger.heartbeat({
       home_offline_ms: 600001,
+      audit_copy_gap: 1,
       backlog_age_ms: 300001,
       ring_session: "lost",
     });
     expect(records()).toMatchObject([
       {
         event: "bridge_health_sample",
+        audit_copy_gap: 1,
         home_offline_ms: 600001,
         backlog_age_ms: 300001,
         ring_session: "lost",

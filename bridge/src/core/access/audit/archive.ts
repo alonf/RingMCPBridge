@@ -111,6 +111,7 @@ export class AuditMonitor {
   #pendingSince: number | undefined;
   #failedAt: number | undefined;
   #mismatch = false;
+  #copyGap = false;
   #running: Promise<void> | undefined;
   readonly #cancel: AbortController = new AbortController();
   private readonly store: QueryLayer;
@@ -128,6 +129,7 @@ export class AuditMonitor {
     );
     return {
       audit_mismatch: Number(this.#mismatch),
+      ...(this.#copyGap && { audit_copy_gap: 1 }),
       audit_lag_ms: Math.max(0, this.clock.now() - since),
     };
   }
@@ -156,6 +158,14 @@ export class AuditMonitor {
     const now = this.clock.now();
     try {
       if (this.archive) {
+        const gap = await this.store.get(
+          {
+            sql: "SELECT MAX(copy_gap_seq) AS gap FROM audit_chain WHERE chain IN ('audit-90d','audit-1y')",
+            params: {},
+          },
+          signal,
+        );
+        this.#copyGap = gap?.gap != null;
         const pending = await this.store.get(
           {
             sql: "SELECT MIN(e.ts) AS oldest FROM audit_entry e JOIN audit_chain c ON c.chain=e.chain WHERE e.chain IN ('audit-90d','audit-1y') AND e.seq>COALESCE(c.copied_seq,0)",

@@ -136,7 +136,24 @@ The hybrid template adds private containers `audit-90d` and `audit-1y` with prot
 
 The core keeps an independent hash chain per retention class. Previously stored events stay readable until expiry and predate the verification anchor. Only control and media entries (90 days) and security and configuration entries (365 days) go to the daily append blobs. The 30-day event chain and local-only installations have no external copy.
 
-For hybrid operation verify that the health rule receives `audit_mismatch` and `audit_lag_ms`. A mismatch or delay over one hour triggers the existing out-of-band rule. For a mismatch preserve both copies and stop relying on the affected history until independently reconciled. For lag, check managed identity access, storage reachability and policy configuration. The copier retries a matching prefix automatically. Never clear the cursor, overwrite the blob or remove a retention policy to quiet an alert.
+For hybrid operation verify that the health rule receives `audit_mismatch`, `audit_lag_ms` and, when an unconfirmed copy expires, `audit_copy_gap`. A mismatch, a gap or a delay over one hour triggers the existing out-of-band rule. For a mismatch preserve both copies and stop relying on the affected history until independently reconciled. For lag, check managed identity access, storage reachability and policy configuration. The copier retries a matching prefix automatically. Never clear the cursor, overwrite the blob or remove a retention policy to quiet an alert.
+
+### Acknowledge a gap in audit copies
+
+Hybrid retention still expires control and media records after 90 days and security and configuration records after one year. Starting with core migration 26, each affected chain retains the highest expired sequence without a confirmed archive copy. This warning survives a restart and successful transfers of newer entries. It does not establish that the archive lost bytes, since a write may have succeeded without an acknowledgment. Inspect the archive, record the affected range and reconciliation outcome in the incident record, and restore healthy shipping before acknowledging. Historical gaps before migration 26 require separate investigation.
+
+An authorized database operator can inspect the outstanding markers with the following query.
+
+```sql
+SELECT chain, copy_gap_seq FROM audit_chain WHERE copy_gap_seq IS NOT NULL;
+```
+
+After the owner acknowledges the recorded incident, bind the reviewed chain and sequence as parameters to this statement. A zero row count means the marker changed or has already cleared. Recheck before proceeding. Acknowledgment preserves the archive cursor, chain and retention settings. It does not recover expired records.
+
+```sql
+UPDATE audit_chain SET copy_gap_seq = NULL
+WHERE chain = @reviewed_chain AND copy_gap_seq = @reviewed_seq;
+```
 
 ## Find and test the media tool
 

@@ -404,3 +404,19 @@ The skips were 12 missing-SQL guards, three missing-OpenSSL guards, five baselin
 The review of 6c4cb08 checked the fix in code but did not include its regression cases in the controller commands. For finding-3cb0a91c5c8410a8 the [project verification configuration](../../../../../.specrew/verification-plan.json) retains command ID disarm-page and removes the test-name filter. It now runs the entire simulated interactive-arm suite, including the private Disarm page, key and authorization exceptions, revocation and lease loss, automatic notices and a disconnect after dispatch. The timeout is 600 seconds.
 
 On 20 December, running the executable and arguments read from that JSON entry passed all 12 tests in 201.18 seconds, exit 0. These overlap the full test run above. This is local evidence only. A fresh Specrew review must execute the expanded command and assess the remaining review scope. V03 is still failed and unaccepted.
+
+## RW · Three review regressions
+
+On 22 December 2026, commit 2429f22 reproduced the three findings from run-20261221-225412408-0aeb0004. Five selected cases failed. The explicit light-off refusal control passed. All six passed after the [repairs](../drift-log.md#drift-004-12--revoked-client-can-match-another-listing).
+
+| Finding | Failure reproduced | Regression evidence |
+| --- | --- | --- |
+| DRIFT-004-12 | A registered client could resolve to a different listing. | The [issuer suite](../../../../../bridge/test/issuer/issuer.test.ts) checks identity across revocation and legacy binding. The [adapter](../../../../../bridge/src/core/clients/issuer/grants-adapter.test.ts) withholds private metadata. |
+| DRIFT-004-13 | Each of two retention classes expired without a durable warning for an unconfirmed archive copy. | [Fake-clock tests](../../../../../bridge/test/core-access/audit-integrity.test.ts) verify the warning survives restart and resumed copying without keeping expired content. |
+| DRIFT-004-14 | Two interrupted cleanup cases let an old timer affect a relit camera. | [Simulated light tests](../../../../../bridge/src/connector/managers/execute/execute-light.test.ts) check durable suppression, restart and refusal. |
+
+The first full run passed 2,051 tests and failed two adapter tests. Their stub listed a client but could never find it by ID. Correcting the stub and checking the exact client-visible metadata passed all eight adapter tests. TypeScript passed. Dependency Cruiser found no violations across 529 modules.
+
+Full rerun with four workers, SQLite, isolated SQL Server 2022 Developer CU14, Azurite 3.37.0, OpenSSL and the 77cf043 schema baseline passed all 138 files in 258.21 seconds. Vitest reported 2,053 passes, zero failures and 17 skips. Lines reached 95.15% (9,133/9,598) and branches 87.86% (6,097/6,939). Skips covered 12 missing-SQL guards, three missing-OpenSSL guards, one private media fixture and the Windows-excluded permissions check. Both temporary services were removed.
+
+The expanded [verification configuration](../../../../../.specrew/verification-plan.json) includes the issuer, adapter, light, logging and deployment suites in npm-test with a 300 second limit. Running that command separately passed 274 tests across 20 files, with 13 skips in 15.90 seconds. Counts overlap. The controller still needs to run its own verification. No live device operation, production restart or configuration change was performed. These checks confer no acceptance of V03.

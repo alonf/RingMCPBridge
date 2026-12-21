@@ -11,6 +11,7 @@ union isfuzzy=true (datatable(TimeGenerated:datetime, _ResourceId:string, Result
     tolong(healthPayload.backlog_age_ms) > 300000, 'backlog_delayed',
     tostring(healthPayload.ring_session) == 'lost', 'ring_session_lost',
     tolong(healthPayload.audit_mismatch) == 1, 'audit_chain_mismatch',
+    tolong(healthPayload.audit_copy_gap) == 1, 'audit_copy_gap',
     tolong(healthPayload.audit_lag_ms) > 3600000, 'audit_copy_lag',
     'healthy')
 | where reason != 'healthy'

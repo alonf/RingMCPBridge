@@ -7,7 +7,7 @@
 **Tasks Remaining**: (none)
 **In Progress**: RV
 **Baseline Ref**: 77cf043430f17fac8583cd66f00683b0767cd8da
-**Updated**: 2026-12-21T23:15:35Z
+**Updated**: 2026-12-21T23:52:52Z
 
 ## Execution Summary
 
@@ -46,7 +46,13 @@ Alon approved reset-a32022e5c681daaeab47. Claude completed run run-20261221-2254
 
 The reviewer examined 27 paths. Coverage included administrator revocation and audit paging, migrations 0020, 0024 and 0025, command handling, notices, PIN and lockout rules, light execution, audit retention and archive transfer. The review did not examine the D01 harness, full page rendering or delivery fan-out in depth. No live operation ran.
 
-Claude reported three minor findings and no major or blocking findings. See [DRIFT-004-12 through DRIFT-004-14](drift-log.md#drift-004-12--revoked-client-can-match-another-listing) for independent observations and proposed checks. RV remains open. One verification round remains. The five-point RW task is already recorded as done. Obtain the scope decision and clarify FR-035 at expiry before the final round. No new deferral, review acceptance, closeout, production change or 005 start is authorized.
+Claude reported three minor findings and no major or blocking findings. See [DRIFT-004-12 through DRIFT-004-14](drift-log.md#drift-004-12--revoked-client-can-match-another-listing) for independent observations and proposed checks. RV remains open. One verification round remains. The five-point RW task is already recorded as done. At that point scope and FR-035 at expiry were undecided. No new deferral, review acceptance, closeout, production change or 005 start is authorized.
+
+### RW · 22 December 2026 · all three review findings
+
+Alon requested “Fix all” for the three findings in run-20261221-225412408-0aeb0004. For FR-035 the implementation follows the recommendation to preserve both retention deadlines and warn until acknowledgement. Review the [fixes](drift-log.md#drift-004-12--revoked-client-can-match-another-listing) against [local evidence](quality/quality-evidence.md#rw--three-review-regressions).
+
+RV should verify client binding before settings replacement, revocation with overlapping redirects, the hybrid copy warning across expiry and restart, and the light timer after interrupted cleanup. Check the expanded controller tests and the remaining 004 scope, including field dispositions and dependency evidence. V03 failed. The 13:10:05 UTC callback remains uncorrelated. No release, review approval, retrospective, closeout or 005 start is authorized.
 
 <!-- >>> specrew-managed escalation-state >>> -->
 ## Repair Escalation
@@ -66,7 +72,7 @@ Claude reported three minor findings and no major or blocking findings. See [DRI
 <!-- >>> specrew-managed resume-report >>> -->
 ## Resume Report
 
-- **Timestamp**: 2026-12-21T23:15:35Z
+- **Timestamp**: 2026-12-21T23:52:52Z
 - **Mode**: continue
 - **Status**: ready
 - **Last Completed Task**: RW
@@ -75,6 +81,6 @@ Claude reported three minor findings and no major or blocking findings. See [DRI
 - **In-Progress Tasks**: RV
 - **Remaining Tasks**: (none)
 - **Repair Escalation**: inactive
-- **Blockers**: RV awaits disposition of DRIFT-004-12 through DRIFT-004-14, including the archive expiry decision. The maintainer deferred V02 and V03 without accepting recovery.
+- **Blockers**: RV requires independent verification of the fixes for DRIFT-004-12 through DRIFT-004-14. The maintainer deferred V02 and V03 without accepting recovery.
 - **Salvageable Tasks**: n/a
 <!-- <<< specrew-managed resume-report <<< -->

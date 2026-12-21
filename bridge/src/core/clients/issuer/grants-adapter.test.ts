@@ -44,17 +44,16 @@ async function setUp(admitted = Number.POSITIVE_INFINITY): Promise<{
   const layer = openSqliteQueryLayer(":memory:", { clock });
   await runMigrations(layer, CORE_MIGRATIONS, { clock }, never());
   const grants = new GrantsStore({ store: layer, clock });
+  const listed = {
+    client_id: "registering-agent",
+    platform: "Registering agent",
+    scopes: ["read"],
+    redirect_uris: [LISTED_URI],
+  } as const;
   const agents = new ListedAgents({
-    agent: () => Promise.resolve(undefined),
-    agents: () =>
-      Promise.resolve([
-        {
-          client_id: "registering-agent",
-          platform: "Registering agent",
-          scopes: ["read"],
-          redirect_uris: [LISTED_URI],
-        },
-      ]),
+    agent: (id) =>
+      Promise.resolve(id === listed.client_id ? listed : undefined),
+    agents: () => Promise.resolve([listed]),
   });
   let admissions = 0;
   await grants.upsert(
@@ -163,9 +162,7 @@ describe("the Issuer's storage adapter, registering", () => {
       const clients = adapter("Client");
       await clients.upsert("registered-1", REGISTRATION, undefined);
       await clock.advance(UNUSED_REGISTRATION_TTL_S * MS_PER_SECOND - 1);
-      await expect(clients.find("registered-1")).resolves.toMatchObject({
-        redirect_uris: [LISTED_URI],
-      });
+      await expect(clients.find("registered-1")).resolves.toEqual(REGISTRATION);
 
       await clock.advance(1);
 

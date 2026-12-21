@@ -106,6 +106,44 @@ export class GrantsStore {
     this.#clock = options.clock;
   }
 
+  /** Pin pre-upgrade registrations once without extending their TTL. A null binding is
+   * deliberately permanent: a later settings change must not revive an ambiguous identity. */
+  async bindLegacyClients(
+    resolve: (uris: unknown) => string | undefined,
+    signal: AbortSignal,
+  ): Promise<void> {
+    await this.#guard(signal, "Legacy registrations could not be bound.", () =>
+      this.#store.transaction(async (tx) => {
+        const clients = await tx.all(
+          statement(
+            "SELECT id,data FROM oidc_item WHERE model='Client' AND " +
+              NOT_EXPIRED,
+            { now: this.#clock.now() },
+          ),
+          signal,
+        );
+        for (const row of clients) {
+          const payload = payloadOf(row);
+          if (Object.hasOwn(payload, "bridge_agent_id")) continue;
+          const bound = {
+            ...payload,
+            bridge_agent_id: resolve(payload.redirect_uris) ?? null,
+          };
+          await tx.run(
+            statement(
+              "UPDATE oidc_item SET data=@data WHERE model='Client' AND id=@id",
+              {
+                data: JSON.stringify(bound),
+                id: String(row.id),
+              },
+            ),
+            signal,
+          );
+        }
+      }, signal),
+    );
+  }
+
   /**
    * Saves a record, replacing one with the same model and id. It is found until `expiresInS`
    * seconds from now; without it, until it is destroyed. The payload's `grantId` and `uid`, when

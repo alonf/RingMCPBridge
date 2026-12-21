@@ -261,6 +261,7 @@ const EXPECTED_TABLES: Readonly<
     ["copied_seq", false],
     ["last_day", false],
     ["next_byte", false],
+    ["copy_gap_seq", false],
   ],
   audit_entry: [
     ["chain", true],

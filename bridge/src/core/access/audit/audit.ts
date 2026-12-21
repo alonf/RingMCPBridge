@@ -54,6 +54,7 @@ export interface EventIngestedEntry extends IngestedEvent {
 /** What the Audit is made over. */
 export interface AuditOptions {
   readonly clock: Clock;
+  readonly archiveEnabled?: boolean;
 }
 
 const ENTRY_ROW = z.object({
@@ -85,9 +86,11 @@ function parsed<Row>(schema: z.ZodType<Row>, row: SqlRow, table: string): Row {
 /** The Audit. One per core process; it holds no connection of its own. */
 export class Audit {
   readonly #clock: Clock;
+  readonly #archiveEnabled: boolean;
 
   constructor(options: AuditOptions) {
     this.#clock = options.clock;
+    this.#archiveEnabled = options.archiveEnabled === true;
   }
 
   async purgeEventsBefore(
@@ -97,8 +100,20 @@ export class Audit {
   ): Promise<void> {
     const now = this.#clock.now();
     await verifyChain(session, EVENTS_CHAIN, signal, cutoff);
-    await verifyChain(session, "audit-90d", signal, now - 90 * 86400000);
-    await verifyChain(session, "audit-1y", signal, now - 365 * 86400000);
+    await verifyChain(
+      session,
+      "audit-90d",
+      signal,
+      now - 90 * 86400000,
+      this.#archiveEnabled,
+    );
+    await verifyChain(
+      session,
+      "audit-1y",
+      signal,
+      now - 365 * 86400000,
+      this.#archiveEnabled,
+    );
     await session.run(
       {
         sql: "DELETE FROM control_command WHERE updated_at<@cutoff",

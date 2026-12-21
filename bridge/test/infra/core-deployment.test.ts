@@ -156,4 +156,5 @@ it("routes one stateful health alert to both owner contacts, even when no core i
   expect(query).toContain("home_offline_ms) * 1ms < ago(10m)");
   expect(query).toContain("backlog_age_ms) > 300000");
   expect(query).toContain("ring_session) == 'lost'");
+  expect(query).toContain("audit_copy_gap) == 1, 'audit_copy_gap'");
 });

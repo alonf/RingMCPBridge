@@ -187,6 +187,7 @@ export class OutboxStore {
     outcome: string,
     signal: AbortSignal,
     ackResult = false,
+    lightOff = false,
   ) {
     await this.#layer.transaction(async (tx) => {
       await tx.run(
@@ -196,6 +197,18 @@ export class OutboxStore {
         },
         signal,
       );
+      if (lightOff) {
+        // Only an explicit refusal proves the old timer still owns this activation.
+        await tx.run(
+          statement(
+            outcome === "not_done"
+              ? "UPDATE light_auto_off SET cancelling_id=NULL WHERE cancelling_id=@id"
+              : "DELETE FROM light_auto_off WHERE cancelling_id=@id",
+            { id },
+          ),
+          signal,
+        );
+      }
       if (ackResult) {
         const now = this.#clock.now();
         await tx.run(
@@ -215,6 +228,23 @@ export class OutboxStore {
     }, signal);
   }
 
+  // Suppress the old timer durably before a physical off. A lost reply or interrupted
+  // receipt write must never let that timer operate on a later manual activation.
+  async beginLightOff(
+    home: string,
+    device: string,
+    id: string,
+    signal: AbortSignal,
+  ) {
+    await this.#layer.run(
+      statement(
+        "UPDATE light_auto_off SET cancelling_id=@id WHERE location_id=@home AND device_id=@device AND cancelling_id IS NULL",
+        { home, device, id },
+      ),
+      signal,
+    );
+  }
+
   async setLightDeadline(
     home: string,
     device: string,
@@ -232,7 +262,7 @@ export class OutboxStore {
     } else {
       await this.#layer.run(
         statement(
-          "INSERT INTO light_auto_off(location_id,device_id,due_at,command_id) VALUES(@home,@device,@due,@commandId) ON CONFLICT(location_id,device_id) DO UPDATE SET due_at=excluded.due_at,command_id=excluded.command_id",
+          "INSERT INTO light_auto_off(location_id,device_id,due_at,command_id) VALUES(@home,@device,@due,@commandId) ON CONFLICT(location_id,device_id) DO UPDATE SET due_at=excluded.due_at,command_id=excluded.command_id,cancelling_id=NULL",
           { home, device, ...timer },
         ),
         signal,
@@ -242,7 +272,7 @@ export class OutboxStore {
   async dueLights(signal: AbortSignal) {
     const rows = await this.#layer.all(
       statement(
-        "SELECT location_id,device_id,command_id FROM light_auto_off WHERE due_at<=@now ORDER BY due_at",
+        "SELECT location_id,device_id,command_id FROM light_auto_off WHERE due_at<=@now AND cancelling_id IS NULL ORDER BY due_at",
         { now: this.#clock.now() },
       ),
       signal,

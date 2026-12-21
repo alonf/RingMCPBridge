@@ -52,6 +52,7 @@ export const LOG_FIELD_KINDS = {
   delay_ms: "measure",
   home_offline_ms: "measure",
   audit_mismatch: "measure",
+  audit_copy_gap: "measure",
   audit_lag_ms: "measure",
   backlog_age_ms: "measure",
   ring_session: "code",

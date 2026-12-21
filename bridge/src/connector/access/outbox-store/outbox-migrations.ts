@@ -107,4 +107,11 @@ export const OUTBOX_MIGRATIONS: readonly Migration<"sqlite">[] = [
       ],
     },
   },
+  {
+    version: 8,
+    name: "light-off-cancellation",
+    statements: {
+      sqlite: ["ALTER TABLE light_auto_off ADD cancelling_id TEXT NULL"],
+    },
+  },
 ];

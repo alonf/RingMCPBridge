@@ -17,6 +17,7 @@ type LightStore = Pick<
   OutboxStore,
   | "claimArm"
   | "finishArm"
+  | "beginLightOff"
   | "setLightDeadline"
   | "dueLights"
   | "finishLightTimer"
@@ -90,6 +91,8 @@ export class CameraLights {
             due === undefined ? undefined : { due, commandId: cmd.command_id },
             signal,
           );
+        else
+          await this.store.beginLightOff(home, device, cmd.command_id, signal);
         if (expired()) {
           if (on && due !== undefined)
             await this.store.setLightDeadline(
@@ -115,8 +118,6 @@ export class CameraLights {
           return outcome;
         }
         outcome = "done";
-        if (!on)
-          await this.store.setLightDeadline(home, device, undefined, signal);
       } catch {
         return outcome;
       } finally {
@@ -125,6 +126,7 @@ export class CameraLights {
           outcome,
           AbortSignal.timeout(10000),
           cmd.ack_result,
+          cmd.action === "light_off",
         );
       }
       return outcome;

@@ -157,6 +157,7 @@ export async function startCoreService(
   await runMigrations(store, CORE_MIGRATIONS, { clock }, signal);
   const monitor = new AuditMonitor(store, clock, resources.auditArchive);
   const core = assembleCore({
+    auditArchiveEnabled: resources.auditArchive !== undefined,
     ...(resources.mediaObjects && { mediaObjects: resources.mediaObjects }),
     store,
     clock,
@@ -169,6 +170,7 @@ export async function startCoreService(
       ? {}
       : { leaseHolder: resources.leaseHolder }),
   });
+  await Issuer.bindLegacyClients(core.grants, core.settings, signal);
   const seeded = await core.settings.seedAgents(settings.core.agents, signal);
   logger.info("core_agents_seeded", {
     count: settings.core.agents.length,

@@ -44,6 +44,7 @@ export interface CoreAssemblyOptions {
   readonly store: QueryLayer;
   readonly clock: Clock;
   readonly logger: Logger;
+  readonly auditArchiveEnabled?: boolean;
   readonly settings: CommonSettings;
   readonly reportMonitorSample?: NonNullable<
     EventManagerOptions["reportMonitorSample"]
@@ -128,7 +129,10 @@ export function assembleCore(options: CoreAssemblyOptions): CoreAssembly {
   const events = new PubSub<EventTopics>((topic, error) => {
     logger.error("pub_sub_handler_failed", { kind: topic }, error);
   });
-  const audit = new Audit({ clock });
+  const audit = new Audit({
+    clock,
+    archiveEnabled: options.auditArchiveEnabled === true,
+  });
   const admin = new AdminManager({
     settings,
     activity: (filter, signal) => readActivity(store, filter, signal),

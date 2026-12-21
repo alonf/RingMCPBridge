@@ -50,7 +50,11 @@ import type {
 } from "../../../utilities/security/index.ts";
 import { adapterFor, keepRegisteredClient } from "./grants-adapter.ts";
 import { IssuerError } from "./issuer-error.ts";
-import { grantableScopes, ListedAgents } from "./listed-agents.ts";
+import {
+  grantableScopes,
+  ListedAgents,
+  uniqueRegistrationTarget,
+} from "./listed-agents.ts";
 import type { AgentListing } from "./listed-agents.ts";
 import { PendingSignIns } from "./pending-sign-ins.ts";
 import { providerConfiguration } from "./provider-configuration.ts";
@@ -154,6 +158,19 @@ const UNAVAILABLE: AccessCheck = { kind: "unavailable" };
 
 /** The Issuer. One per core process, in mode H only: mode A has no owner sign-in. */
 export class Issuer {
+  /** Resolve old client identities against the prior deployment before replacing its listing. */
+  static async bindLegacyClients(
+    grants: GrantsStore,
+    listing: AgentListing,
+    signal: AbortSignal,
+  ): Promise<void> {
+    const previous = await listing.agents(signal);
+    await grants.bindLegacyClients(
+      (uris) => uniqueRegistrationTarget(previous, uris)?.client_id,
+      signal,
+    );
+  }
+
   readonly #settings: IssuerSettings;
   readonly #dependencies: IssuerDependencies;
   readonly #basePath: string;
@@ -650,11 +667,11 @@ export class Issuer {
       clientId,
       signal,
     );
-    const uris = client?.redirect_uris;
-    return Array.isArray(uris) &&
-      uris.every((uri): uri is string => typeof uri === "string")
-      ? this.#agents.byRedirectUris(uris, signal)
-      : undefined;
+    return this.#agents.forRegistration(
+      client?.redirect_uris,
+      client?.bridge_agent_id,
+      signal,
+    );
   }
 
   #started(): Provider {
