@@ -7,6 +7,92 @@ import { OutboxStore } from "../../access/outbox-store/index.ts";
 import { FakeClock } from "../../../utilities/clock/index.ts";
 import { CameraLights } from "./execute-light.ts";
 
+it.each(["aborted", "interrupted", "refused"] as const)(
+  "prevents a stale timer after an explicit light-off (%s)",
+  async (scenario) => {
+    const clock = new FakeClock(1000);
+    const controller = new AbortController();
+    const signal = new AbortController().signal;
+    const folder = await mkdtemp(join(tmpdir(), "light-off-"));
+    const path = join(folder, "connector.db");
+    let on = true;
+    const ring = {
+      locations: () =>
+        Promise.resolve([
+          {
+            location_id: "home",
+            name: "Test",
+            ownership: "owned" as const,
+            time_zone: "UTC",
+          },
+        ]),
+      devices: () =>
+        Promise.resolve([
+          {
+            location_id: "home",
+            device_id: "camera",
+            name: "Camera",
+            type: "camera" as const,
+            online: true,
+            power_mode: "wired" as const,
+            state: { light_on: on },
+          },
+        ]),
+    };
+    const apply = vi.fn(() => {
+      if (scenario === "refused" && !controller.signal.aborted) {
+        controller.abort();
+        return Promise.resolve(false);
+      }
+      on = false;
+      controller.abort();
+      return Promise.resolve(true);
+    });
+    let store = await OutboxStore.open({ path, clock }, signal);
+    try {
+      await store.setLightDeadline(
+        "home",
+        "camera",
+        { due: 2000, commandId: randomUUID() },
+        signal,
+      );
+      if (scenario === "interrupted")
+        vi.spyOn(store, "finishArm").mockRejectedValueOnce(
+          new Error("interrupted before receipt"),
+        );
+      const command = {
+        action: "light_off" as const,
+        command_id: randomUUID(),
+        location_id: "home",
+        device_id: "camera",
+        source_on: true,
+        deadline_at: new Date(60000).toISOString(),
+      };
+      const result = new CameraLights(ring, apply, store, clock).run(
+        command,
+        controller.signal,
+      );
+      if (scenario === "interrupted")
+        await expect(result).rejects.toThrow("interrupted");
+      else
+        expect(await result).toBe(scenario === "refused" ? "not_done" : "done");
+      expect(apply).toHaveBeenCalledTimes(1);
+      on = true;
+      await store.close();
+      store = await OutboxStore.open({ path, clock }, signal);
+      await clock.advance(1001);
+      const restarted = new CameraLights(ring, apply, store, clock);
+      await restarted.restoreDue(signal);
+      await restarted.restoreDue(signal);
+      expect(on).toBe(scenario !== "refused");
+      expect(apply).toHaveBeenCalledTimes(scenario === "refused" ? 2 : 1);
+    } finally {
+      await store.close();
+      await rm(folder, { recursive: true, force: true });
+    }
+  },
+);
+
 it("keeps an ambiguous timed switch-off across restart without sending it again", async () => {
   const clock = new FakeClock(1000);
   const signal = new AbortController().signal;

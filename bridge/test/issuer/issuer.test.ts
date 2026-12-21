@@ -1068,6 +1068,75 @@ describe("the Issuer", () => {
       ).resolves.toBe(false);
     });
 
+    it("keeps a registered client bound to its original listing when redirects overlap", async () => {
+      const metadata = await metadataOf(rig);
+      const redirectUri = "http://localhost:54321/callback";
+      // eslint-disable-next-line @typescript-eslint/no-deprecated -- exercise the DCR fallback
+      const registered = await registerClient(rig.issuerUrl, {
+        metadata,
+        clientMetadata: {
+          redirect_uris: [redirectUri],
+          token_endpoint_auth_method: "none",
+        },
+      });
+      const tokens = await link(rig, registered.client_id, redirectUri);
+      const settings = new SettingsStore({
+        store: rig.layer,
+        clock: rig.clock,
+        defaultBatteryThresholdPct: 20,
+      });
+      const overlap = {
+        ...LOOPBACK_AGENT,
+        client_id: "another-listed-agent",
+        redirect_uris: ["http://localhost:60000/callback"],
+      };
+      await settings.seedAgents(
+        [DOCUMENT_AGENT, overlap, LOOPBACK_AGENT],
+        never(),
+      );
+      expect(
+        await rig.issuer.checkAccessToken(tokens.access_token, never()),
+      ).toMatchObject({
+        kind: "valid",
+        listedClientId: LOOPBACK_AGENT.client_id,
+      });
+      const ambiguous = await fetch(textOf(metadata.registration_endpoint), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          redirect_uris: [redirectUri],
+          token_endpoint_auth_method: "none",
+        }),
+      });
+      expect(ambiguous.status).toBe(400);
+      await rig.layer.run(
+        {
+          sql: "UPDATE agent SET revoked_at = @at WHERE client_id = @id",
+          params: { at: Date.now(), id: LOOPBACK_AGENT.client_id },
+        },
+        never(),
+      );
+      expect(
+        await rig.issuer.checkAccessToken(tokens.access_token, never()),
+      ).toEqual({ kind: "invalid" });
+      expect(await rig.issuer.allowsClient(registered.client_id, never())).toBe(
+        false,
+      );
+      expect(
+        await rig.issuer.allowsClient(DOCUMENT_AGENT.client_id, never()),
+      ).toBe(true);
+      const refused = await refresh(
+        rig,
+        registered.client_id,
+        textOf(tokens.refresh_token),
+      );
+      expect(refused.body.error).toBe("invalid_client");
+      await settings.seedAgents([DOCUMENT_AGENT, overlap], never());
+      expect(await rig.issuer.allowsClient(registered.client_id, never())).toBe(
+        false,
+      );
+    });
+
     it("ends a registered client when its agent is revoked", async () => {
       const metadata = await metadataOf(rig);
       // eslint-disable-next-line @typescript-eslint/no-deprecated -- the DCR fallback is what this tests

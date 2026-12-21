@@ -1,5 +1,6 @@
 import { it, expect } from "vitest";
 import {
+  Audit,
   AuditMonitor,
   readActivity,
   recordAudit,
@@ -23,6 +24,91 @@ describeStoreMatrix("Audit integrity and retention", (backend) => {
     await runMigrations(db, CORE_MIGRATIONS, { clock }, signal);
     return { db, clock };
   }
+  it.each([
+    ["control", "audit-90d", 90],
+    ["security", "audit-1y", 365],
+  ] as const)(
+    "keeps a copy gap visible after %s expiry, restart and resumed shipping",
+    async (kind, chain, days) => {
+      const { db, clock } = await start();
+      const options = { clock, archiveEnabled: true };
+      const audit = new Audit(options);
+      let available = false;
+      let writes = 0;
+      const archive: AuditArchive = {
+        match(_chain, _date, _offset, _bytes, verify) {
+          if (!available) return Promise.reject(new Error("archive offline"));
+          if (!verify) writes++;
+          return Promise.resolve();
+        },
+      };
+      const append = (age: number) =>
+        db.transaction(
+          (tx) =>
+            recordAudit(
+              tx,
+              { kind, ts: clock.now() - age * day, action: "fixture" },
+              signal,
+            ),
+          signal,
+        );
+      const purge = () =>
+        db.transaction(
+          (tx) => audit.purgeEventsBefore(tx, clock.now() - 30 * day, signal),
+          signal,
+        );
+      const monitor = new AuditMonitor(db, clock, archive);
+      try {
+        await append(days - 1);
+        await monitor.run();
+        expect(monitor.sample().audit_lag_ms).toBeGreaterThan(3600000);
+        await clock.advance(2 * day);
+        await purge();
+        expect(
+          await db.all(
+            {
+              sql: "SELECT seq FROM audit_entry WHERE chain=@chain",
+              params: { chain },
+            },
+            signal,
+          ),
+        ).toEqual([]);
+        await monitor.run();
+        expect(monitor.sample()).toMatchObject({ audit_copy_gap: 1 });
+        available = true;
+        await append(0);
+        const restarted = new AuditMonitor(db, clock, archive);
+        await restarted.run();
+        expect(writes).toBe(1);
+        expect(restarted.sample()).toMatchObject({
+          audit_copy_gap: 1,
+          audit_lag_ms: 0,
+          audit_mismatch: 0,
+        });
+        const acknowledge = (seq: number) =>
+          db.run(
+            {
+              sql: "UPDATE audit_chain SET copy_gap_seq=NULL WHERE chain=@chain AND copy_gap_seq=@seq",
+              params: { chain, seq },
+            },
+            signal,
+          );
+        expect(await acknowledge(2)).toBe(0);
+        expect(await acknowledge(1)).toBe(1);
+        await clock.advance((days + 1) * day);
+        await purge();
+        await restarted.run();
+        expect(restarted.sample()).toEqual({
+          audit_lag_ms: 0,
+          audit_mismatch: 0,
+        });
+        await restarted.stop();
+      } finally {
+        await monitor.stop();
+        await db.close();
+      }
+    },
+  );
   it("keeps class-specific anchors, detects a missing tail and verifies local entries without a secondary copy", async () => {
     const { db, clock } = await start();
     try {
