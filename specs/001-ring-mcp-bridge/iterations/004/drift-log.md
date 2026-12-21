@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 11
-**Resolution rate**: 9/11 dispositions recorded. DRIFT-004-09 and DRIFT-004-10 await disposition. DRIFT-004-11 is deferred and unresolved. Independent verification of the lockout alert changes passed. Live Arm verification remains pending.
+**Total drift events**: 14
+**Resolution rate**: 9/14 dispositions recorded. DRIFT-004-09, DRIFT-004-10 and DRIFT-004-12 through DRIFT-004-14 await disposition. DRIFT-004-11 is deferred and unresolved. Independent verification of the lockout alert changes passed. Live Arm verification remains pending.
 **Specification drift**: DRIFT-004-02 amends FR-023 and FR-030 for Away to Home. DRIFT-004-08 clarifies FR-028 and FR-035 for undelivered lockout notices.
 
 ## Events
@@ -116,6 +116,27 @@
 - **Follow-up** — Roughly six hours later Claude reported no further doorbell entry. A different filter name and incomplete LOW coverage leave additional summaries unverified. A recovery group containing a HIGH event inherits HIGH priority in the deployed revision.
 - **Resolution** — Deferred by Alon on 20 December 2026. [Maintainer decision](../../../../.squad/decisions.md#2026-12-20--iteration-004-field-deferrals). SC-002 failed and remains unaccepted. The 13:10:05 UTC callback is uncorrelated. The cause remains unproven. Codex owns the [first-priority 005 regression and repair](../../iteration-005-seed.md#required-deterministic-regression). Finish the tail check across all priorities. Correlate the press privately with the connector's source selection, callback receipt or camera history checkpoint, outbox and core append outcome. Preserve household rules and deduplication across sources.
 - **Class closure**: NONE — On 16 December 105 local tests passed across history normalization, Ring mapping, ingest, event management and cursor reads. These do not demonstrate recovery of this live press. A regression should exercise the identified failure during core downtime and require exactly one readable HIGH doorbell and correct recovery summary coverage when late.
+
+### DRIFT-004-12 — Revoked client can match another listing
+
+- **Observed**: Claude finding-59e0fac328113ea3 on 10b1edc. In an isolated check with identical synthetic redirect URIs, ListedAgents.byRedirectUris returned the first listing, then the second after revocation of the first. This establishes rematching at lookup only. Continued use of an issued token was not demonstrated.
+- **Requirement citation**: FR-030, FR-031 and FR-039. Revoking one connection must end its access without transferring its identity or rights to another listing.
+- **Resolution**: Open. Check a stable binding for registered clients and fail closed on ambiguous legacy identities. Validate that revoking one client leaves an unrelated client usable.
+- **Class closure**: NONE — Add offline checks for existing and new registrations, overlap including loopback port changes, token and grant reads after revocation, and unaffected distinct listings.
+
+### DRIFT-004-13 — Expired uncopied entries can disappear without an archive warning
+
+- **Observed**: Claude finding-35c6a39745f5e797 on 10b1edc. With in-memory SQLite, fake time and an offline archive, a control entry aged from 89 to 91 days and a security entry from 364 to 366 days in separate trials. In each, purge and another monitor cycle cleared lag to zero with mismatch zero. Restoring the archive copied no entry. A separate available-archive control copied the 89-day entry.
+- **Requirement citation**: FR-035, FR-043 and FR-045. Hybrid audit copies, class-specific retention and copy lag reporting must work together. Local mode has no external copy.
+- **Resolution**: Open. The maintainer must decide what happens when the hybrid archive is still unavailable at expiry. Options include keeping the retention limit with a durable copy-gap alert or extending storage of uncopied entries until successful transfer. Neither policy is assumed.
+- **Class closure**: NONE — Exercise both retention classes through outage, expiry, restart and recovery. Verify the selected retention rule, continued visibility of any loss and unchanged all-in-one expiry.
+
+### DRIFT-004-14 — Cancelled cleanup leaves a camera-light timer active
+
+- **Observed**: Claude finding-21dd186bb42562d1 on 10b1edc. A fake camera and in-memory outbox returned done for light_off with and without cancellation immediately after applying the change. After simulated manual relighting, the light stayed on in the control case. In the cancelled case the previous timer switched it off at expiry.
+- **Requirement citation**: FR-022, FR-023, FR-024 and User Story 4 scenario 5. A previous automatic switch-off must not act on a later manual activation after confirmed off.
+- **Resolution**: Open. Separate cleanup from the expiring command signal and account for a failed durable write. Never resend a physical command to repair bookkeeping.
+- **Class closure**: NONE — Test normal completion, signal cancellation, storage failure and timer restoration after restart with a simulated light and a manual relight.
 
 ### Resolution Strategies (Unused)
 

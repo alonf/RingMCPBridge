@@ -7,7 +7,7 @@
 **Tasks Remaining**: (none)
 **In Progress**: RV
 **Baseline Ref**: 77cf043430f17fac8583cd66f00683b0767cd8da
-**Updated**: 2026-12-20T19:30:52Z
+**Updated**: 2026-12-21T23:15:35Z
 
 ## Execution Summary
 
@@ -38,7 +38,15 @@ The [reproduction and fix](quality/quality-evidence.md#rw--pre-dispatch-outcome-
 
 Claude inspected 6c4cb08 in run-20261220-191406931-47bfe989, digest 2d0cad1a4b98e12e3b67ea8809362b09e8528009. The result was partial and incomplete with can_approve_current=false. All six declared commands passed. The reviewer confirmed the pre-dispatch logic by inspection and checked command claims, late receipts and audit processing. No major or blocking defect was identified in the paths examined. Administrative revocation, paging and audit search, migrations 0020–0025, Arm notice delivery to subscribers, page rendering and the D01 harness were outside this pass.
 
-Minor finding finding-3cb0a91c5c8410a8 identified a test selection gap. The controller had run only the private Disarm case from the host suite. The [expanded verification command](quality/quality-evidence.md#rv--host-verification-coverage) passed locally. It still needs controller evidence. Both rounds granted by reset-d1d9561f957cb5981508 have been used. A fresh allowance requires human approval. Neither partial review nor a local test result grants sign-off.
+Minor finding finding-3cb0a91c5c8410a8 identified a test selection gap. The controller had run only the private Disarm case from the host suite. The [expanded verification command](quality/quality-evidence.md#rv--host-verification-coverage) passed locally. At that point it still needed controller evidence. Both rounds granted by reset-d1d9561f957cb5981508 have been used. A fresh allowance requires human approval. Neither partial review nor a local test result grants sign-off.
+
+### RV · 22 December 2026 · expanded verification and three findings
+
+Alon approved reset-a32022e5c681daaeab47. Claude completed run run-20261221-225412408-0aeb0004 against 10b1edc, digest 10c660235ede89e4013c936f30a73164c4a7ed34. The result was valid and current with verdict findings and can_approve_current=false. All six controller commands exited zero without timing out. The unfiltered simulated host suite now ran in the controller, addressing the selection gap in finding-3cb0a91c5c8410a8. The reviewer checked the pre-dispatch fix.
+
+The reviewer examined 27 paths. Coverage included administrator revocation and audit paging, migrations 0020, 0024 and 0025, command handling, notices, PIN and lockout rules, light execution, audit retention and archive transfer. The review did not examine the D01 harness, full page rendering or delivery fan-out in depth. No live operation ran.
+
+Claude reported three minor findings and no major or blocking findings. See [DRIFT-004-12 through DRIFT-004-14](drift-log.md#drift-004-12--revoked-client-can-match-another-listing) for independent observations and proposed checks. RV remains open. One verification round remains. The five-point RW task is already recorded as done. Obtain the scope decision and clarify FR-035 at expiry before the final round. No new deferral, review acceptance, closeout, production change or 005 start is authorized.
 
 <!-- >>> specrew-managed escalation-state >>> -->
 ## Repair Escalation
@@ -58,7 +66,7 @@ Minor finding finding-3cb0a91c5c8410a8 identified a test selection gap. The cont
 <!-- >>> specrew-managed resume-report >>> -->
 ## Resume Report
 
-- **Timestamp**: 2026-12-20T19:30:52Z
+- **Timestamp**: 2026-12-21T23:15:35Z
 - **Mode**: continue
 - **Status**: ready
 - **Last Completed Task**: RW
@@ -67,6 +75,6 @@ Minor finding finding-3cb0a91c5c8410a8 identified a test selection gap. The cont
 - **In-Progress Tasks**: RV
 - **Remaining Tasks**: (none)
 - **Repair Escalation**: inactive
-- **Blockers**: RV awaits another authorized review with the expanded controller checks. The maintainer deferred V02 and V03 without accepting recovery.
+- **Blockers**: RV awaits disposition of DRIFT-004-12 through DRIFT-004-14, including the archive expiry decision. The maintainer deferred V02 and V03 without accepting recovery.
 - **Salvageable Tasks**: n/a
 <!-- <<< specrew-managed resume-report <<< -->
