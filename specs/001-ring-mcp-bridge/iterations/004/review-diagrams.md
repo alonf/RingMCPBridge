@@ -3,7 +3,7 @@
 **Schema**: v1
 **Diagram Format**: mermaid
 
-The scaffold flagged a mismatch between task and file counts. Git confirms 181 changed files from `77cf043` to `ec2555e`. Ten of 13 tasks are complete. Files include implementation, tests and governance records. Task associations derived from broad file globs are indicative only.
+The scaffold flagged a mismatch between task and file counts. Git confirms 181 changed files from `77cf043` to `ec2555e`. At that snapshot ten of 13 tasks were complete. The [final review](review.md) records RV completion and two field deferrals. Files include implementation, tests and governance records. Task associations derived from broad file globs are indicative only.
 
 ## Structure Diagram
 

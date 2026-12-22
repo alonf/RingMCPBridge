@@ -1,8 +1,12 @@
 # Coverage Evidence: Iteration 004
 
 **Schema**: v1
-**Reviewed**: 2026-12-16
-**Overall Verdict**: needs-rework
+**Reviewed**: 2026-12-22
+**Overall Verdict**: accepted
+
+## Final verification on 22 December
+
+The [latest matrix](quality/quality-evidence.md#rw--partial-day-archive-recovery) passed 2,065 tests across 139 files with 17 skips. Coverage reached 95.15% of lines and 87.88% of branches. The six Specrew commands passed in run-20261222-005148166-dcee79cf. These results support the retained scope. V02 is incomplete and V03 failed. The earlier measurements below are historical.
 
 ## Test Strategy
 

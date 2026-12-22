@@ -2,23 +2,23 @@
 
 **Schema**: v2
 **Current Phase**: before-implement
-**Iteration Status**: executing
-**Last Completed Task**: RW
+**Iteration Status**: reviewing
+**Last Completed Task**: RV
 **Tasks Remaining**: (none)
-**In Progress**: RV
+**In Progress**: (none)
 **Baseline Ref**: 77cf043430f17fac8583cd66f00683b0767cd8da
-**Updated**: 2026-12-22T00:50:06Z
+**Updated**: 2026-12-22T01:08:51Z
 
 ## Execution Summary
 
 <!-- specrew:task-progress-summary:begin -->
-- Execution is in progress.
-- Task progress: 10 complete, 1 in-progress, 2 deferred, 0 pending, 0 blocked.
-- Latest completed task: RW
+- Independent verification is complete. Human review sign-off is pending.
+- Task progress: 11 complete, 0 in-progress, 2 deferred, 0 pending, 0 blocked.
+- Latest completed task: RV
 <!-- specrew:task-progress-summary:end -->
 ## Notes
 
-Alon deferred V02 and V03 to the 005 backlog on 20 December 2026. Review approval, closeout and starting 005 remain unauthorized. [Maintainer decision](../../../../.squad/decisions.md#2026-12-20--iteration-004-field-deferrals). The [task ledger](tasks-progress.yml) records current status against the unchanged plan. V02 carries missing timing, email and clock evidence. V03 failed SC-002 and remains unaccepted. DRIFT-004-11 is first priority. RV remains in progress for independent verification of the dependency updates, [field triage](quality/field-triage.md) and [test evidence](coverage-evidence.md).
+Alon deferred V02 and V03 to the 005 backlog on 20 December 2026. Review approval, closeout and starting 005 remain unauthorized. [Maintainer decision](../../../../.squad/decisions.md#2026-12-20--iteration-004-field-deferrals). The [task ledger](tasks-progress.yml) records current status against the unchanged plan. V02 carries missing timing, email and clock evidence. V03 failed SC-002 and remains unaccepted. DRIFT-004-11 is first priority. RV completed on 22 December. See the [final review](review.md), [field triage](quality/field-triage.md) and [test evidence](coverage-evidence.md).
 
 ### RV · 20 December 2026 · independent review incomplete
 
@@ -68,6 +68,12 @@ Alon approved reset-df6cd4f8d3135d79e919 for iteration 004 after the major findi
 
 RV should check the durable offset for an absent or short blob, preservation of acknowledged bytes, lost receipts across restart, alignment on later days and the combined health query. Include the earlier control, identity, archive and light regressions and remaining 004 evidence. V02 and V03 remain deferred. SC-002 is failed and unaccepted. The 13:10:05 UTC callback remains uncorrelated. Release, review approval, retro, closeout and 005 remain unauthorized.
 
+### RV · 22 December 2026 · technical review passed
+
+Claude completed run-20261222-005148166-dcee79cf at fabd8b4, digest 57c6bdbb02ca9f27c7df7827595971b683980a8f. Specrew recorded a valid, current pass with no findings and can_approve_current=true. All six controller checks passed. The final risk-based pass examined ten paths focused on partial-day archive recovery, migration 27, byte positions, alerts and operator acknowledgment. It resolved finding-2119c900cad47027 and checked the revised alert rule. Earlier rounds covered client revocation, light timers and control safety. This is scoped review evidence. It does not establish live alert delivery, field latency or recovery.
+
+The [20 December proposal](closeout-proposal.md) records the decision at the time, when RV was still open. The [current dashboard](dashboard.md) and [task ledger](tasks-progress.yml) now show 11 complete (39 planned points) and two maintainer-approved deferrals (3). The original plan is frozen. DRIFT-004-09 and DRIFT-004-10 remain proposals. The 005 priority is DRIFT-004-11, owner Codex and independent reviewer Claude. The outage press at 09:03:44 UTC was missing, the 13:10:05 UTC callback is uncorrelated and the cause is unknown. SC-002 remains failed. The retrospective inputs in the proposal await the later ceremony. No sign-off, release, closeout or start of 005 is recorded.
+
 <!-- >>> specrew-managed escalation-state >>> -->
 ## Repair Escalation
 
@@ -86,15 +92,15 @@ RV should check the durable offset for an absent or short blob, preservation of 
 <!-- >>> specrew-managed resume-report >>> -->
 ## Resume Report
 
-- **Timestamp**: 2026-12-22T00:50:06Z
+- **Timestamp**: 2026-12-22T01:08:51Z
 - **Mode**: continue
 - **Status**: ready
-- **Last Completed Task**: RW
-- **Next Suggested Task**: RV
+- **Last Completed Task**: RV
+- **Next Suggested Task**: (none)
 - **Next Recovery Action**: (none)
-- **In-Progress Tasks**: RV
+- **In-Progress Tasks**: (none)
 - **Remaining Tasks**: (none)
 - **Repair Escalation**: inactive
-- **Blockers**: RV requires independent verification of the archive recovery and alert fixes. The maintainer deferred V02 and V03 without accepting recovery.
+- **Blockers**: Human review-signoff is pending. The maintainer deferred V02 and V03 without accepting recovery.
 - **Salvageable Tasks**: n/a
 <!-- <<< specrew-managed resume-report <<< -->

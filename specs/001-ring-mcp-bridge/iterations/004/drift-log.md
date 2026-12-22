@@ -23,7 +23,7 @@
 ## Summary
 
 **Total drift events**: 16
-**Resolution rate**: 14/16 dispositions recorded. DRIFT-004-09 and DRIFT-004-10 await disposition. Review confirmed the changes for DRIFT-004-12 through DRIFT-004-14. DRIFT-004-15 and DRIFT-004-16 have local fixes pending independent verification. DRIFT-004-11 is deferred and unresolved. Independent verification of the lockout alert changes passed. Live Arm verification remains pending.
+**Resolution rate**: 14/16 dispositions recorded. DRIFT-004-09 and DRIFT-004-10 await disposition. Review confirmed the changes for DRIFT-004-12 through DRIFT-004-14. Claude passed the archive recovery and alert changes in run-20261222-005148166-dcee79cf. DRIFT-004-11 is deferred and unresolved. Independent verification of the lockout alert changes passed. Live Arm verification remains pending.
 **Specification drift**: DRIFT-004-02 amends FR-023 and FR-030 for Away to Home. DRIFT-004-08 clarifies FR-028 and FR-035 for undelivered lockout notices.
 
 ## Events
