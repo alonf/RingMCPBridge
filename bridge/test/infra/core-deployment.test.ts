@@ -157,4 +157,11 @@ it("routes one stateful health alert to both owner contacts, even when no core i
   expect(query).toContain("backlog_age_ms) > 300000");
   expect(query).toContain("ring_session) == 'lost'");
   expect(query).toContain("audit_copy_gap) == 1, 'audit_copy_gap'");
+  const both =
+    "tolong(healthPayload.audit_mismatch) == 1 and tolong(healthPayload.audit_copy_gap) == 1, 'audit_chain_mismatch_and_audit_copy_gap'";
+  expect(query).toContain(both);
+  for (const single of ["'audit_chain_mismatch'", "'audit_copy_gap'"]) {
+    expect(query.indexOf(both)).toBeLessThan(query.indexOf(single));
+  }
+  expect(query).toContain("where reason != 'healthy'");
 });
