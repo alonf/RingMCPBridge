@@ -1,0 +1,10 @@
+{
+  "schema_version": "1.0",
+  "feature_id": "001-ring-mcp-bridge",
+  "iteration": "004",
+  "campaign_id": "cmp-001-ring-mcp-bridge-i004",
+  "run_id": "run-20261222-005148166-dcee79cf",
+  "decision": "records-only-delta-does-not-stale",
+  "recorded_at": "2026-12-22T01:11:47+00:00",
+  "items": []
+}
