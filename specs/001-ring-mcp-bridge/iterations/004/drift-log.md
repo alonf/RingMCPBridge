@@ -23,7 +23,7 @@
 ## Summary
 
 **Total drift events**: 16
-**Resolution rate**: 12/16 dispositions recorded. DRIFT-004-09, DRIFT-004-10, DRIFT-004-15 and DRIFT-004-16 await disposition. Review confirmed the changes for DRIFT-004-12 through DRIFT-004-14. The related archive resumption defect in DRIFT-004-15 blocks sign-off. DRIFT-004-11 is deferred and unresolved. Independent verification of the lockout alert changes passed. Live Arm verification remains pending.
+**Resolution rate**: 14/16 dispositions recorded. DRIFT-004-09 and DRIFT-004-10 await disposition. Review confirmed the changes for DRIFT-004-12 through DRIFT-004-14. DRIFT-004-15 and DRIFT-004-16 have local fixes pending independent verification. DRIFT-004-11 is deferred and unresolved. Independent verification of the lockout alert changes passed. Live Arm verification remains pending.
 **Specification drift**: DRIFT-004-02 amends FR-023 and FR-030 for Away to Home. DRIFT-004-08 clarifies FR-028 and FR-035 for undelivered lockout notices.
 
 ## Events
@@ -142,15 +142,15 @@
 
 - **Observed**: Major finding finding-2119c900cad47027 in run-20261221-235653814-3818c28c on d87fc7e. If an uncopied 08:00 entry expires while a 20:00 entry for the same UTC day survives, [transfer](../../../../bridge/src/core/access/audit/archive.ts) still uses the surviving row’s original nonzero byte offset. The [append implementation](../../../../bridge/src/core/access/audit/blob-archive.live.ts) rejects a missing or shorter blob. Repeated attempts at the same row can prevent newer copies for that chain. This is a code review finding. No production occurrence or runtime reproduction is claimed.
 - **Requirement citation**: FR-035, FR-043 and FR-045. Hybrid audit copying and integrity must continue after retention expiry without concealing the missing copy.
-- **Resolution**: Open. The warning in DRIFT-004-13 persists as designed. Its test uses entries on separate days and a substitute that ignores offsets. It cannot establish same-day recovery. The review allowance is exhausted.
-- **Class closure**: NONE — Exercise a missing and a short daily blob using the append implementation with isolated storage for both retention classes. Verify retained and newer entries copy exactly once through retry and restart, preserve confirmed data and the gap warning, and still detect unexpected tampering.
+- **Resolution**: Fixed locally. Migration 27 records a confirmed physical end position with each copied sequence. On an unconfirmed partial-day purge, [recovery](../../../../bridge/src/core/access/audit/archive-resume.ts) uses the actual blob length, checks the confirmed lower bound and pins the adjustment before writing. Verification uses the same adjustment. Original hashed positions, retention and the separate incident warning remain intact.
+- **Class closure**: [Reproduction and regression](../../../../bridge/test/core-access/audit-resume.test.ts) use appendArchive with an isolated target on SQLite and Azurite on SQL Server. They exercise missing and short daily blobs in both classes, a lost receipt, retries across restart, the next UTC day, gap acknowledgment and missing confirmed data. See [evidence](quality/quality-evidence.md#rw--partial-day-archive-recovery).
 
 ### DRIFT-004-16 — An audit mismatch hides the copy gap in the alert reason
 
 - **Observed**: Nonblocking note finding-e82639afceab3a06 in the same run. The [health query](../../../../infra/modules/bridge-health.kql) selects audit_chain_mismatch before audit_copy_gap. When both flags are present the alert fires with only the first reason.
 - **Requirement citation**: FR-035 and FR-043. Operators need to recognize both integrity and copy problems.
-- **Resolution**: Open. Preserve evidence of both conditions when they coincide. No change to production alerts is authorized.
-- **Class closure**: NONE — Check individual and combined signals and a healthy sample. Distinguish rule output from actual email delivery, which remains in V02.
+- **Resolution**: Fixed locally. The [rule](../../../../infra/modules/bridge-health.kql) reports audit_chain_mismatch_and_audit_copy_gap before either individual audit branch. The [operator guide](../../../../infra/README.md) describes the combined response.
+- **Class closure**: The [deployment test](../../../../bridge/test/infra/core-deployment.test.ts) checks the combined predicate, its ordering and the healthy filter. This is a query text check. No live query or notification ran. Actual alert receipt remains in V02.
 
 ### Resolution Strategies (Unused)
 

@@ -1,3 +1,8 @@
+import {
+  resumeShift,
+  type Container,
+  type AuditArchive,
+} from "./archive-resume.ts";
 import type { QueryLayer } from "../../../utilities/query-layer/index.ts";
 import type { Clock } from "../../../utilities/clock/index.ts";
 import {
@@ -8,18 +13,7 @@ import {
   checkEntry,
 } from "./integrity.ts";
 
-type Container = "audit-90d" | "audit-1y";
-export interface AuditArchive {
-  // A retry can encounter a prefix already persisted by the previous interrupted append.
-  match(
-    container: Container,
-    day: string,
-    offset: number,
-    bytes: Buffer,
-    verifyOnly: boolean,
-    signal: AbortSignal,
-  ): Promise<void>;
-}
+export type { AuditArchive } from "./archive-resume.ts";
 
 function checkPosition(
   seq: unknown,
@@ -39,7 +33,7 @@ async function transfer(
 ) {
   const tip = await store.get(
     {
-      sql: "SELECT base_seq,next_seq,copied_seq FROM audit_chain WHERE chain=@chain",
+      sql: "SELECT * FROM audit_chain WHERE chain=@chain",
       params: { chain },
     },
     signal,
@@ -50,6 +44,8 @@ async function transfer(
   const end = verifyOnly ? copied : Number(tip.next_seq) - 1;
   if (!verifyOnly) after = Math.max(after, copied);
   if (copied >= Number(tip.next_seq)) throw new IntegrityFailure(chain);
+  let resumeDay = tip.resume_day;
+  let shift = Number(tip.resume_shift ?? 0);
   while (after < end) {
     const rows = (await auditPage(store, chain, after, signal)).filter(
       (r) => Number(r.seq) <= end,
@@ -86,10 +82,27 @@ async function transfer(
         after++;
         i++;
       }
+      const dayNumber = Number(first.archive_day);
+      if (!verifyOnly && first.seq === Number(tip.base_seq ?? 0) + 1) {
+        shift = await resumeShift(
+          store,
+          archive,
+          chain,
+          tip,
+          dayNumber,
+          day,
+          offset,
+          signal,
+        );
+        resumeDay = dayNumber;
+      }
+      const physical = offset - (dayNumber === resumeDay ? shift : 0);
+      if (!Number.isSafeInteger(physical) || physical < 0)
+        throw new IntegrityFailure(chain);
       await archive.match(
         chain,
         day,
-        offset,
+        physical,
         Buffer.concat(parts),
         verifyOnly,
         signal,
@@ -97,8 +110,8 @@ async function transfer(
       if (!verifyOnly)
         await store.run(
           {
-            sql: "UPDATE audit_chain SET copied_seq=@after WHERE chain=@chain AND (copied_seq IS NULL OR copied_seq<@after)",
-            params: { after, chain },
+            sql: "UPDATE audit_chain SET copied_seq=@after,copied_day=@day,copied_bytes=@bytes WHERE chain=@chain AND (copied_seq IS NULL OR copied_seq<@after)",
+            params: { after, chain, day: dayNumber, bytes: physical + size },
           },
           signal,
         );

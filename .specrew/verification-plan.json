@@ -147,6 +147,7 @@
         "bridge/test/core-access/disarm.test.ts",
         "bridge/test/core-access/audit-integrity.test.ts",
         "bridge/test/core-access/audit-append.test.ts",
+        "bridge/test/core-access/audit-resume.test.ts",
         "bridge/src/core/managers/event/event-manager.test.ts"
       ],
       "timeout_seconds": 300,

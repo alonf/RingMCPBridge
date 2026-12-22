@@ -73,13 +73,16 @@ async function storage(url?: string) {
 
 describeStoreMatrix("Audit archive resumption", (backend) => {
   it.each([
-    ["control", 90, false],
-    ["control", 90, true],
-    ["security", 365, false],
-    ["security", 365, true],
+    ["control", 90, "missing"],
+    ["control", 90, "short"],
+    ["security", 365, "missing"],
+    ["security", 365, "short"],
+    ["control", 90, "unconfirmed"],
+    ["security", 365, "truncated"],
   ] as const)(
-    "resumes %s after %i days with a confirmed prefix: %s",
-    async (kind, days, prefix) => {
+    "resumes %s after %i days with a %s archive",
+    async (kind, days, scenario) => {
+      const prefix = scenario === "short" || scenario === "truncated";
       const clock = new FakeClock(date + days * 24 * hour + 14 * hour);
       const db = await backend.emptyDatabase();
       const blobs = await storage(
@@ -115,11 +118,29 @@ describeStoreMatrix("Audit archive resumption", (backend) => {
         const retained = await append(20);
         await append(21);
         await append(25);
+        if (scenario === "unconfirmed") {
+          await run({
+            ...blobs.archive,
+            async match(...args) {
+              await blobs.archive.match(...args);
+              throw new Error("receipt lost before purge");
+            },
+          });
+          expect((await blobs.read(file)).length).toBeGreaterThan(0);
+        }
         await db.transaction(
           (tx) =>
             audit.purgeEventsBefore(tx, clock.now() - 30 * 24 * hour, signal),
           signal,
         );
+        if (scenario === "truncated") {
+          await blobs.remove();
+          expect(await run()).toMatchObject({
+            audit_mismatch: 1,
+            audit_copy_gap: 1,
+          });
+          return;
+        }
         // Lose the receipt immediately after writing the first surviving batch.
         let lost = false;
         await run({
@@ -145,6 +166,7 @@ describeStoreMatrix("Audit archive resumption", (backend) => {
             .split("\n")
             .map((line) => (JSON.parse(line) as { seq: number }).seq);
         expect(sequences(data.subarray(before.length))).toEqual([
+          ...(scenario === "unconfirmed" ? [retained - 1] : []),
           retained,
           retained + 1,
         ]);

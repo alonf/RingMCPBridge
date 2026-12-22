@@ -142,17 +142,22 @@ For hybrid operation verify that the health rule receives `audit_mismatch`, `aud
 
 Hybrid retention still expires control and media records after 90 days and security and configuration records after one year. Starting with core migration 26, each affected chain retains the highest expired sequence without a confirmed archive copy. This warning survives a restart and successful transfers of newer entries. It does not establish that the archive lost bytes, since a write may have succeeded without an acknowledgment. Inspect the archive, record the affected range and reconciliation outcome in the incident record, and restore healthy shipping before acknowledging. Historical gaps before migration 26 require separate investigation.
 
+With migration 27, the copier records the confirmed byte count and day with its cursor. If expiry removes an unconfirmed part of a day, it checks the actual length of that day’s blob and saves the offset adjustment before the next append. Retries and integrity checks use the same position. The retention periods and original hashed entries stay unchanged. The copier still reports a mismatch if the blob is shorter than its recorded confirmed prefix or retained bytes differ. Upgrading cannot establish a confirmed byte count for an earlier copy without this metadata.
+
+For the combined alert reason `audit_chain_mismatch_and_audit_copy_gap`, investigate both conditions. Preserve the evidence for the integrity check before handling the gap. Acknowledging the gap does not reset the saved offset.
+
 An authorized database operator can inspect the outstanding markers with the following query.
 
 ```sql
 SELECT chain, copy_gap_seq FROM audit_chain WHERE copy_gap_seq IS NOT NULL;
 ```
 
-After the owner acknowledges the recorded incident, bind the reviewed chain and sequence as parameters to this statement. A zero row count means the marker changed or has already cleared. Recheck before proceeding. Acknowledgment preserves the archive cursor, chain and retention settings. It does not recover expired records.
+After the owner acknowledges the recorded incident, bind the reviewed chain and sequence as parameters to this statement. A zero row count means the marker changed, already cleared or still has retained entries awaiting copy. Recheck before proceeding. Acknowledgment preserves the archive cursor, chain and retention settings. It does not recover expired records.
 
 ```sql
 UPDATE audit_chain SET copy_gap_seq = NULL
-WHERE chain = @reviewed_chain AND copy_gap_seq = @reviewed_seq;
+WHERE chain = @reviewed_chain AND copy_gap_seq = @reviewed_seq
+  AND (copied_seq >= next_seq - 1 OR base_seq = next_seq - 1);
 ```
 
 ## Find and test the media tool

@@ -7,7 +7,7 @@
 **Tasks Remaining**: (none)
 **In Progress**: RV
 **Baseline Ref**: 77cf043430f17fac8583cd66f00683b0767cd8da
-**Updated**: 2026-12-22T00:19:03Z
+**Updated**: 2026-12-22T00:50:06Z
 
 ## Execution Summary
 
@@ -62,6 +62,12 @@ Claude confirmed client binding and light timer suppression and verified the dur
 
 Both rounds from reset-a32022e5c681daaeab47 have been used. RV remains in progress. The reviewer budget requires a fresh maintainer decision before more rework and verification. The review verdict remains needs-rework. The dashboard still has 10 done, RV open, V02 and V03 deferred. V03 remains failed and unaccepted. Review sign-off, retro, closeout and 005 remain unauthorized.
 
+### RW · 22 December 2026 · partial-day archive recovery
+
+Alon approved reset-df6cd4f8d3135d79e919 for iteration 004 after the major finding in run-20261221-235653814-3818c28c. Commit 0da78f7 reproduces finding-2119c900cad47027 and note finding-e82639afceab3a06. The [fix and evidence](quality/quality-evidence.md#rw--partial-day-archive-recovery) cover resuming a partially expired day and surfacing both audit conditions.
+
+RV should check the durable offset for an absent or short blob, preservation of acknowledged bytes, lost receipts across restart, alignment on later days and the combined health query. Include the earlier control, identity, archive and light regressions and remaining 004 evidence. V02 and V03 remain deferred. SC-002 is failed and unaccepted. The 13:10:05 UTC callback remains uncorrelated. Release, review approval, retro, closeout and 005 remain unauthorized.
+
 <!-- >>> specrew-managed escalation-state >>> -->
 ## Repair Escalation
 
@@ -80,7 +86,7 @@ Both rounds from reset-a32022e5c681daaeab47 have been used. RV remains in progre
 <!-- >>> specrew-managed resume-report >>> -->
 ## Resume Report
 
-- **Timestamp**: 2026-12-22T00:19:03Z
+- **Timestamp**: 2026-12-22T00:50:06Z
 - **Mode**: continue
 - **Status**: ready
 - **Last Completed Task**: RW
@@ -89,6 +95,6 @@ Both rounds from reset-a32022e5c681daaeab47 have been used. RV remains in progre
 - **In-Progress Tasks**: RV
 - **Remaining Tasks**: (none)
 - **Repair Escalation**: inactive
-- **Blockers**: RV is blocked by major finding finding-2119c900cad47027 and an exhausted review allowance. The maintainer deferred V02 and V03 without accepting recovery.
+- **Blockers**: RV requires independent verification of the archive recovery and alert fixes. The maintainer deferred V02 and V03 without accepting recovery.
 - **Salvageable Tasks**: n/a
 <!-- <<< specrew-managed resume-report <<< -->
