@@ -7,7 +7,7 @@
 **Tasks Remaining**: (none)
 **In Progress**: RV
 **Baseline Ref**: 77cf043430f17fac8583cd66f00683b0767cd8da
-**Updated**: 2026-12-21T23:52:52Z
+**Updated**: 2026-12-22T00:19:03Z
 
 ## Execution Summary
 
@@ -54,6 +54,14 @@ Alon requested “Fix all” for the three findings in run-20261221-225412408-0a
 
 RV should verify client binding before settings replacement, revocation with overlapping redirects, the hybrid copy warning across expiry and restart, and the light timer after interrupted cleanup. Check the expanded controller tests and the remaining 004 scope, including field dispositions and dependency evidence. V03 failed. The 13:10:05 UTC callback remains uncorrelated. No release, review approval, retrospective, closeout or 005 start is authorized.
 
+### RV · 22 December 2026 · independent verification stopped on a major finding
+
+Claude reviewed d87fc7e in run-20261221-235653814-3818c28c, digest 7a0846734986556a7c608c843bb9977d70b8b9a3. Specrew recorded complete, valid, current, verdict findings and can_approve_current=false. The reviewer examined 15 paths. All six controller commands exited zero without timeout. The pass was risk-based. It did not establish full feature acceptance.
+
+Claude confirmed client binding and light timer suppression and verified the durable archive warning logic. The new [major finding and alert note](drift-log.md#drift-004-15--daily-archive-can-stall-after-a-partial-day-expires) concern resuming archive writes within a partially expired day and reporting simultaneous faults. Neither has been fixed or deferred. The same-day case requires a regression using real append semantics.
+
+Both rounds from reset-a32022e5c681daaeab47 have been used. RV remains in progress. The reviewer budget requires a fresh maintainer decision before more rework and verification. The review verdict remains needs-rework. The dashboard still has 10 done, RV open, V02 and V03 deferred. V03 remains failed and unaccepted. Review sign-off, retro, closeout and 005 remain unauthorized.
+
 <!-- >>> specrew-managed escalation-state >>> -->
 ## Repair Escalation
 
@@ -72,7 +80,7 @@ RV should verify client binding before settings replacement, revocation with ove
 <!-- >>> specrew-managed resume-report >>> -->
 ## Resume Report
 
-- **Timestamp**: 2026-12-21T23:52:52Z
+- **Timestamp**: 2026-12-22T00:19:03Z
 - **Mode**: continue
 - **Status**: ready
 - **Last Completed Task**: RW
@@ -81,6 +89,6 @@ RV should verify client binding before settings replacement, revocation with ove
 - **In-Progress Tasks**: RV
 - **Remaining Tasks**: (none)
 - **Repair Escalation**: inactive
-- **Blockers**: RV requires independent verification of the fixes for DRIFT-004-12 through DRIFT-004-14. The maintainer deferred V02 and V03 without accepting recovery.
+- **Blockers**: RV is blocked by major finding finding-2119c900cad47027 and an exhausted review allowance. The maintainer deferred V02 and V03 without accepting recovery.
 - **Salvageable Tasks**: n/a
 <!-- <<< specrew-managed resume-report <<< -->
