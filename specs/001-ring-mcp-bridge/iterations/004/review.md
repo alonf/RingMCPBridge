@@ -17,8 +17,8 @@ This technical verdict covers the work retained in 004. Human sign-off is pendin
 | C03 | FR-027, FR-028, FR-041, FR-045 | pass | Private confirmation, PIN lockout and restart cancellation exercised with synthetic identities and SQLite. |
 | U01 | FR-031, FR-036, FR-039, FR-040, FR-041 | pass | Owner restrictions, revocation, typed confirmation and paged activity exercised locally. |
 | A01 | FR-035, FR-043 | pass | Local integrity and archive retry evidence recorded. Live email receipt remains in V02. |
-| V02 | FR-009, FR-042, FR-043, SC-001, SC-003, SC-010, SC-011 | needs-work | Partial. Missing timing, actual email and final clock evidence. Deferred to the 005 backlog. |
-| V03 | FR-011, FR-042, SC-002 | needs-work | Failed SC-002. Both clients resumed. The known HIGH doorbell is absent from recovered history. DRIFT-004-11 is deferred as first priority and remains unaccepted. |
+| V02 | FR-009, FR-042, FR-043, SC-001, SC-003, SC-010, SC-011 | deferred | Partial. Missing timing, actual email and final clock evidence. Deferred to the 005 backlog. Decision: rmb-i004-field-deferrals. |
+| V03 | FR-011, FR-042, SC-002 | deferred | Failed SC-002. Both clients resumed. The known HIGH doorbell is absent from recovered history. DRIFT-004-11 is deferred as first priority and remains unaccepted. Decision: rmb-i004-field-deferrals. |
 | V04 | FR-010, FR-018, FR-020 | pass | Simulated capacity refusal, readmission and exact media size boundaries verified. |
 | V05 | FR-010, FR-020, FR-035, FR-039 | pass | Reproduced three advisory failures. RW supplied the corrections. |
 | RV | FR-024, FR-028, FR-035, FR-046 | pass | Independent risk-based review passed at fabd8b4. Human sign-off remains pending. |
