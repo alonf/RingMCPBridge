@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0",
-  "specrew_version": "0.40.0-beta43",
-  "runtime_bundle_sha256": "2c4769d9375e8a6cbb38e788d87300fa80fad5aa5c5908be2f2012f6f4d63702",
+  "specrew_version": "0.40.0-beta44",
+  "runtime_bundle_sha256": "55312a191e3bd298eeb82b6393e9dcd1577ec21b3be0f8652d0539cb3400f4ef",
   "managed_files": [
     {
       "path": "_load.ps1",
@@ -65,7 +65,7 @@
     },
     {
       "path": "review-authority-core.ps1",
-      "sha256": "16aaa9b762ae27badac89e82dd7672a50f9d48bee339b3668ec272ecf309e8c7"
+      "sha256": "b912b93b7fc6bf7d69ddfdbe1d53f00444de41fc0830208512bcc1032d38a00f"
     },
     {
       "path": "review-authority-cutover.ps1",
@@ -85,7 +85,7 @@
     },
     {
       "path": "review-campaign-orchestrator.ps1",
-      "sha256": "8049c903fbc760eb4eefff7c187184366ac777c3bd84074c1d3ac39da11c5cbd"
+      "sha256": "4b688189e14a4d8403f74dfac22882f0d3d73e3ac08e4af7e15f8f09c478c92c"
     },
     {
       "path": "review-claude-harness-port.ps1",
@@ -121,15 +121,15 @@
     },
     {
       "path": "review-macos-runtime-port.ps1",
-      "sha256": "c86a1e13df9ebdc65b2b0963d09344afbaa4172fbbfc54a5ef7756074e1a06b5"
+      "sha256": "5e9990ba71af6dfdb7abfc2abd60084ef225fe8fe103c3eb86cfac0d307f7f72"
     },
     {
       "path": "review-posix-process-host.ps1",
-      "sha256": "5d2c46f57548e6ef83193dab4ae6b38f5d731b8efca074b614fe39cea6f8d6c2"
+      "sha256": "f1c00ba72f64ef7c96f7de3f77234872b7efa6d2b052c51284bbbdc91bfbc08c"
     },
     {
       "path": "review-posix-runtime-common.ps1",
-      "sha256": "0515675ac331b1e01e993b8f32c264ee107a2abd71d9b8e443937d483352a292"
+      "sha256": "56d2ee4abce9f792a1529a5da0c83a445b620afbd558efedfdd53c17f357dd07"
     },
     {
       "path": "review-progress-projection.ps1",
@@ -137,7 +137,7 @@
     },
     {
       "path": "review-result-ingestor.ps1",
-      "sha256": "d89ce1686da72f31f73abb00e796e4ff59e060db4abd2b4a55622b4f3f586472"
+      "sha256": "8a73c3fc5ba5ceceb01ce15563717605c1dd7a9d8056517dc49e8a32029af8d9"
     },
     {
       "path": "review-retro-projection.ps1",
@@ -149,7 +149,7 @@
     },
     {
       "path": "review-run-reconciler.ps1",
-      "sha256": "c5f98eafc159aaf0c521c4d09814a0148335606968fa22bf91f6f25987a91b3f"
+      "sha256": "faa2343dd1bba4f5974812a1136b20560379aa95a67aee08bcbddfaeeceea91f"
     },
     {
       "path": "review-runtime-contract.ps1",
@@ -161,7 +161,7 @@
     },
     {
       "path": "review-signoff-evidence-gate.ps1",
-      "sha256": "9a62beb413a22a641ece5ee7ecad78e4c8c719f8bd742c36f0546a641f2fee40"
+      "sha256": "80c5f02a62b13cd1a6e0abdd71bb7296a7fd053b1c4f5950dfd1a8ce6d08d681"
     },
     {
       "path": "review-target-port.ps1",
@@ -173,7 +173,7 @@
     },
     {
       "path": "reviewed-state-digest.ps1",
-      "sha256": "dd73e04bcfd16b7ab665a53e10055187dc6b2f2fa647321fe8460afe4ab77a2b"
+      "sha256": "aec47265bd26324929eedae39d0bcd3d88b4f3e2c8ff09a944cf662d396ab658"
     },
     {
       "path": "reviewer-authorization-gate.ps1",
@@ -181,7 +181,7 @@
     },
     {
       "path": "reviewer-candidate-prompt.md",
-      "sha256": "c08a58e24e4ad4ca2ff6e1a72863081b3c887a6f1aca0216351de0d3187a8fbe"
+      "sha256": "64e8ad87c0349b1f593727f054dfa16932c219a5288c18315f225bb860cfe449"
     },
     {
       "path": "reviewer-contracts.ps1",
