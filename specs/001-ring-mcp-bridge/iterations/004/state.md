@@ -1,24 +1,43 @@
 # Iteration State: 004
 
 **Schema**: v2
-**Current Phase**: review-signoff
-**Iteration Status**: reviewing
+**Current Phase**: retro
+**Iteration Status**: retro
 **Last Completed Task**: RV
 **Tasks Remaining**: (none)
 **In Progress**: (none)
 **Baseline Ref**: 77cf043430f17fac8583cd66f00683b0767cd8da
-**Updated**: 2026-12-22T01:08:51Z
+**Updated**: 2026-12-26T00:31:18Z
 
 ## Execution Summary
 
 <!-- specrew:task-progress-summary:begin -->
-- Independent verification is complete. Human review sign-off is pending.
+- Review sign-off and retrospective approval are recorded. The iteration closeout verdict is outstanding.
 - Task progress: 11 complete, 0 in-progress, 2 deferred, 0 pending, 0 blocked.
 - Latest completed task: RV
 <!-- specrew:task-progress-summary:end -->
 ## Notes
 
-Alon deferred V02 and V03 to the 005 backlog on 20 December 2026. Review approval, closeout and starting 005 remain unauthorized. [Maintainer decision](../../../../.squad/decisions.md#2026-12-20--iteration-004-field-deferrals). The [task ledger](tasks-progress.yml) records current status against the unchanged plan. V02 carries missing timing, email and clock evidence. V03 failed SC-002 and remains unaccepted. DRIFT-004-11 is first priority. RV completed on 22 December. See the [final review](review.md), [field triage](quality/field-triage.md) and [test evidence](coverage-evidence.md).
+### 26 December 2026 · Closeout reconciliation
+
+The maintainer approved [review sign-off](review.md) on 22 December at cbdbdf8 and the [retrospective](retro.md) on 26 December at 23c3f2f. The approved reviews and earlier notes below are dated snapshots. Their references to pending decisions describe those earlier stages. The last authorized phase is retro. Release remains on hold and iteration 005 has no start authorization.
+
+The [task ledger](tasks-progress.yml) and review verdicts agree on all 13 tasks. The reviewed plan is the estimation baseline. The status hook advanced its phase header. The ledger supersedes the earlier RV, V02 and V03 task statuses.
+
+| Scope | Tasks | Estimated points | Outcome |
+| --- | ---: | ---: | --- |
+| D01, D02, C01, C02, C03, U01, A01, V04, V05, RV, RW | 11 | 39 | Complete, including independent review |
+| V02 | 1 | 2 | Field timing, actual email receipt and clock evidence deferred |
+| V03 | 1 | 1 | Controlled recovery failed and remains unaccepted |
+| Total | 13 | 42 | All tasks have a disposition |
+
+All 13 Actual cells contain a dash. The 42/42 capacity line describes planned allocation against the cap. Actual effort and variance are unknown. The three deferred points do not measure effort saved.
+
+The [20 December decision](../../../../.squad/decisions.md#2026-12-20--iteration-004-field-deferrals) governs both [backlog items](../../iteration-005-seed.md). DRIFT-004-11 is first priority. The known HIGH press at 2026-12-16 09:03:44 UTC was absent from recovered history. The 13:10:05 UTC callback remains uncorrelated. The cause is unproven. Codex owns the isolated outage fixture and repair. Claude should independently verify exactly one HIGH history row, matching recovery summary and idempotent replay while the simulated home connector stays running.
+
+The [drift log](drift-log.md) records 17 events and 15 dispositions after the scaffold incident. The retrospective describes the 16 events known before DRIFT-004-17. DRIFT-004-09 and DRIFT-004-10 remain proposals. The accepted reviewer artifacts stand. Stash 465bd17 holds a separate development dependency proposal with lint errors and remains unapplied at the maintainer’s direction.
+
+### Historical review notes
 
 ### RV · 20 December 2026 · independent review incomplete
 
@@ -72,7 +91,7 @@ RV should check the durable offset for an absent or short blob, preservation of 
 
 Claude completed run-20261222-005148166-dcee79cf at fabd8b4, digest 57c6bdbb02ca9f27c7df7827595971b683980a8f. Specrew recorded a valid, current pass with no findings and can_approve_current=true. All six controller checks passed. The final risk-based pass examined ten paths focused on partial-day archive recovery, migration 27, byte positions, alerts and operator acknowledgment. It resolved finding-2119c900cad47027 and checked the revised alert rule. Earlier rounds covered client revocation, light timers and control safety. This is scoped review evidence. It does not establish live alert delivery, field latency or recovery.
 
-The [20 December proposal](closeout-proposal.md) records the decision at the time, when RV was still open. The [current dashboard](dashboard.md) and [task ledger](tasks-progress.yml) now show 11 complete (39 planned points) and two maintainer-approved deferrals (3). The original plan is frozen. DRIFT-004-09 and DRIFT-004-10 remain proposals. The 005 priority is DRIFT-004-11, owner Codex and independent reviewer Claude. The outage press at 09:03:44 UTC was missing, the 13:10:05 UTC callback is uncorrelated and the cause is unknown. SC-002 remains failed. The retrospective inputs in the proposal await the later ceremony. No sign-off, release, closeout or start of 005 is recorded.
+The [20 December proposal](closeout-proposal.md) records the decision at the time, when RV was still open. The [current dashboard](dashboard.md) and [task ledger](tasks-progress.yml) now show 11 complete (39 planned points) and two maintainer-approved deferrals (3). The original plan is frozen. DRIFT-004-09 and DRIFT-004-10 remain proposals. The 005 priority is DRIFT-004-11, owner Codex and independent reviewer Claude. The outage press at 09:03:44 UTC was missing, the 13:10:05 UTC callback is uncorrelated and the cause is unknown. SC-002 remains failed. At that point the review and retrospective still awaited the maintainer’s decisions.
 
 <!-- >>> specrew-managed escalation-state >>> -->
 ## Repair Escalation
@@ -92,7 +111,7 @@ The [20 December proposal](closeout-proposal.md) records the decision at the tim
 <!-- >>> specrew-managed resume-report >>> -->
 ## Resume Report
 
-- **Timestamp**: 2026-12-22T01:08:51Z
+- **Timestamp**: 2026-12-26T00:31:18Z
 - **Mode**: continue
 - **Status**: ready
 - **Last Completed Task**: RV
@@ -101,6 +120,6 @@ The [20 December proposal](closeout-proposal.md) records the decision at the tim
 - **In-Progress Tasks**: (none)
 - **Remaining Tasks**: (none)
 - **Repair Escalation**: inactive
-- **Blockers**: Human review-signoff is pending. The maintainer deferred V02 and V03 without accepting recovery.
+- **Blockers**: Human iteration closeout remains outstanding. V02 and V03 are deferred and SC-002 remains failed.
 - **Salvageable Tasks**: n/a
 <!-- <<< specrew-managed resume-report <<< -->
