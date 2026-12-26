@@ -1,7 +1,7 @@
 # Current Architecture: 001-ring-mcp-bridge
 
 **Source Iteration Ref**: 004
-**Last Updated**: 2026-12-16T19:25:15+02:00
+**Last Updated**: 2026-12-26T02:08:14+02:00
 
 ## Summary
 
