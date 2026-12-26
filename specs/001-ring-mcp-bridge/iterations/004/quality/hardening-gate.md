@@ -6,9 +6,9 @@
 **Iteration Ref**: `specs/001-ring-mcp-bridge/iterations/004`
 **Requested Review Class**: `strongest-available`
 **Effective Review Class**: `not attested in the saved run`
-**Overall Verdict**: `ready`
-`ready` describes planning coverage of the concern rows. Claude completed the independent design review on the corrected records. Specrew recorded sign-off after checking the reviewed revision and saving the two follow-ups.
-**Approval Ref**: `—`
+**Overall Verdict**: `deferred-with-approval`
+`ready` describes planning coverage of the concern rows. Claude completed the independent design review on the corrected records. Specrew recorded sign-off after checking the reviewed revision and saving the two follow-ups. On 26 Dec, the verdict became `deferred-with-approval` because the decision below deferred the operational-resilience concern to iteration 005.
+**Approval Ref**: `defer-hardening-operational-resilience-concerns-6002fd90`
 **Reviewed By**: Claude, round 6, completed pre-implementation review of `6ebd6c7`
 **Reviewed At**: 2026-12-07T12:37:52Z
 
