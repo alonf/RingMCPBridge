@@ -634,3 +634,20 @@ Alon, 2026-11-30T21:27:22.086Z
 - **Task ID**: (none)
 - **Auth Commit Hash**: 51db0bd112a5916354b8ba3eea5c741b8c05638e
 - **Recorded At**: 2026-12-26T00:34:58Z
+
+## 2026-12-26T11:58:36Z — Deferred hardening operational-resilience-concerns to iteration 005 (typed by the human)
+
+- **Decision ID**: defer-hardening-operational-resilience-concerns-6002fd90
+- **Type**: defer
+- **Affected Requirement**: (none)
+- **Affected Iteration**: specs\001-ring-mcp-bridge\iterations\004
+- **Approving Human**: the human, by typed line
+- **Recorded At**: 2026-12-26T11:58:36Z
+- **Next Action**: deferred to iteration 005
+- **Rationale**: the human typed this deferral; Specrew wrote this entry from the captured line.
+- **Deferred Item**: hardening operational-resilience-concerns
+- **Destination**: iteration 005
+- **Authorization Ref**: typed-item-deferral:6002fd909e29e6eb170b2caead9eabe9
+- **Authorization Fact**: .specrew/authority/item-deferrals/6002fd909e29e6eb.json
+- **Authorization Text**:
+> defer hardening operational-resilience-concerns to iteration 005
