@@ -157,6 +157,7 @@
 - **Observed** — On 26 December 2026 the retrospective scaffold protected the accepted reviewer artifacts and wrote six untracked `.pending` drafts. Governance counted those drafts as changes to the reviewed tree.
 - **Evidence** — The dependency draft’s fresh npm audit metadata showed 0 high, 0 critical, 15 moderate and 2 low findings. The generator incorrectly reported 2 high or critical findings in its summary.
 - **Resolution** — Alon compared the drafts with the accepted artifacts and directed their deletion. Codex deleted only the six drafts and verified that the working tree was clean. The accepted [code map](code-map.md), [dependency report](dependency-report.md), [coverage evidence](coverage-evidence.md), [review diagrams](review-diagrams.md), [reviewer index](reviewer-index.md) and [security surface](security-surface.md) remain the record.
+- **Class closure**: NONE — the drafts and the wrong summary count come from Specrew's own generator, so no project guard applies; reported to Specrew.
 
 ### Resolution Strategies (Unused)
 
