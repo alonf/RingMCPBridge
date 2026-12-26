@@ -61,7 +61,7 @@ Implement C01 before C02 and C03. Control and Execute share command IDs, rate li
 
 ## Phase Baseline
 
-| Phase | Estimated effort | Tasks |
+| Phase | Points | Tasks |
 | --- | ---: | --- |
 | Planning | Outside cap | Design and owner plan decision |
 | Discovery | 3 | D01, D02 |
