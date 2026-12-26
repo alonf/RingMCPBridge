@@ -1,20 +1,71 @@
 # Velocity Dashboard Snapshot
 
 **Schema**: v1
-**Capture Kind**: review preparation
-**Captured At**: 2026-12-22T01:08:51Z
-**Render Mode**: compact
+**Capture Kind**: iteration-closeout
+**Captured At**: 2026-12-26T00:35:03Z
+**Render Mode**: full
 **Rendering Mode**: monochrome
 **Color Mode**: monochrome
-**Historical Notice**: Interim snapshot only. Iteration 004 is awaiting review sign-off. The last formally closed iteration is 003. Reconcile with the official dashboard at closeout.
+**Historical Notice**: Historical snapshot captured during iteration closeout. Re-running the dashboard later produces a new live view and must not overwrite this file.
 
 ## Dashboard
 
-| Iteration 004 | Tasks | Planned points | Current evidence |
-| --- | ---: | ---: | --- |
-| Done | 11 | 39 | D01, D02, C01, C02, C03, U01, A01, V04, V05, RW, RV |
-| V02 deferred to 005 | 1 | 2 | Incomplete field evidence |
-| V03 deferred to 005 | 1 | 1 | Controlled outage recovery failed |
-| Total | 13 | 42 | 11 complete, 2 approved deferrals |
+```text
+Approvals: 34 used since 12/22/2026 02:51:51 that Specrew could not confirm you typed (codex: 34): the host records no sender, so only the text rules checked them. On Claude, update Claude Code so the sender is recorded.
 
-Independent technical review passed at fabd8b4. Human sign-off remains pending. No actual effort totals are available. No 004 points count as shipped. The 20 December [decision packet](closeout-proposal.md) records the decisions and inputs for retro. Iteration 005 remains unauthorized.
+Boundary enforcement: enabled
+Last authorized boundary: retro
+Pending next boundary: (none)
+Last enforcement timestamp: 12/26/2026 00:29:41
+Total enforcement events: 25
+
+SPECREW VELOCITY DASHBOARD
+------------------------------------------------------------------------
+Today: 2026-12-26 | Captured: 2026-12-26T00:35:03Z
+Repo: RingMCPBridge | Branch: 001-ring-mcp-bridge
+Rendering: monochrome-safe fallback
+Summary: > F-001 Ring MCP Bridge (In Progress · phase retro) | Velocity 5.05 SP/day (3 closed iterations, low)
+
+ACTIVE WORK
+Chosen: Feature 001-ring-mcp-bridge, as requested with --feature.
+Feature: > F-001 | Ring MCP Bridge | status In Progress
+Iteration: feature-001.iter-004 | phase RETRO | started 2026-12-06
+In-flight: 193.5 SP planned | 151.5 SP delivered | 42 SP remaining
+
+VELOCITY
+Headline: 5.05 SP/day | confidence low
+Sample basis: Based on 3 closed iteration(s), 151.5 SP across 30 calendar day(s) (avg 10 day(s)).
+Trend: 42 / 33.8 / 75.8
+
+RECENT SHIPPED
+[x] F-001 · iter-003 ################............  42.0 SP  3 iter 2026-12-01 Ring MCP Bridge
+[x] F-001 · iter-002 ############................  33.8 SP  3 iter 2026-11-22 Ring MCP Bridge
+[x] F-001 · iter-001 ############################  75.8 SP  3 iter 2026-11-16 Ring MCP Bridge
+
+RECENT ITERATIONS (PLAN VS REALITY)
+Iter                  Planned Actual Delta Days
+feature-001.iter-003      42     42     0    9
+feature-001.iter-002    33.8   33.8     0    6
+feature-001.iter-001    75.8   75.8     0   15
+
+FULL HISTORY
+feature-001.iter-003    42 SP #########.......
+feature-001.iter-002  33.8 SP #######.........
+feature-001.iter-001  75.8 SP ################
+
+ROADMAP
+[ ] [................]    0% 0/0 SP       planning     Phase 1: Initial Delivery
+                                                     First slice of work in this project. Replace this stub with your real phase p...
+
+PROJECTION
+Active feature remaining: 42 SP | ETA: 9 calendar day(s) | confidence low
+Current phase remaining: n/a | ETA: TBD | confidence low
+Roadmap remaining: 0 SP | ETA: in-progress | confidence low
+
+WARNINGS
+WARN: Monochrome-safe fallback forced by --no-color / NO_COLOR.
+WARN: Velocity uses only 3 closed iteration(s); confidence remains low until 4+ iterations are available.
+
+FOOTER
+i Monochrome-safe fallback is active. Re-run without --ASCII / --no-color in a UTF-8 + ANSI-capable terminal to see the richer view.
+```
