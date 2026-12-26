@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 16
-**Resolution rate**: 14/16 dispositions recorded. DRIFT-004-09 and DRIFT-004-10 await disposition. Review confirmed the changes for DRIFT-004-12 through DRIFT-004-14. Claude passed the archive recovery and alert changes in run-20261222-005148166-dcee79cf. DRIFT-004-11 is deferred and unresolved. Independent verification of the lockout alert changes passed. Live Arm verification remains pending.
+**Total drift events**: 17
+**Resolution rate**: 15/17 dispositions recorded. DRIFT-004-09 and DRIFT-004-10 await disposition. Review confirmed the changes for DRIFT-004-12 through DRIFT-004-14. Claude passed the archive recovery and alert changes in run-20261222-005148166-dcee79cf. DRIFT-004-11 is deferred and unresolved. Independent verification of the lockout alert changes passed. Live Arm verification remains pending.
 **Specification drift**: DRIFT-004-02 amends FR-023 and FR-030 for Away to Home. DRIFT-004-08 clarifies FR-028 and FR-035 for undelivered lockout notices.
 
 ## Events
@@ -151,6 +151,12 @@
 - **Requirement citation**: FR-035 and FR-043. Operators need to recognize both integrity and copy problems.
 - **Resolution**: Fixed locally. The [rule](../../../../infra/modules/bridge-health.kql) reports audit_chain_mismatch_and_audit_copy_gap before either individual audit branch. The [operator guide](../../../../infra/README.md) describes the combined response.
 - **Class closure**: The [deployment test](../../../../bridge/test/infra/core-deployment.test.ts) checks the combined predicate, its ordering and the healthy filter. This is a query text check. No live query or notification ran. Actual alert receipt remains in V02.
+
+### DRIFT-004-17 — Retrospective scaffold produced six pending reviewer drafts
+
+- **Observed** — On 26 December 2026 the retrospective scaffold protected the accepted reviewer artifacts and wrote six untracked `.pending` drafts. Governance counted those drafts as changes to the reviewed tree.
+- **Evidence** — The dependency draft’s fresh npm audit metadata showed 0 high, 0 critical, 15 moderate and 2 low findings. The generator incorrectly reported 2 high or critical findings in its summary.
+- **Resolution** — Alon compared the drafts with the accepted artifacts and directed their deletion. Codex deleted only the six drafts and verified that the working tree was clean. The accepted [code map](code-map.md), [dependency report](dependency-report.md), [coverage evidence](coverage-evidence.md), [review diagrams](review-diagrams.md), [reviewer index](reviewer-index.md) and [security surface](security-surface.md) remain the record.
 
 ### Resolution Strategies (Unused)
 
