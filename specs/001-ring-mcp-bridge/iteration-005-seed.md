@@ -1,5 +1,7 @@
 # Iteration 005 seed
 
+The [27 December owner review](product-review-2026-12-27.md) records the 14 product answers for planning. Recovery comes first. Higher-resolution stills for explicitly authorized external services remain subject to a specification amendment and available capacity. Keep the 1280-pixel agent limit and existing permissions.
+
 ## First priority for the 005 backlog · DRIFT-004-11
 
 **Owner for the fix and regression test** — Codex (Implementer). Claude (Reviewer) should independently check the regression and evidence. The [maintainer decision](iterations/004/closeout-proposal.md) places V03 first in the backlog. Iteration start and release remain unauthorized.
@@ -20,7 +22,7 @@ The maintainer deferred the remaining evidence to the 005 backlog. Once authoriz
 
 ## Priorities from the 15 December 2026 Dot pilot
 
-These are planning inputs for the next iteration. Iteration 004 remains active.
+Iteration 004 closed on 26 December 2026. These items remain candidates for planning.
 
 1. **Trace delivery and report health per subscription.** Correlate eligible events with their routing decision, delivery attempts, HTTP outcomes and independent client receipts when available. Distinguish live delivery from replay, suppression and chat posting. Show the last success, last failure and oldest pending delivery for each subscription. A consumer should be able to investigate gaps without advancing a read cursor. Keep missing receipt evidence explicit.
 2. **Correct LOW guidance.** Align the event tool descriptions, priority field and published schemas with optional LOW delivery under household and client rules. Verify that the published wording agrees with default suppression, opt-in and store-only behavior. Preserve delivery policy. See DRIFT-004-10 in the [drift log](iterations/004/drift-log.md).
