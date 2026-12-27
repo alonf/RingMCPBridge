@@ -3,7 +3,7 @@
 **Schema**: v1
 **Spec**: [../../spec.md](../../spec.md)
 **Status**: planning
-**Capacity**: 36/42 story_points
+**Capacity**: 42/42 story_points
 **Started**: 2026-12-27
 **Completed**:
 
@@ -23,23 +23,27 @@
 
 Recover a known HIGH doorbell press across core downtime and a dropped home link. [Option B](design-analysis.md#human-decision) puts reconciliation in the home connector. The core retains one canonical event, serves independent readers and accounts for each recovered member once. Start with the failing [DRIFT-004-11 fixture](../../iteration-005-seed.md#required-deterministic-regression).
 
-The [16 December test](../004/quality/quality-evidence.md) recovered six LOW rows, sequences 13663 through 13668, and their summary 13669. The 09:03:44 UTC HIGH press was missing. The 09:27:08 UTC press was a separate successful live event. The 13:10:05 UTC callback remains uncorrelated. V03 failed SC-002 and remains unaccepted. The cause and the first availability of history metadata are unknown. V02 has missing measurements, a separate evidence gap.
+The [16 December test](../004/quality/quality-evidence.md) recovered six LOW rows, sequences 13663 through 13668, and their summary 13669. The 09:03:44 UTC HIGH press was missing. The 09:27:08 UTC press was a separate successful live event. The 13:10:05 UTC callback remains uncorrelated. V03 failed SC-002 and remains unaccepted. The cause and the first availability of history metadata are unknown. The tested doorbell is an officially paired camera. For such a camera the connector takes motion and doorbell presses only from the signed callback and skips them in the community push feed and in history catch-up (`#usesCallback` in `bridge/src/connector/managers/ingest/ingest.ts`). A callback lost during core downtime therefore has no second source today. V02 has missing measurements, a separate evidence gap.
 
-**Capacity** — Recovery has first claim on 22 points. Reserve 5 for operational resilience, 3 for V02 and 6 for review and rework. The remaining 6 of 42 are unallocated. The owner will separately decide whether to consider [still-image quality](design-analysis.md#conditional-still-image-amendment) after recovery verification, the relevant specification amendment and a capacity check. No PR, image change, new access or media processing is part of these tasks.
+**Capacity** — Recovery has first claim on 22 points. Reserve 5 for operational resilience, 3 for V02 and 6 for recovery review and rework. On 28 December 2026 the owner chose to use the remaining 6 for [still-image quality](design-analysis.md#conditional-still-image-amendment): 1 for P02, 4 for I01 and 1 more for RV. The plan has no spare points.
+
+**Order** — I01 starts only after V03 passes locally. If recovery needs more points, stop and ask the owner whether to move the image work to iteration 006 or change the scope. Never cut recovery, resilience or review to keep it. Draft PR #2 is an input to I01. It is not merged as is.
 
 ## Tasks
 
 | Task | Title | Requirement | Story | Effort | Owner | Owner File Globs | Status | Agent | Actual | Verdict |
 | --- | --- | --- | --- | ---: | --- | --- | --- | --- | --- | --- |
-| P01 | Specify exact and estimated times, correlation, correction and summary membership | FR-008, FR-009, FR-011, FR-013, FR-046, FR-047 | US2 | 2 | Spec Steward | specs/001-ring-mcp-bridge/contracts/**, schemas/** | planned | Codex | — | — |
-| D01 | Reproduce the omitted press and duplicate with a fake clock and two readers | FR-008, FR-011, FR-013, FR-042, SC-002 | US2 | 4 | Implementer | bridge/test/** | planned | Codex | — | — |
-| R01 | Persist scoped source associations and recovery progress in the home outbox transaction | FR-008, FR-034, FR-036, FR-042, FR-045 | US2, US8 | 4 | Implementer | bridge/src/connector/**, bridge/src/utilities/query-layer/** | planned | Codex | — | — |
-| R02 | Reconcile delayed metadata, deliver corrections and close each batch exactly once | FR-009, FR-010, FR-011, FR-012, FR-013, FR-014, FR-042, FR-046, FR-047 | US2 | 5 | Implementer | bridge/src/connector/**, bridge/src/core/**, schemas/** | planned | Codex | — | — |
-| V03 | Verify completeness, source identity, recovery summary and crash safety on two readers | FR-008, FR-009, FR-011, FR-013, FR-036, FR-042, SC-002 | US2, US8 | 7 | Implementer | bridge/test/**, specs/001-ring-mcp-bridge/iterations/005/quality/** | planned | Codex | — | — |
-| H01 | Verify lease, timer, audit, alert and mixed-version controls under fault injection | FR-012, FR-035, FR-042, FR-043, FR-044, FR-045, FR-046 | US2, US6 | 5 | Implementer | bridge/test/** | planned | Codex | — | — |
-| V02 | Reconcile eligible events, client receipts, processing, email and clock evidence | FR-010, FR-014, FR-042, FR-043, SC-001, SC-003, SC-010 | US2, US6 | 3 | Implementer | specs/001-ring-mcp-bridge/iterations/005/quality/** | planned | Codex | — | — |
-| RV | Independently review hardening, fixture sensitivity and final evidence | FR-011, FR-013, FR-034, FR-035, FR-042, SC-002 | US2, US6 | 3 | Reviewer | specs/001-ring-mcp-bridge/iterations/005/quality/** | planned | Claude | — | — |
-| RW | Resolve findings and rerun affected cases for fresh review | FR-008, FR-011, FR-013, FR-042, SC-002 | US2 | 3 | Implementer | bridge/src/**, bridge/test/** | planned | Codex | — | — |
+| P01 | Specify exact and estimated times, correlation, correction and summary membership | FR-008, FR-009, FR-011, FR-013, FR-046, FR-047 | US2 | 2 | Spec Steward | specs/001-ring-mcp-bridge/contracts/**, schemas/** | planned | Claude | — | — |
+| D01 | Reproduce the omitted press on an officially paired doorbell, and the duplicate, with a fake clock and two readers | FR-008, FR-011, FR-013, FR-042, SC-002 | US2 | 4 | Implementer | bridge/test/** | planned | Claude | — | — |
+| R01 | Persist scoped source associations and recovery progress in the home outbox transaction | FR-008, FR-034, FR-036, FR-042, FR-045 | US2, US8 | 4 | Implementer | bridge/src/connector/**, bridge/src/utilities/query-layer/** | planned | Claude | — | — |
+| R02 | Reconcile delayed metadata, deliver corrections and close each batch exactly once | FR-009, FR-010, FR-011, FR-012, FR-013, FR-014, FR-042, FR-046, FR-047 | US2 | 5 | Implementer | bridge/src/connector/**, bridge/src/core/**, schemas/** | planned | Claude | — | — |
+| V03 | Verify completeness, source identity, recovery summary and crash safety on two readers | FR-008, FR-009, FR-011, FR-013, FR-036, FR-042, SC-002 | US2, US8 | 7 | Implementer | bridge/test/**, specs/001-ring-mcp-bridge/iterations/005/quality/** | planned | Claude | — | — |
+| P02 | Specify the 1280-pixel agent limit and larger, correctly proportioned stills for approved external services | FR-016, FR-018, FR-020, FR-047 | US3 | 1 | Spec Steward | specs/001-ring-mcp-bridge/spec.md, specs/001-ring-mcp-bridge/contracts/**, specs/001-ring-mcp-bridge/data-model.md | planned | Claude | — | — |
+| I01 | Deliver stills in the camera's own proportions, larger only to approved external services, and verify with synthetic images | FR-016, FR-018, FR-020, FR-021 | US3 | 4 | Implementer | bridge/src/connector/access/ring-partner/**, bridge/src/core/**, bridge/test/** | planned | Claude | — | — |
+| H01 | Verify lease, timer, audit, alert and mixed-version controls under fault injection | FR-012, FR-035, FR-042, FR-043, FR-044, FR-045, FR-046 | US2, US6 | 5 | Implementer | bridge/test/** | planned | Claude | — | — |
+| V02 | Reconcile eligible events, client receipts, processing, email and clock evidence | FR-010, FR-014, FR-042, FR-043, SC-001, SC-003, SC-010 | US2, US6 | 3 | Implementer | specs/001-ring-mcp-bridge/iterations/005/quality/** | planned | Claude | — | — |
+| RV | Independently review hardening, fixture sensitivity, still-image boundaries and final evidence | FR-011, FR-013, FR-016, FR-020, FR-034, FR-035, FR-042, SC-002 | US2, US3, US6 | 4 | Reviewer | specs/001-ring-mcp-bridge/iterations/005/quality/** | planned | Codex | — | — |
+| RW | Resolve findings and rerun affected cases for fresh review | FR-008, FR-011, FR-013, FR-042, SC-002 | US2 | 3 | Implementer | bridge/src/**, bridge/test/** | planned | Claude | — | — |
 
 ## Effort Model
 
@@ -55,19 +59,19 @@ The [16 December test](../004/quality/quality-evidence.md) recovered six LOW row
 
 ## Concurrency Rationale
 
-Start with P01 and D01. Preserve both failing controls before changing ingest. R01 precedes R02 because matching and scan checkpoints share the same transaction. Serialize schema and link changes. V03 exercises the integrated path after R02. H01 may prepare isolated faults in parallel with D01. V02 may inventory retained evidence independently. Coordinate writes to the evidence register. RV checks design controls before implementation and verifies V03 and RW independently afterward. No execution begins at this planning stop.
+Start with P01 and D01. Preserve both failing controls before changing ingest. R01 precedes R02 because matching and scan checkpoints share the same transaction. Serialize schema and link changes. V03 exercises the integrated path after R02. P02 may be written alongside P01. I01 follows V03. H01 may prepare isolated faults in parallel with D01. V02 may inventory retained evidence independently. Coordinate writes to the evidence register. RV checks design controls before implementation and verifies V03 and RW independently afterward. No execution begins at this planning stop.
 
 ## Phase Baseline
 
 | Phase | Estimated effort | Tasks |
 | --- | ---: | --- |
-| Planning | 2 | P01 |
+| Planning | 3 | P01, P02 |
 | Discovery | 4 | D01 |
-| Implementation | 9 | R01, R02 |
+| Implementation | 13 | R01, R02, I01 |
 | Verification | 15 | V03, H01, V02 |
-| Review | 3 | RV |
+| Review | 4 | RV |
 | Rework | 3 | RW |
-| Total | 36 | 42 available, 6 unallocated |
+| Total | 42 | 42 available, none spare |
 
 ## Technical design
 
@@ -91,23 +95,38 @@ Use the existing limiter and the last complete checkpoint with a bounded overlap
 
 Queue a durable `catchup_done` after the batch members. Retain a unique membership record across retries of both members and marker. A later scan with newly confirmed members closes its own correlated batch. Empty rescans and pure evidence corrections cannot create another recovery notice. Mark gaps outside the window, expired permissions, unresolved identity or exhausted retries explicitly. An empty backlog alone does not establish completeness.
 
+### Still images for approved external services
+
+Ring stills are requested at 1280 by 720 whatever the camera. Draft PR #2 reports that a square doorbell frame arrives flattened. P02 amends US3, FR-016 and the MCP contract before any image code. Agents keep a limit of 1280 pixels on the longest edge. A larger still goes only to a receiving service the owner has approved for that camera under FR-020, through the authenticated item grant of FR-018. Recognition stays outside the bridge.
+
+I01 adapts draft PR #2 at `c0b00f6` and fixes what the design review found. Take the ratio from the selected lens and never from another one. Respect a lower resolution hint. Keep the camera's proportions when Ring answers 400 and one smaller request follows. Keep the agent and service variants apart in the cache. Whether Ring returns undistorted detail at the larger size needs a separately authorized live request.
+
 ## Traceability Summary
 
 | Evidence | Required observation and failure control |
 | --- | --- |
-| P01, D01 · SC-002 | Use disposable stores, simulated interfaces and a controlled clock. Start two independent readers at the tail. Stop only the simulated core, keep home running, inject a known HIGH press at 09:03:44 UTC, advance over two minutes, restore and await bounded completion. Repeat with a dropped link. Require the oracle to reject the original six-row omission and naive double ingestion. |
+| P01, D01 · SC-002 | Configure the fixture doorbell as an officially paired camera and withhold its signed callback. Assert that today's source selection drops the press. An unpaired doorbell is a separate control and cannot satisfy this row. Also cover history that appears only after the first scan and a community history entry that carries `event_id` without `ding_id_str`. Use disposable stores, simulated interfaces and a controlled clock. Start two independent readers at the tail. Stop only the simulated core, keep home running, inject a known HIGH press at 09:03:44 UTC, advance over two minutes, restore and await bounded completion. Repeat with a dropped link. Require the oracle to reject the original six-row omission and naive double ingestion. |
 | R01, R02, V03 · SC-002 | Test buffered, absent and delayed callbacks separately. Read both cursors through the last page. Require the same single late HIGH row with the original ID mapping and exact trigger when known. In the history-only case require the estimated flag and interval, then exact correction. A duplicate or missing press fails. |
 | R02, V03 · FR-013 | Check one HIGH `bridge.events_recovered` per nonempty batch. Compare exact membership, household, count, highest priority and sequence and occurrence bounds. Require count 1 for the single press and 7 with the six LOW events. No individual late pushes. Lose the acknowledgement, repeat the marker, rescan and restart at write boundaries. Expect identical membership and no second summary. |
 | R01, V03 · FR-036, FR-042 | Exercise concurrent callbacks, overlapping recordings, revised intervals, two independent presses, delayed pages, revoked grants, mismatched lenses and partial history. Fail cross-scope joins, collapsed triggers, false certainty and skipped pages. |
 | H01 · FR-035, FR-043, FR-044, FR-046 | Revisit [004 operational resilience](../004/quality/hardening-gate.md) under decision `defer-hardening-operational-resilience-concerns-6002fd90`. Simulate lease loss, restart timers, chain mismatch and copy lag above one hour. Check alerts and prevent controls on lost lease. Keep supported reads, delivery and media working with the previous connector. Reject unsupported controls before dispatch. |
 | V02 · SC-001, SC-003, SC-010 | Reconcile [original evidence requirements](../../iteration-004-seed.md) under their original conditions. Match at least ten real event IDs against independent receipts and eligible subscription logs. Separate missing receipts from slow arrivals and exclude outage samples. HIGH ≤10 s with 5 s p95 goal, MEDIUM ≤30 s, processing p95 ≤0.5 s. Verify original visible-client observations, simultaneous clocks, seven days without sign-in, alert evaluation and actual email and SMS within 15 minutes. Keep absent evidence unknown and replacement observations separate. |
+| P02, I01 · FR-016, FR-018, FR-020, FR-021 | Use synthetic circles, grids and fine lines. Compare decoded size, proportions and retained detail at the receiver for square, 16:9, 4:3 and unknown ratios. Require at most 1280 pixels for every agent. Refuse the larger still for an unapproved service, another camera, a revoked grant or an oversized file. Fail a stretched frame, a ratio from another lens and a cached service image served to an agent. |
 | RV, RW | Keep failing controls, reviewer reproduction instructions, per-reader counts, sanitized evidence and tested revision. Verify findings against the corrected revision. Do not infer field acceptance from passing local tests. |
 
 ## Quality and release gates
 
-The 27 December resolver returned `quality-profile.custom-composition.v1` with no preset. Apply the [feature quality rules](../../plan.md#phase-1-quality-planning) and [implementation rules](../../implementation-rules.yml) to the actual TypeScript, SQLite, SQL and versioned link surfaces. Require type checking, lint, formatting, secret scan, contract checks, deterministic integration tests and independent security, robustness and test-integrity review. Include concurrent writes, retry and failure injection despite the generic resolver fallback. Image processing, public release and new control UI have no work in this slice.
+The 27 December resolver returned `quality-profile.custom-composition.v1` with no preset. Apply the [feature quality rules](../../plan.md#phase-1-quality-planning) and [implementation rules](../../implementation-rules.yml) to the actual TypeScript, SQLite, SQL and versioned link surfaces. Require type checking, lint, formatting, secret scan, contract checks, deterministic integration tests and independent security, robustness and test-integrity review. Include concurrent writes, retry and failure injection despite the generic resolver fallback. Image work covers still size, proportions and delivery boundaries only. Public release and new control UI have no work in this slice.
 
 The constitution is an unfilled template. Preserve the existing authorization, data protection and retention requirements. The [hardening gate](quality/hardening-gate.md) requires independent sign-off before implementation. Any unresolved critical concern requires explicit owner disposition. [Evidence](quality/quality-evidence.md) is planned only. No review results or task completion are inferred from this document.
+
+## Owner decisions on 28 December 2026
+
+- **Roles.** Claude implements iteration 005 and Codex reviews it independently. This replaces the earlier assignment, after the project moved from Codex to Claude.
+- **Paired camera.** The regression must reproduce the failure on an officially paired doorbell.
+- **Image quality.** Include it if it can be done, with a stated preference for having it done in this iteration. Recovery keeps its priority.
+
+These answers allocate scope. The plan verdict is a separate step. The [design analysis](design-analysis.md) keeps its wording from 27 December, when the six points were still open.
 
 ## Notes
 

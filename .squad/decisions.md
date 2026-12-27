@@ -683,3 +683,28 @@ Alon, 2026-11-30T21:27:22.086Z
 - **Task ID**: (none)
 - **Auth Commit Hash**: 94fdd13721243bec0da6d133a267213435f1f6da
 - **Recorded At**: 2026-12-26T20:02:00Z
+
+## 2026-12-26T20:20:11Z — Boundary enforcement: feature-closeout
+
+- **Feature**: 001-ring-mcp-bridge
+- **Boundary Type**: feature-closeout
+- **Current Boundary**: iteration-closeout
+- **Requested Boundary**: feature-closeout
+- **Enforcement Action**: blocked
+- **Launch Mode**: (none)
+- **Agent Response Snippet**: (none)
+- **Reason**: No persisted authorization matched iteration-closeout -> feature-closeout.
+
+## Iteration 005 roles and scope decision
+
+Alon, 2026-12-28, in the Claude session. The questions were numbered 1 to 5 and the owner answered each one.
+
+1. Push `001-ring-mcp-bridge`, without a PR, merge or deployment: "yes".
+2. Move the 15 uncommitted specification files to the owner's local backup folder: "yes".
+3. Claude implements iteration 005 and Codex reviews it: "yes".
+4. Add the paired-camera case to the 005 plan: "yes".
+5. The six image-quality points, proposed only if recovery passes first:
+
+> I'd like to have it, since it will solve the KnownFaces issue, so if we can; I ratther have it done
+
+The answers approve no lifecycle boundary.

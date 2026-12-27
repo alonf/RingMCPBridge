@@ -1,10 +1,10 @@
 # Iteration 005 seed
 
-The [27 December owner review](product-review-2026-12-27.md) records the 14 product answers for planning. Recovery comes first. Higher-resolution stills for explicitly authorized external services remain subject to a specification amendment and available capacity. Keep the 1280-pixel agent limit and existing permissions.
+The [27 December owner review](product-review-2026-12-27.md) records the 14 product answers for planning. Recovery comes first. Higher-resolution stills for explicitly authorized external services remain subject to a specification amendment. On 28 December 2026 the owner included them in the plan, after recovery. Keep the 1280-pixel agent limit and existing permissions.
 
 ## First priority for the 005 backlog · DRIFT-004-11
 
-**Owner for the fix and regression test** — Codex (Implementer). Claude (Reviewer) should independently check the regression and evidence. The [maintainer decision](iterations/004/closeout-proposal.md) places V03 first in the backlog. Iteration start and release remain unauthorized.
+**Owner for the fix and regression test** — Claude (Implementer), by the owner's decision of 28 December 2026. Codex (Reviewer) should independently check the regression and evidence. The [maintainer decision](iterations/004/closeout-proposal.md) places V03 first in the backlog. Iteration start and release remain unauthorized.
 
 **Failure** — The controlled outage recovery test failed. Ring history recorded the known HIGH doorbell press at 2026-12-16 09:03:44 UTC. The recovered bridge history lacked that press through the last observed sequence. A later live press succeeded. The callback at 13:10:05 UTC remains uncorrelated. The root cause is unproven. See [DRIFT-004-11](iterations/004/drift-log.md) and the [field record](iterations/004/quality/quality-evidence.md) at `ec2555e`. FR-008, FR-009, FR-011, FR-013, FR-042 and SC-002 apply.
 
@@ -18,7 +18,7 @@ The [27 December owner review](product-review-2026-12-27.md) records the 14 prod
 
 ## Deferred field evidence · V02
 
-The maintainer deferred the remaining evidence to the 005 backlog. Once authorized, Codex will reconcile the outstanding timing, field processing, mailbox and clock evidence under the [original conditions](iteration-004-seed.md). Preserve missing contemporaneous evidence as unknown. Label any replacement observation separately. RV remains with the 004 reviewer until sign-off.
+The maintainer deferred the remaining evidence to the 005 backlog. Once authorized, Claude will reconcile the outstanding timing, field processing, mailbox and clock evidence under the [original conditions](iteration-004-seed.md). Preserve missing contemporaneous evidence as unknown. Label any replacement observation separately. RV remains with the 004 reviewer until sign-off.
 
 ## Priorities from the 15 December 2026 Dot pilot
 

@@ -4,7 +4,7 @@
 **Current Phase**: plan
 **Iteration Status**: planning
 **Last Completed Task**: (none)
-**Tasks Remaining**: P01, D01, R01, R02, V03, H01, V02, RV, RW
+**Tasks Remaining**: P01, P02, D01, R01, R02, V03, I01, H01, V02, RV, RW
 **In Progress**: (none)
 **Baseline Ref**: 4e7a93a3ee466a0550290e57bf7eec3e11611140
 **Updated**: 2026-12-27T13:18:49Z
@@ -12,7 +12,7 @@
 ## Execution Summary
 
 - Execution has not started yet.
-- The 36-point proposal awaits owner review. Six points remain unallocated. The prior V03 outage test failed and V02 still has missing evidence.
+- The 42-point proposal awaits owner review. It includes 6 points for still-image quality, which start after recovery passes. Claude implements and Codex reviews. The prior V03 outage test failed and V02 still has missing evidence.
 
 ## Notes
 

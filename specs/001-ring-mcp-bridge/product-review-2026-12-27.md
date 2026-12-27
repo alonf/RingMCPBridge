@@ -35,7 +35,7 @@ The operating bridge now addresses much of the original problem. The remaining g
 
 ### Original system description · 23 October 2026
 
-The owner confirmed the [earlier description](workshop/product-domain.yml#L24). Ring MCP Bridge began as a new integration between MCP clients such as Claude Code and ChatGPT and the Ring cloud through official and community interfaces. Current Ring information depends on cloud connectivity. The original installation included one owned household in Israel with Ring Alarm, contact, motion and flood sensors, cameras and doorbells. Shared households depend on configuration and permissions.
+The owner confirmed the [earlier description](workshop/product-domain.yml#L24). Ring MCP Bridge began as a new integration between MCP clients such as Claude Code and ChatGPT and the Ring cloud through official and community interfaces. Current Ring information depends on cloud connectivity. An installation can include Ring Alarm, contact, motion and flood sensors, cameras and doorbells. It can have any number of owned and shared households, set by configuration and permissions.
 
 ### Bridge in operation · 27 December 2026
 

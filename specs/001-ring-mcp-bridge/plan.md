@@ -198,7 +198,7 @@ Other spikes from the records (research.md, "Accepted unknowns and pending resea
 
 | Lens Scope | Requested Reasoning / Review Class | Effective Class (when run) | Override / Approval Record | Notes |
 | --- | --- | --- | --- | --- |
-| Required hardening and bug-hunter lenses | strongest-available | Recorded when the review runs | Any lower-tier override needs the owner's explicit approval | The reviewer host is Claude while Codex writes the code (`implementation-rules.yml`, `.specrew/reviewer-hosts.json`) |
+| Required hardening and bug-hunter lenses | strongest-available | Recorded when the review runs | Any lower-tier override needs the owner's explicit approval | The reviewer host is Codex while Claude writes the code (`implementation-rules.yml`, `.specrew/reviewer-hosts.json`) |
 
 ### Explicit Later Deferrals
 
