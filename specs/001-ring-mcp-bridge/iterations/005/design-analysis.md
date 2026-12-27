@@ -154,6 +154,8 @@ After an authorized deployment, verify delivery with the previous connector befo
 ## Human Decision
 
 - **Chosen option**: Option B — reconcile at the home connector.
+- **Decision verdict**: The owner confirmed the design choice “let it be B” for the recovery proposal. Plan approval is a separate step.
+- **Decision recorded in commit**: 4e7a93a3ee466a0550290e57bf7eec3e11611140
 - **Reason**: B targets missing callbacks within capacity. A cannot recover an undelivered callback. C exceeds capacity and adds complexity. B needs persistent state, careful matching and verification.
 - **Current confirmation**: On 27 December 2026 at 15:11:27 Israel time, the owner's representative relayed “yes” to adopting the displayed reasoning and “let it be B” (local turn ledger, line 933). This is the source of the reason above.
 - **Earlier evidence**: The hash at line 927 of the local turn ledger matches “design decision: option B” at 05:18:54 Israel time. The draft last written at 05:19:25 associated that choice with iteration 005. The earlier turn contains no reason, iteration number or commit. Timing and the draft support that association.
