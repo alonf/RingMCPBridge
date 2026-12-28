@@ -666,12 +666,13 @@ export class MediaHandoff {
       },
       signal,
     );
-    // Inline bytes only for the authenticated receiver itself. External services use
+    // Inline bytes only for the authenticated receiver itself. External services always use
     // the protected item URL. Bound the inline response independently of storage. A model reads
     // an inline image, so it keeps the agents' limit whoever asks.
     let image: Buffer | undefined;
     if (
       receiver_id === requester &&
+      !current.isExternalService &&
       item.kind === "frame" &&
       item.length <= MAX_INLINE_PHOTO_BYTES &&
       (await this.fits(item, "agent", signal))

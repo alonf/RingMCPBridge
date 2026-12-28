@@ -116,9 +116,9 @@ Motion in the last N minutes, the rooms active now, and an occupancy summary. Mo
 | Output `data` field | Type | Notes |
 |---|---|---|
 | `minutes` | integer | the window used |
-| `motion` | list of `{event_id, device, at}` | [P] |
+| `motion` | list of `{event_id, device, at}` | [P]. From 005 an entry known only from Ring's recording also has `time_estimated: true` and `recording`, and `at` is the start of the recording. It is listed when any part of the recording is in the window |
 | `active_rooms` | list of string | untrusted |
-| `occupancy_summary` | string | untrusted-derived (it names rooms) |
+| `occupancy_summary` | string | untrusted-derived (it names rooms). From 005 it says that motion "may have been detected" when every listed recording is only partly in the window |
 
 Errors: as `get_overview`.
 
@@ -373,7 +373,7 @@ Return pending while Ring prepares that same item. On readiness return an authen
 
 - An agent gets a photo of at most 1280 px on the longest edge, inline or by link. Every receiver is an agent unless the owner marks it as an external service on the admin page. No tool input or client metadata can set the mark.
 - An external service approved for the camera gets a link to a larger photo, within 1920 by 1080, the largest that Ring documents. If the home connector does not support this, the link leads to the photo that agents get.
-- Inline images never exceed 1280 px, even when a service shares with itself. It then gets only the link.
+- Inline images never exceed 1280 px. An external service always gets only the link, even when it shares a small photo with itself.
 - The bridge reads a photo's size from the file at each delivery. If Ring returned a larger photo than requested, or the size cannot be read, an agent is refused.
 
 [Handoff diagram](../iterations/003/design-diagrams.md)

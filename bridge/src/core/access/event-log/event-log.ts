@@ -19,6 +19,8 @@ import {
   upsertStatement,
 } from "../../../utilities/query-layer/index.ts";
 import type {
+  SqlDialect,
+  SqlParams,
   SqlRow,
   SqlSession,
 } from "../../../utilities/query-layer/index.ts";
@@ -200,6 +202,18 @@ const PUSH_KEPT_MS = 86_400_000;
 const CLOSED_BY_MARKER = `recovery_pending IS NOT NULL AND (recovery_batch IS NULL OR recovery_batch=@marker
   OR recovery_batch IN (SELECT marker_id FROM recovery_marker) OR stored_at < @orphanedBefore)`;
 
+/** The late events of a household that the core learned of after their batch was closed. */
+const MISSED_BY_MARKER = `recovery_pending IS NOT NULL AND location_id=@locationId
+  AND recovery_batch IN (SELECT marker_id FROM recovery_marker)`;
+
+/** A recording that began longer ago than this before a window is not looked for in it. */
+const LONGEST_RECORDING_MS = 3_600_000;
+/** When the recording behind an estimated time ended, as text in UTC. */
+const RECORDING_END: Readonly<Record<SqlDialect, string>> = {
+  sqlite: "json_extract(e.data, '$.recording.ended_at')",
+  tsql: "JSON_VALUE(e.data, '$.recording.ended_at')",
+};
+
 const SELECT_PLACE =
   "SELECT location_id, seq FROM event WHERE event_id = @event_id";
 const MOVE_COUNTER =
@@ -224,6 +238,15 @@ function parsed<Row>(schema: z.ZodType<Row>, row: SqlRow, table: string): Row {
     throw new EventLogError(table);
   }
   return result.data;
+}
+
+// What a motion's reader must know when its time is an estimate.
+function estimateIn({ data }: SqlRow) {
+  if (typeof data !== "string") return {};
+  const recording = estimatedRecordingOf({
+    data: parsed(DATA, JSON.parse(data) as SqlRow, "event"),
+  });
+  return recording ? { time_estimated: true as const, recording } : {};
 }
 
 function storedEvent(row: SqlRow): StoredEvent {
@@ -260,7 +283,10 @@ export class EventLog {
   }
 
   /** Match the bridge event named by an MCP caller to its source camera and household. */
-  /** Most recent motion first; join within the household even if an inventory id changes. */
+  /**
+   * Most recent motion first; join within the household even if an inventory id changes. A motion
+   * known only from its recording counts when any part of the recording is in the window.
+   */
   async motionWindow(
     session: SqlSession,
     locationId: string,
@@ -270,19 +296,29 @@ export class EventLog {
   ) {
     const top = session.dialect === "tsql" ? "TOP (201)" : "";
     const limit = session.dialect === "sqlite" ? "LIMIT 201" : "";
+    const isWithin = `e.location_id=@location AND e.kind='motion' AND e.occurred_at<=@end AND (e.occurred_at>=@start
+        OR (e.occurred_at>=@earliest AND ${RECORDING_END[session.dialect]}>=@startText))`;
+    const params = {
+      location: locationId,
+      start,
+      end,
+      earliest: start - LONGEST_RECORDING_MS,
+      startText: new Date(start).toISOString(),
+    };
     const rows = await session.all(
       {
-        sql: `SELECT ${top} e.event_id, e.occurred_at, e.device_id, d.name, d.room
+        sql: `SELECT ${top} e.event_id, e.occurred_at, e.data, e.device_id, d.name, d.room
       FROM event e LEFT JOIN device d ON d.device_id=e.device_id AND d.location_id=e.location_id
-      WHERE e.location_id=@location AND e.kind='motion' AND e.occurred_at>=@start AND e.occurred_at<=@end
+      WHERE ${isWithin}
       ORDER BY e.occurred_at DESC,e.seq DESC ${limit}`,
-        params: { location: locationId, start, end },
+        params,
       },
       signal,
     );
     const motion = rows.slice(0, 200).map((row) => ({
       event_id: String(row.event_id),
       at: new Date(Number(row.occurred_at)).toISOString(),
+      ...estimateIn(row),
       ...(typeof row.device_id === "string" && {
         device: {
           id: row.device_id,
@@ -294,8 +330,8 @@ export class EventLog {
     const rooms = await session.all(
       {
         sql: `SELECT DISTINCT d.room FROM event e JOIN device d ON d.location_id=e.location_id AND d.device_id=e.device_id
-      WHERE e.location_id=@location AND e.kind='motion' AND e.occurred_at>=@start AND e.occurred_at<=@end AND d.room IS NOT NULL ORDER BY d.room`,
-        params: { location: locationId, start, end },
+      WHERE ${isWithin} AND d.room IS NOT NULL ORDER BY d.room`,
+        params,
       },
       signal,
     );
@@ -534,27 +570,50 @@ export class EventLog {
       marker,
       orphanedBefore: this.#clock.now() - ORPHANED_AFTER_MS,
     };
+    const closed = await this.#close(session, CLOSED_BY_MARKER, params, signal);
+    await session.run(
+      {
+        sql: "INSERT INTO recovery_marker(marker_id,completed_at) VALUES(@marker,@now)",
+        params: { marker, now: this.#clock.now() },
+      },
+      signal,
+    );
+    return closed;
+  }
+
+  /**
+   * Closes the late events of a household that was not known yet when their batch was closed, in
+   * the caller's transaction. Events of a batch that is still open wait for its marker.
+   */
+  async finishPlaced(
+    session: SqlSession,
+    locationId: string,
+    signal: AbortSignal,
+  ) {
+    return this.#close(session, MISSED_BY_MARKER, { locationId }, signal);
+  }
+
+  // Takes the waiting late events that match, and says how many each household had.
+  async #close(
+    session: SqlSession,
+    condition: string,
+    params: SqlParams,
+    signal: AbortSignal,
+  ) {
     const rows = await session.all(
       {
         sql: `SELECT location_id, recovery_pending AS ownership, COUNT(*) AS total, MIN(occurred_at) AS oldest,
       MAX(occurred_at) AS newest, MIN(seq) AS seq_from, MAX(seq) AS seq_to,
       MAX(CASE priority WHEN 'HIGH' THEN 2 WHEN 'MEDIUM' THEN 1 ELSE 0 END) AS rank_value
-      FROM event WHERE ${CLOSED_BY_MARKER} GROUP BY location_id, recovery_pending`,
+      FROM event WHERE ${condition} GROUP BY location_id, recovery_pending`,
         params,
       },
       signal,
     );
     await session.run(
       {
-        sql: `UPDATE event SET recovery_pending=NULL WHERE ${CLOSED_BY_MARKER}`,
+        sql: `UPDATE event SET recovery_pending=NULL WHERE ${condition}`,
         params,
-      },
-      signal,
-    );
-    await session.run(
-      {
-        sql: "INSERT INTO recovery_marker(marker_id,completed_at) VALUES(@marker,@now)",
-        params: { marker, now: this.#clock.now() },
       },
       signal,
     );

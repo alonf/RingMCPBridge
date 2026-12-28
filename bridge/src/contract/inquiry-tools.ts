@@ -16,6 +16,7 @@ import {
   roomName,
   utcTime,
 } from "./shapes.ts";
+import { recordingInterval } from "./event.ts";
 import { getEventsTool } from "./events-tool.ts";
 import type { ToolContract } from "./tool-contract.ts";
 import { ringObject, ringText, toolDescription } from "./untrusted.ts";
@@ -339,12 +340,23 @@ export const getMotionTool = {
         z.object({
           event_id: z.string(),
           device: deviceReference.optional(),
-          at: utcTime("Time of detection."),
+          at: utcTime(
+            "Time of detection. With time_estimated, the start of Ring's recording.",
+          ),
+          time_estimated: z
+            .boolean()
+            .meta({
+              description:
+                "true when only Ring's recording is known. The motion happened within the recording, possibly outside the window. Absent means the time is exact.",
+            })
+            .optional(),
+          recording: recordingInterval.optional(),
         }),
       ),
       active_rooms: z.array(roomName),
       occupancy_summary: z.enum([
         "Motion was detected during the window. Current occupancy is unknown.",
+        "Motion may have been detected during the window. Its exact time and current occupancy are unknown.",
         "No recorded motion during the window. Occupancy is unknown.",
       ]),
       truncated: z.boolean(),

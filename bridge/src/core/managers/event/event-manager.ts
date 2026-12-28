@@ -439,52 +439,12 @@ export class EventManager implements EventIntake {
         "The recovery batch could not be closed.",
         () =>
           this.#options.store.transaction(async (sql) => {
-            const result: EventStored[] = [];
             const batches = await this.#options.eventLog.finishRecovery(
               sql,
               marker,
               signal,
             );
-            const now = this.#options.clock.now();
-            for (const batch of batches) {
-              const record: EventRecord = {
-                event_id: randomUUID(),
-                location_id: batch.location_id,
-                kind: "bridge.events_recovered",
-                priority: PRIORITY_ORDER[batch.rank_value] ?? "LOW",
-                occurred_at: now,
-                received_at: now,
-                summary:
-                  batch.total === 1
-                    ? "1 event recovered."
-                    : `${String(batch.total)} events recovered.`,
-                late: false,
-                data: {
-                  recovered: {
-                    count: batch.total,
-                    oldest_at: formatUtc(batch.oldest),
-                    newest_at: formatUtc(batch.newest),
-                    seq_from: batch.seq_from,
-                    seq_to: batch.seq_to,
-                  },
-                },
-              };
-              const written = await this.#systemEvent(
-                sql,
-                record,
-                signal,
-                batch.ownership,
-              );
-              if (!written) continue;
-              await this.#options.eventLog.keepPush(
-                sql,
-                record.event_id,
-                batch.ownership,
-                signal,
-              );
-              result.push({ ...written, pushKept: true });
-            }
-            return result;
+            return this.#summaries(sql, batches, signal);
           }, signal),
       );
       for (const item of summaries)
@@ -492,24 +452,73 @@ export class EventManager implements EventIntake {
     });
   }
 
+  // One `bridge.events_recovered` for each household and ownership in a closed batch.
+  async #summaries(
+    sql: SqlSession,
+    batches: Awaited<ReturnType<EventLog["finishRecovery"]>>,
+    signal: AbortSignal,
+  ): Promise<readonly EventStored[]> {
+    const result: EventStored[] = [];
+    const now = this.#options.clock.now();
+    for (const batch of batches) {
+      const record: EventRecord = {
+        event_id: randomUUID(),
+        location_id: batch.location_id,
+        kind: "bridge.events_recovered",
+        priority: PRIORITY_ORDER[batch.rank_value] ?? "LOW",
+        occurred_at: now,
+        received_at: now,
+        summary:
+          batch.total === 1
+            ? "1 event recovered."
+            : `${String(batch.total)} events recovered.`,
+        late: false,
+        data: {
+          recovered: {
+            count: batch.total,
+            oldest_at: formatUtc(batch.oldest),
+            newest_at: formatUtc(batch.newest),
+            seq_from: batch.seq_from,
+            seq_to: batch.seq_to,
+          },
+        },
+      };
+      const { ownership } = batch;
+      const written = await this.#systemEvent(sql, record, signal, ownership);
+      if (!written) continue;
+      await this.#options.eventLog.keepPush(
+        sql,
+        record.event_id,
+        ownership,
+        signal,
+      );
+      result.push({ ...written, pushKept: true });
+    }
+    return result;
+  }
+
   // A home sends its waiting events before its inventory. The late events of a household that was
-  // not known yet join the recovery now, before the batch's marker closes it (K13).
+  // not known yet join the recovery now, before the batch's marker closes it (K13). When the marker
+  // came first, because the inventory was late or failed, the household gets its summary here.
   async #placeLateEvents(signal: AbortSignal): Promise<void> {
-    const { eventLog, state, store } = this.#options;
-    await this.#guard(signal, "The late events could not be placed.", () =>
-      store.transaction(async (sql) => {
-        for (const id of await eventLog.unplacedLocations(sql, signal)) {
-          const location = await state.locationIn(sql, id, signal);
-          if (location)
-            await eventLog.placeForRecovery(
-              sql,
-              id,
-              location.ownership,
-              signal,
-            );
-        }
-      }, signal),
+    const { eventLog, events, state, store } = this.#options;
+    const work = async (sql: SqlSession) => {
+      const summaries: EventStored[] = [];
+      for (const id of await eventLog.unplacedLocations(sql, signal)) {
+        const location = await state.locationIn(sql, id, signal);
+        if (!location) continue;
+        await eventLog.placeForRecovery(sql, id, location.ownership, signal);
+        const batches = await eventLog.finishPlaced(sql, id, signal);
+        summaries.push(...(await this.#summaries(sql, batches, signal)));
+      }
+      return summaries;
+    };
+    const summaries = await this.#guard(
+      signal,
+      "The late events could not be placed.",
+      () => store.transaction(work, signal),
     );
+    for (const item of summaries) events.publish("event.stored", item);
   }
 
   // Offers Delivery again what a restart or an unreachable database left unsent (K12).

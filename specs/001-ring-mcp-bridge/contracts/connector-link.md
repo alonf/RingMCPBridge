@@ -96,9 +96,14 @@ Iteration 005 (P01). Both ends refuse a message with a field they do not know, a
 
 **Exact and estimated time.** `occurred_at` is exact when it comes from a signed callback, a community push or community history. Ring's official history gives only the recording's interval. For an event known only from there, `occurred_at` is the start of the recording and `data.recording` is present. Pre-roll video can move that start before the real press. The home never presents it as exact, and the summary text ends with "(time estimated)". The core keeps that ending when it shortens a long summary. A callback that arrives later changes neither the time nor the interval.
 
-**Event IDs.** The ID of an event from an official camera is made from the account link, the kind and Ring's ID, so the same Ring ID under a new link gives a new event. Callbacks of a link that an earlier release confirmed keep the IDs that release gave them.
+**Event IDs.** The ID of an event from an official camera is made from the account, its link, the kind and Ring's ID, so the same Ring ID under a new link gives a new event. Callbacks of a link that an earlier release confirmed keep the IDs that release gave them.
 
-**Later callbacks.** A recording published from history stands for one press. A callback inside several of them is assigned to none, but it still counts as one of them. When no recording is left for a callback, the home sends it as a further press.
+**One event for each press.** Ring's callbacks and recordings arrive in any order, and an overlapping recording can be listed later. The home decides from everything it knows around that time, and gives nothing a fixed partner:
+
+- A recording published from history stands for one press. A callback gets no event only when each callback without an event, this one included, has a published recording of its own that covers it.
+- A recording gets no event when a callback of its own can explain it.
+- A recording that cannot be explained is published. When it could just as well be another recording that misses its press, the home publishes neither and sends `health.history_incomplete`. It does so whether Ring lists the two together or one after the other. While a callback may still come, the home waits.
+- When Ring moves a recording's start, the home keeps the widest interval it was given.
 
 **When an event is late.** The core sets `late` for any of these:
 
@@ -111,7 +116,7 @@ The 3 minutes apply only to signed callbacks of paired cameras. They keep Ring's
 **Batches.** The home keeps at most one batch open and saves its ID in the outbox file.
 
 - A batch opens with each new session, with the first recovered or delayed event, and with each hourly history read. The hourly batch closes events that became late on an open link, for example while the core could not write. Each event the home writes while a batch is open carries its ID.
-- The home ends the batch with `catchup_done`, whose `message_id` is the batch ID. It does so when a session is open, every history read the batch depends on has succeeded, and an inventory read in this session is in the outbox. The core therefore knows each household before the marker arrives.
+- The home ends the batch with `catchup_done`, whose `message_id` is the batch ID. It does so when a session is open, every history read the batch depends on has succeeded, and an inventory read in this session is in the outbox. The core therefore normally knows each household before the marker arrives. If the inventory is saved only after the marker, for example because its write failed once, the core sends that household its own summary as soon as it knows the household.
 - A recording that is held back and began before the current session opened also keeps the batch open. A newer one does not, because on a busy camera there is always one. It goes into a later batch.
 - A failed history read keeps the batch open, and the home tries again with a growing wait.
 - Each kind of recording is read on its own. When one kind fails, the home still sends what the other kind showed. Before it stores anything, it checks that Ring still lists the camera in the paired household, for kept callbacks as well.

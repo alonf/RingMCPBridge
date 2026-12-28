@@ -362,6 +362,7 @@ export class InquiryManager {
     const minutes = request.minutes ?? 15;
     const location = await this.#location(request.location_id, signal, true);
     const now = this.#clock.now();
+    const start = now - minutes * 60_000;
     const [health, zones, window] = await this.#guard(
       signal,
       "Motion could not be read.",
@@ -372,14 +373,24 @@ export class InquiryManager {
           this.#eventLog.motionWindow(
             this.#store,
             location.location_id,
-            now - minutes * 60_000,
+            start,
             now,
             signal,
           ),
         ]),
     );
-    const occupancySummary = window.motion.length
+    // The motion of a recording that is only partly in the window may have been outside it.
+    const isCertain = window.motion.some(
+      ({ recording }) =>
+        !recording ||
+        (Date.parse(recording.started_at) >= start &&
+          Date.parse(recording.ended_at) <= now),
+    );
+    const detected = isCertain
       ? "Motion was detected during the window. Current occupancy is unknown."
+      : "Motion may have been detected during the window. Its exact time and current occupancy are unknown.";
+    const occupancySummary = window.motion.length
+      ? detected
       : "No recorded motion during the window. Occupancy is unknown.";
     return reply(
       zoneOf(location, zones).zone,

@@ -1462,7 +1462,34 @@
                     "type": "string",
                     "format": "date-time",
                     "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
-                    "description": "Time of detection."
+                    "description": "Time of detection. With time_estimated, the start of Ring's recording."
+                  },
+                  "time_estimated": {
+                    "type": "boolean",
+                    "description": "true when only Ring's recording is known. The motion happened within the recording, possibly outside the window. Absent means the time is exact."
+                  },
+                  "recording": {
+                    "type": "object",
+                    "properties": {
+                      "started_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                        "description": "When the recording began, in UTC."
+                      },
+                      "ended_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                        "description": "When the recording ended, in UTC."
+                      }
+                    },
+                    "required": [
+                      "started_at",
+                      "ended_at"
+                    ],
+                    "additionalProperties": false,
+                    "description": "When Ring's recording of the event began and ended. The press or motion happened within it. Present only with time_estimated."
                   }
                 },
                 "required": [
@@ -1484,6 +1511,7 @@
               "type": "string",
               "enum": [
                 "Motion was detected during the window. Current occupancy is unknown.",
+                "Motion may have been detected during the window. Its exact time and current occupancy are unknown.",
                 "No recorded motion during the window. Occupancy is unknown."
               ]
             },
