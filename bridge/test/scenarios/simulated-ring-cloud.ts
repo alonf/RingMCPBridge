@@ -1,0 +1,259 @@
+// Ring as a doorbell press reaches the bridge (iteration 005, D01): the community push and camera
+// history, the signed callback of the official integration, and its recording history. All of them
+// show the same recordings, on the fake clock. The rows are made up; their shapes follow the
+// readers the bridge already has.
+import { createHmac } from "node:crypto";
+import { historyEntry } from "../../src/connector/access/ring-adapter/ring-mapping.ts";
+import type {
+  RingHistoryPort,
+  RingPush,
+  RingPushPort,
+} from "../../src/connector/access/ring-adapter/index.ts";
+import type { Clock } from "../../src/utilities/clock/index.ts";
+
+const OFFICIAL_API = "https://api.amazonvision.com/v1";
+const DEVICE_PATH = /^\/v1\/devices\/([^/]+)$/;
+const HISTORY_PATH = /^\/v1\/history\/devices\/([^/]+)\/events$/;
+const HISTORY_PAGE_SIZE = 50;
+
+/** A doorbell at Ring: its community ids and, for a paired one, its official ids. */
+export interface CloudDoorbell {
+  readonly locationId: string;
+  readonly deviceId: string;
+  readonly name: string;
+  readonly official?: {
+    readonly accountId: string;
+    readonly deviceId: string;
+    readonly householdId: string;
+  };
+}
+
+/** A press and its recording. The recording starts before the press, because of pre-roll video. */
+export interface CloudPress {
+  readonly doorbell: CloudDoorbell;
+  readonly pressedAt: number;
+  readonly startedAt: number;
+  readonly endedAt: number;
+  /** When both histories first list it. */
+  readonly listedAt: number;
+  /** Ring's id in the push and the community history. */
+  readonly communityId: string;
+  /** Ring's id in the signed callback, and its different id in the official history. */
+  readonly callbackId: string;
+  readonly recordingId: string;
+  /** The community history gives the id only as `event_id`, not as `ding_id_str`. */
+  readonly eventIdOnly: boolean;
+}
+
+/** A signed callback, as Ring posts it. */
+export interface SignedCallback {
+  readonly signature: string;
+  readonly body: string;
+}
+
+/** Ring's side of the doorbells. */
+export class SimulatedRingCloud implements RingPushPort, RingHistoryPort {
+  readonly #clock: Clock;
+  readonly #doorbells: readonly CloudDoorbell[];
+  readonly #signingKey: string;
+  readonly #presses: CloudPress[] = [];
+  readonly #listeners = new Set<(push: RingPush) => void>();
+  /** How many times each history was read. */
+  readonly reads = { community: 0, official: 0 };
+
+  constructor(
+    clock: Clock,
+    doorbells: readonly CloudDoorbell[],
+    signingKey: string,
+  ) {
+    this.#clock = clock;
+    this.#doorbells = doorbells;
+    this.#signingKey = signingKey;
+  }
+
+  watchPush(listener: (push: RingPush) => void): () => void {
+    this.#listeners.add(listener);
+    return () => {
+      this.#listeners.delete(listener);
+    };
+  }
+
+  /** Someone presses the doorbell now. The community push goes out at once, unless it is lost. */
+  press(
+    doorbell: CloudDoorbell,
+    options: {
+      readonly listedAfterMs?: number;
+      readonly pushLost?: boolean;
+      readonly eventIdOnly?: boolean;
+    } = {},
+  ): CloudPress {
+    const pressedAt = this.#clock.now();
+    const endedAt = pressedAt + 25_000;
+    const number = String(this.#presses.length + 1);
+    const press: CloudPress = {
+      doorbell,
+      pressedAt,
+      startedAt: pressedAt - 4_000,
+      endedAt,
+      listedAt: endedAt + (options.listedAfterMs ?? 0),
+      communityId: "900000" + number,
+      callbackId: "callback-" + number,
+      recordingId: "recording-" + number,
+      eventIdOnly: options.eventIdOnly ?? false,
+    };
+    this.#presses.push(press);
+    if (options.pushLost !== true) this.#push(press);
+    return press;
+  }
+
+  /** The signed callback for a press on a paired doorbell. The test decides when it arrives. */
+  callback(press: CloudPress): SignedCallback {
+    const official = press.doorbell.official;
+    if (!official) throw new Error("Only a paired doorbell has a callback.");
+    const body = JSON.stringify({
+      meta: {
+        version: "1.1",
+        account_id: official.accountId,
+        request_id: "request-" + press.callbackId,
+      },
+      data: {
+        type: "button_press",
+        id: press.callbackId,
+        attributes: {
+          source_type: "devices",
+          source: official.deviceId,
+          timestamp: press.pressedAt,
+        },
+      },
+    });
+    const digest = createHmac("sha256", this.#signingKey).update(body);
+    return { body, signature: "sha256=" + digest.digest("hex") };
+  }
+
+  cameraHistory(
+    since: number | ((cameraId: string) => number),
+  ): ReturnType<RingHistoryPort["cameraHistory"]> {
+    this.reads.community += 1;
+    const entries = this.#listed().flatMap((press) => {
+      const { deviceId, locationId, name } = press.doorbell;
+      const from = typeof since === "number" ? since : since(deviceId);
+      if (press.pressedAt <= from) return [];
+      const row = {
+        created_at: new Date(press.pressedAt).toISOString(),
+        kind: "ding",
+        ...(press.eventIdOnly
+          ? { event_id: press.communityId }
+          : { ding_id_str: press.communityId }),
+      };
+      const entry = historyEntry(
+        // Ring's real rows can lack the id the type promises.
+        row as Parameters<typeof historyEntry>[0],
+        {
+          id: Number(deviceId),
+          name,
+          isDoorbot: true,
+          hasBattery: false,
+          batteryLevel: null,
+          hasLowBattery: false,
+          isOffline: false,
+        },
+        locationId,
+      );
+      return entry === undefined ? [] : [entry];
+    });
+    return Promise.resolve({
+      entries: entries.reverse(),
+      truncated: false,
+      completeCameras: this.#doorbells.map((d) => d.deviceId),
+    });
+  }
+
+  /** The official API, in place of `fetch`. */
+  readonly fetch = (
+    input: string | URL | Request,
+    init?: RequestInit,
+  ): Promise<Response> => {
+    const url = new URL(input instanceof Request ? input.url : input);
+    if (!url.href.startsWith(OFFICIAL_API))
+      throw new Error("The test reached an address it does not simulate.");
+    if (!new Headers(init?.headers).get("authorization"))
+      return Promise.resolve(new Response(null, { status: 401 }));
+    const device = DEVICE_PATH.exec(url.pathname)?.[1];
+    if (device !== undefined) return Promise.resolve(this.#device(device));
+    const history = HISTORY_PATH.exec(url.pathname)?.[1];
+    if (history !== undefined)
+      return Promise.resolve(this.#recordings(history, url));
+    return Promise.resolve(new Response(null, { status: 404 }));
+  };
+
+  #listed(): CloudPress[] {
+    return this.#presses.filter((p) => p.listedAt <= this.#clock.now());
+  }
+
+  #push(press: CloudPress): void {
+    const { deviceId, locationId, name } = press.doorbell;
+    const push: RingPush = {
+      device_id: deviceId,
+      location_id: locationId,
+      device_type: "doorbell",
+      payload: {
+        version: "2.0.0",
+        android_config: {
+          category: "com.ring.pn.live-event.ding",
+          body: "There is someone at your door",
+        },
+        analytics: {
+          triggered_at: press.pressedAt,
+          referring_item_id: press.communityId,
+        },
+        data: {
+          device: { id: Number(deviceId), kind: "doorbell_v4", name },
+          event: {
+            ding: {
+              id: press.communityId,
+              created_at: new Date(press.pressedAt).toISOString(),
+              subtype: "ding",
+            },
+          },
+          location: { id: locationId },
+        },
+      },
+    };
+    for (const listener of this.#listeners) listener(push);
+  }
+
+  #device(id: string): Response {
+    const official = this.#doorbells.find((d) => d.official?.deviceId === id);
+    if (!official?.official) return new Response(null, { status: 404 });
+    return Response.json({
+      data: {
+        type: "devices",
+        id,
+        relationships: {
+          location: { data: { id: official.official.householdId } },
+        },
+      },
+    });
+  }
+
+  #recordings(id: string, url: URL): Response {
+    this.reads.official += 1;
+    const types = url.searchParams.get("event_types")?.split(",");
+    const data = this.#listed()
+      .filter((p) => p.doorbell.official?.deviceId === id)
+      .filter(() => types === undefined || types.includes("ding"))
+      .reverse()
+      .slice(0, HISTORY_PAGE_SIZE)
+      .map((press) => ({
+        type: "history-events",
+        id: press.recordingId,
+        attributes: {
+          event_type: "ding",
+          start: press.startedAt,
+          end: press.endedAt,
+        },
+        relationships: { source: { data: { type: "devices", id } } },
+      }));
+    return Response.json({ data });
+  }
+}

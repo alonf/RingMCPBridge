@@ -22,6 +22,7 @@ export async function driveUntil(
   clock: FakeClock,
   condition: () => boolean | Promise<boolean>,
   everyStep: () => void = () => undefined,
+  stepMs = DRIVE_STEP_MS,
 ): Promise<number> {
   const startedAt = clock.now();
   everyStep();
@@ -29,7 +30,7 @@ export async function driveUntil(
     if (clock.now() - startedAt > DRIVE_LIMIT_MS) {
       throw new Error("It did not get there in time.");
     }
-    await clock.advance(DRIVE_STEP_MS);
+    await clock.advance(stepMs);
     await ioRound();
     everyStep();
   }
@@ -41,7 +42,8 @@ export async function driveFor(
   clock: FakeClock,
   ms: number,
   everyStep: () => void = () => undefined,
+  stepMs = DRIVE_STEP_MS,
 ): Promise<void> {
   const until = clock.now() + ms;
-  await driveUntil(clock, () => clock.now() >= until, everyStep);
+  await driveUntil(clock, () => clock.now() >= until, everyStep, stepMs);
 }
