@@ -122,7 +122,7 @@ The 3 minutes apply only to signed callbacks of paired cameras. They keep Ring's
 - A failed history read keeps the batch open, and the home tries again with a growing wait.
 - Each kind of recording is read on its own. When one kind fails, the home still sends what the other kind showed. Before it stores anything, it checks that Ring still lists the camera in the paired household, for kept callbacks as well. When a later page of a read fails, the home uses the pages it has, and its place in the history does not move.
 - A recording that ends in the future is not used, and makes its read incomplete.
-- A read goes up to one hour further back than 24 hours when the last complete read ended there, so a few failed tries lose nothing. When more time passed, the home writes a `health.history_incomplete` event for the household, once, together with the progress that leaves the gap behind. The time counts from the first try, also when that one failed.
+- A read starts 15 minutes before the end of the last complete one, up to 25 hours ago, so a few failed tries lose nothing. When more time passed, the home writes a `health.history_incomplete` event for the household, once, together with the progress that leaves the gap behind. The time counts from the first try, also when that one failed.
 - After 15 minutes of failures with a session open, or when the account link is gone, the home writes a `health.history_incomplete` event for each affected household and then ends the batch. The 15 minutes count for each camera on its own, so one that keeps failing does not hide another. It keeps its place in the history, so a later read continues from there. What that read finds goes into a new batch.
 - While no session is open, the batch stays open. An empty batch gives no summary.
 
@@ -140,7 +140,7 @@ The 3 minutes apply only to signed callbacks of paired cameras. They keep Ring's
 | Reread before the last complete read, because Ring lists an event only after it ends                     | 15 minutes                                                                          |
 | Repeat the read after a reconnect                                                                        | until 15 minutes after it                                                           |
 | Oldest history read                                                                                      | the latest of 24 hours ago, the current account link and the pairing's `activeFrom` |
-| How much further back a read goes after failed tries | 1 hour |
+| How much older than those 24 hours a read may start, to join the last complete one | 1 hour |
 | Tolerated difference when a recording ends ahead of the home clock | 60 seconds |
 | Tolerated difference when a callback is ahead of the home clock                                          | 60 seconds                                                                          |
 | Unacked recovery events at one time, out of the 50 events in flight                                      | 40                                                                                  |
