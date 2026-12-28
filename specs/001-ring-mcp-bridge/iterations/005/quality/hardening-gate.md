@@ -97,19 +97,19 @@ An outage that answers 5xx or times out behaves differently. Ring then retries a
 
 ### Size
 
-The controls need more work than the 42 points first approved. The Implementer first proposed 46 and then 51. The Reviewer estimated 65 for the full scope. The owner chose the reduced scope at 53, which is the Implementer's estimate based on the Reviewer's numbers. The Reviewer then estimated 57 for that scope, with R02 at 13 instead of 9 and every other task unchanged. The Implementer accepts 57. The plan, the task list and the limit stay at 53 until the owner approves 57 with `before-implement`.
+The controls need more work than the 42 points first approved. The Implementer first proposed 46 and then 51. The Reviewer estimated 65 for the full scope. The owner chose the reduced scope at 53, which is the Implementer's estimate based on the Reviewer's numbers. The Reviewer then estimated 57 for that scope, with R02 at 13 instead of 9 and every other task unchanged. The Implementer accepts 57, and the owner approved it with `before-implement` on 28 December 2026. The plan, the task list and the limit now say 57.
 
-| Task | First plan | Full scope | Chosen scope |
+| Task | First plan | Full scope | Approved |
 | --- | ---: | ---: | ---: |
 | P01 | 2 | 3 | 2 |
 | D01 | 4 | 4 | 4 |
 | R01 | 4 | 7 | 7 |
-| R02 | 5 | 17 | 9 |
+| R02 | 5 | 17 | 13 |
 | V03 | 7 | 11 | 8 |
 | P02 | 1 | 2 | 2 |
 | I01 | 4 | 6 | 6 |
 | H01, V02, RV, RW | 15 | 15 | 15 |
-| Total | 42 | 65 | 53 |
+| Total | 42 | 65 | 57 |
 
 ## Independent review, first checkpoint
 

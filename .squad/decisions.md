@@ -802,3 +802,11 @@ A leaves out two parts: sending an exact press time after a press was recovered 
 - **Launch Mode**: (none)
 - **Agent Response Snippet**: (none)
 - **Reason**: Persisted authorization matched the requested boundary.
+
+## Iteration 005 capacity raised to 57
+
+Alon, 2026-12-28, in the Claude session:
+
+> approved for before-implement
+
+The packet stated that this approval also raises the total from 53 to 57 points. The extra 4 points are all in R02, from the estimate by Codex. The scope is unchanged.

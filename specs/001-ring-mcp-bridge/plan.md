@@ -289,7 +289,7 @@ The split as offered was about 38 SP and about 20 SP. Planning it in detail move
 - **CP-11 is split into CP-11a and CP-11b.** In the core, the Connector Link hands everything from home to the Event manager, heartbeats included (component design). So the Event manager's intake of `inventory`, `device_state` and heartbeats (CP-11a, 1 SP) is needed in iteration 001, and the event path itself (CP-11b, 3 SP) stays in iteration 002. Until then every device change reaches the core as `device_state`.
 - **CP-21 is split into CP-21a and CP-21b.** Iteration 001 exists to test sign-in, the link and the Ring session first, so real clients sign in and read the home in iteration 001 (CP-21a). The dot and the end-to-end event latency stay with push in iteration 002 (CP-21b).
 
-The capacity was set to 42, the size of iteration 001, so the check passes with no tolerance. Iterations 003 and 004 are planned against it at their own plan stages, and the retro of iteration 001 recalibrates it from real effort. For iteration 005 the owner raised it to 53 on 28 December 2026.
+The capacity was set to 42, the size of iteration 001, so the check passes with no tolerance. Iterations 003 and 004 are planned against it at their own plan stages, and the retro of iteration 001 recalibrates it from real effort. For iteration 005 the owner raised it to 53 and then to 57 on 28 December 2026.
 
 ### Phase Baseline (for the retro)
 
