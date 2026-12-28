@@ -754,3 +754,12 @@ Alon, 2026-12-28, in the Claude session, answering whether to move the image wor
 > extend iteration 005
 
 The new point total goes to the owner before the iteration exceeds 42.
+
+## 2026-12-28T00:11:56Z — Boundary sync: tasks
+
+- **Boundary Type**: tasks
+- **Feature Ref**: 001-ring-mcp-bridge
+- **Iteration Number**: 005
+- **Task ID**: (none)
+- **Auth Commit Hash**: 42ac98012b62807e44c1553dd91e17b2ab0618a2
+- **Recorded At**: 2026-12-28T00:11:34Z

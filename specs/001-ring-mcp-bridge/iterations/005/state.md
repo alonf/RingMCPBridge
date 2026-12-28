@@ -1,7 +1,7 @@
 # Iteration State: 005
 
 **Schema**: v2
-**Current Phase**: plan
+**Current Phase**: tasks
 **Iteration Status**: planning
 **Last Completed Task**: (none)
 **Tasks Remaining**: P01, P02, D01, R01, R02, V03, I01, H01, V02, RV, RW
