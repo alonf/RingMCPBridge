@@ -416,15 +416,14 @@ export class Recovery {
   ): EventDraft | undefined {
     if (!link.isCurrent()) throw new LinkChangedError();
     const { clock, keeps } = this.#parts;
-    const { account, householdId, deviceId } = link.route;
-    const { kind, startedAt, sourceId, subType } = recording;
+    const { kind, startedAt, endedAt, sourceId, subType, lens } = recording;
     const reference = {
-      account,
-      householdId,
-      deviceId,
+      ...link.route,
       kind,
       eventId: sourceId,
       time: startedAt,
+      endedAt,
+      lens,
     };
     const event = pairedEvent(this.#camera(pair), {
       eventId: historyEventId(reference),

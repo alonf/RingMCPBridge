@@ -182,7 +182,9 @@ export function ringClient(
     async callbackMedia(
       token: string,
       camera: { deviceId: string; householdId: string },
-      receipt: Pick<RecordingCallback, "time" | "eventId" | "components">,
+      receipt: Pick<RecordingCallback, "time" | "eventId" | "components"> & {
+        readonly endedAt?: number | undefined;
+      },
       linkedAt: number,
       now: number,
       retryToken?: (attempt: number) => Promise<string | undefined>,
@@ -207,13 +209,10 @@ export function ringClient(
           );
         return { ...auth(token), "content-type": "application/json" };
       }
+      const { time: start, endedAt = Infinity } = receipt;
+      const end = Math.max(start + 1, Math.min(start + PROBE_MS, endedAt));
       return downloadEventWindow(
-        {
-          ...camera,
-          eventId: receipt.eventId,
-          start: receipt.time,
-          end: receipt.time + PROBE_MS,
-        },
+        { ...camera, eventId: receipt.eventId, start, end },
         receipt.components,
         API,
         await headersFor(token),
