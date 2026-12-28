@@ -169,18 +169,18 @@ Types:
 | `seq` | integer | per location, from `log_meta.next_seq`; never reused | IA D7, DS5 |
 | `kind` | string, open list | ERD `type`; unknown Ring kinds become `ring.other` | IA D7, CD4 |
 | `priority` | enum `HIGH`, `MEDIUM`, `LOW` | set by Classify from policy data | IA D7, FR-009 |
-| `occurred_at` | timestamp | Ring's time (`ring_ts`); ERD `ts` | IA D7, OR §journey |
+| `occurred_at` | timestamp | Ring's time (`ring_ts`); ERD `ts`. From 005 it is the start of the recording when only Ring's official history shows the event, and the contract marks it with `time_estimated` | IA D7, OR §journey |
 | `received_at` | timestamp | the connector's receive time, stamped by Ingest; the late rule measures from it | IA D7, CD-A4, PT-25 |
 | `stored_at` | timestamp | the core's commit time; internal, not in the contract | OR §journey |
 | `device_id` | string, optional | foreign key to Device; health and bridge events have none | DS ERD |
 | `summary` | string, untrusted-derived | one line; built from Ring names | IA D7, FR-033 |
 | `media_id` | string, optional | foreign key to Media item; becomes the `frame` link; 003 | DS ERD, FR-014 |
 | `late` | boolean | default false; set by the core's Classify engine | IA §Amendments (OR, CD-A4), PT-25 |
-| `data` | json | kind-specific detail: Ring's own kind name for `ring.other` (untrusted), the recovery-summary fields for `bridge.events_recovered` | DS ERD, CD4, CD-A4 |
+| `data` | json | kind-specific detail: Ring's own kind name for `ring.other` (untrusted), the recovery-summary fields for `bridge.events_recovered`; from 005 `recovery` (batch ID, delayed) and `recording` (interval), as in `contracts/connector-link.md` | DS ERD, CD4, CD-A4 |
 
 `log_meta` (one row per location): `location_id`, `epoch`, `next_seq` (DS ERD).
 
-Contract-only fields derived at the edge: `occurred_at_local` and `received_at_local` [P names] (IA D7 "UTC, plus local"), `device` `{id, name, room}` (IA D7), `frame` (IA D7) and `recovered` [P name] (CD-A4). See `contracts/events.schema.json`.
+Contract-only fields derived at the edge: `occurred_at_local` and `received_at_local` [P names] (IA D7 "UTC, plus local"), `device` `{id, name, room}` (IA D7), `frame` (IA D7), `recovered` [P name] (CD-A4), and from 005 `time_estimated` and `recording`. See `contracts/events.schema.json`.
 
 - **Relationships:** an Event belongs to one Location and at most one Device. It may point to one Media item (DS ERD).
 - **Validation:**
@@ -209,6 +209,8 @@ Contract-only fields derived at the edge: `occurred_at_local` and `received_at_l
    +-- arrives more than 2 min after received_at ------> late = true (held at home)
    +-- from_history = true (read from Ring history ----> late = true, keeps Ring's time
        after a gap of up to 24 h)                        (from_history: see Readings 1)
+   +-- a signed callback reached home more than ------> late = true (005)
+       3 min after the press or motion
                                                           |
  late = true: stored, readable by cursor, keeps its priority, NOT pushed one by one
                                                           |
@@ -217,6 +219,8 @@ Contract-only fields derived at the edge: `occurred_at_local` and `received_at_l
    its priority = the highest among the late events; it is pushed to every agent
    even when that priority is LOW. Nothing late: no summary.
 ```
+
+From 005 the marker ends one recovery batch. It closes the late events of that batch and those without a batch, never another batch's. If Ring's history stays unreadable, a `health.history_incomplete` event says so (`contracts/connector-link.md`).
 
 The 2 minutes is policy data, tuned in the pilot. The home VM and Azure clocks are assumed NTP-synced (CD-A4).
 

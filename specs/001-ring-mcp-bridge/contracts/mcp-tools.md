@@ -174,7 +174,7 @@ Events after a cursor, filtered, in `seq` order, with a cursor for the next read
 
 | Output `data` field | Type | Notes |
 |---|---|---|
-| `events` | list of Event (`events.schema.json`) | late events included, with `late: true` (FR-013) |
+| `events` | list of Event (`events.schema.json`) | late events included, with `late: true` (FR-013). From 005 an event known only from Ring's recording history has `time_estimated: true` and `recording` |
 | `next_cursor` | string, opaque | moves past every event this read examined, filtered or not [P] |
 | `has_more` | boolean | [P] |
 | `epoch_changed` | boolean, present and `true` only when the cursor was from an older epoch | the reply then starts at the beginning of the current epoch; dedupe by `event_id`; nothing is skipped (PT-28, DS5) |
@@ -348,6 +348,9 @@ Pushed and pulled events share one shape, `events.schema.json` (IA D7, CD4 Q1). 
 | `ring.other` (an unknown Ring kind, at LOW, with Ring's name kept as untrusted text) | CD4 |
 | `light.auto_off` | CD key flow 2 |
 | `bridge.events_recovered` | CD-A4 |
+| `health.history_incomplete` (005, MEDIUM): Ring's history could not be read after a gap, so events may be missing. It has no `device` | 005 P01 |
+
+**Estimated times (005).** When Ring's callback was missed, the bridge can still find the press in Ring's recording history. That history gives the recording's interval, not the moment of the press. Such an event has `time_estimated: true` and `recording` with `started_at` and `ended_at`, and `occurred_at` is the start of the recording. The time never changes later. A client that ignores the new fields still sees "(time estimated)" at the end of `summary`, `late: true`, and a valid event. `recovered.oldest_at` and `recovered.newest_at` can be estimates. Never use an estimated event to measure delivery time.
 
 Security-event and battery-digest kinds are named in the iteration 003 and 004 plans (PT-29).
 

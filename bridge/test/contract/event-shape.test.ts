@@ -135,6 +135,38 @@ describe("the event shape", () => {
     expect(eventShape.safeParse(event(change)).success).toBe(false);
   });
 
+  const recording = {
+    started_at: "2026-11-17T09:00:00Z",
+    ended_at: "2026-11-17T09:00:40Z",
+  };
+
+  it("accepts a recovered press with an exact time, and one with an estimated time and its recording (005 P01)", () => {
+    expect(eventShape.safeParse(event({ late: true })).success).toBe(true);
+    const estimated = eventShape.parse(
+      event({
+        late: true,
+        time_estimated: true,
+        recording,
+        summary: "The doorbell Front door was pressed. (time estimated)",
+      }),
+    );
+    expect(estimated).toMatchObject({ time_estimated: true, recording });
+  });
+
+  it.each([
+    ["an estimate without its recording", { time_estimated: true }],
+    ["a recording on an exact time", { recording }],
+    [
+      "a recording without its end",
+      {
+        time_estimated: true,
+        recording: { started_at: recording.started_at },
+      },
+    ],
+  ])("refuses %s (005 P01)", (_title, change) => {
+    expect(eventShape.safeParse(event(change)).success).toBe(false);
+  });
+
   it("requires the recovery summary on the events-recovered event, and only there", () => {
     const recovered = {
       count: 3,

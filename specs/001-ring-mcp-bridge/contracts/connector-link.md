@@ -52,7 +52,7 @@ In all-in-one mode (A) there is no link: Ring Access calls Execute in process, a
 | `inventory` [P] | home to core | a full snapshot of the locations, devices and device state | see "Device inventory and state" | yes | Connector Link | 001 | PT-30 |
 | `device_state` [P] | home to core | one device's state changed | see "Device inventory and state" | yes | Connector Link | 001 | PT-30 |
 | `inventory_request` [P] | core to home | asks the home for a fresh `inventory` | `request_id` [P] | - | Core Link | 001 | PT-30 |
-| `catchup_done` [P] | home to core | the outbox is drained and the catch-up is finished | `message_id` [P] | yes | Connector Link | 002 | CD-A4, PT-07 |
+| `catchup_done` [P] | home to core | one recovery batch is finished (005; before that, the whole catch-up) | `message_id` [P], which is the batch ID from 005 | yes | Connector Link | 002 | CD-A4, PT-07 |
 | `ack` [P] | core to home | the message is committed; the outbox may clear it | `message_id` [P] (an event's `message_id` is its `event_id`) | - | Core Link | 001 | AC B10, DS4, OR §journey |
 | `heartbeat` [P] | home to core | every 15 s; the home's health summary | Ring session, push, outbox depth, the event backlog (`event_backlog`: the count and the oldest's age, T044), the inventory owed after a version (`inventory_owed_after`, DRIFT-001-38), last Ring event, error counts [P names] | no | Connector Link | 001 | OR §journey, OR1, OR5 |
 | `cmd` (`CommandMessage`) | core to home | one command, sent once | see "CommandMessage" | - | Core Link | 003 | IA D8 step 7, CD4 |
@@ -79,7 +79,64 @@ Fields [P names unless noted]: `event_id`, `location_id` (PT-24), `kind`, `occur
 - `person` [P] is `true` when Ring reported a person with the event. Normalize sets it from Ring's payload, so the core's Classify engine never reads Ring's own subtypes (FR-009, DRIFT-002-13).
 - The core answers with the existing `ack`, whose `message_id` is the event's `event_id`. There is no separate event ack (DRIFT-002-10). It acks only after the event's transaction commits, and also acks an event it already holds (a repeat), one it can never store (an id or kind longer than its column), and one from a shared location of a kind its policy does not keep there (T063), so none is sent again forever (DRIFT-002-13).
 - **From a shared home** (T063): the home sends only `alarm.triggered` and `flood`, each summary starting with the home's name; the core keeps the kinds its policy's `shared_locations` names and withholds the rest unstored.
+- **`data.recovery` and `data.recording`** (005): see "Recovery batches and estimated times".
 - A core that does not take events yet logs the message and leaves it unacked, and the link stays open. The same holds for a message type a core does not know. So `event` joins link version 1 without a version bump (PT-07).
+
+### Recovery batches and estimated times
+
+Iteration 005 (P01). Both ends refuse a message with a field they do not know, and a refused message stays unacked. These facts therefore use shapes that the previous version already accepts. Link version 1 stays as it is.
+
+**In the event's `data`:**
+
+| Field | Type | Meaning |
+|---|---|---|
+| `recovery.batch_id` | UUID | the recovery batch that was open when the home wrote the event |
+| `recovery.delayed` | `true`, or absent | Ring's signed callback reached the home more than 3 minutes after the press or motion |
+| `recording.started_at`, `recording.ended_at` | UTC times | the recording's interval from Ring's official history. Present only when `occurred_at` is an estimate |
+
+**Exact and estimated time.** `occurred_at` is exact when it comes from a signed callback, a community push or community history. Ring's official history gives only the recording's interval. For an event known only from there, `occurred_at` is the start of the recording and `data.recording` is present. Pre-roll video can move that start before the real press. The home never presents it as exact, and the summary text ends with "(time estimated)". A callback that arrives later changes neither the time nor the interval.
+
+**When an event is late.** The core sets `late` for any of these:
+
+- `from_history` is true;
+- the event reached the core more than 2 minutes after `received_at`;
+- `recovery.delayed` is true.
+
+The 3 minutes apply only to signed callbacks of paired cameras. They keep Ring's first five delivery attempts live, because the fifth comes about 2 minutes and 36 seconds after the event. No other kind is judged by its `occurred_at`, so an alarm or a flood is never silenced because Ring was slow. A batch ID alone does not make an event late.
+
+**Batches.** The home keeps at most one batch open and saves its ID in the outbox file.
+
+- A batch opens with the first recovered or delayed event. Each event the home writes while it is open carries its ID.
+- The home ends the batch with `catchup_done`, whose `message_id` is the batch ID. It does so when every history read the batch depends on has succeeded and no evidence is held back.
+- A failed history read keeps the batch open, and the home tries again with a growing wait.
+- After 15 minutes of failures, or when the account link is gone, the home writes a `health.history_incomplete` event for each affected household and then ends the batch. It keeps its place in the history, so a later read continues from there. What that read finds goes into a new batch.
+- A scan that finds nothing sends no marker, unless events written before it are still waiting for their ack.
+
+**What the core does with the marker.** In one transaction it closes the late events that carry this batch ID and those that carry none. The second group holds events that waited at home for more than 2 minutes, and everything from a previous connector. It never closes the events of another batch. Each household with closed events gets one `bridge.events_recovered`. A repeated marker changes nothing.
+
+**Sending order.** A marker goes out after the acks of all events written before it. New events do not wait for a marker or for its ack.
+
+**Limits on evidence** (the numbers proposed in the 005 hardening gate):
+
+| Rule | Value |
+|---|---|
+| Hold evidence found only in history while the link is up, so that a callback still on its way stays live | until 3 minutes after the recording ends |
+| Reread before the last complete read, because Ring lists an event only after it ends | 15 minutes |
+| Repeat the read after a reconnect | until 15 minutes after it |
+| Oldest history read | the latest of 24 hours ago, the current account link and the pairing's `activeFrom` |
+| Tolerated difference when a callback is ahead of the home clock | 60 seconds |
+| Unacked recovery events at one time, out of the 50 events in flight | 40 |
+| Longest wait for a callback before the home answers 503 so that Ring retries | 4 seconds |
+
+**Official motion without a subtype.** The home stores plain motion and never claims a person. If a household rule would drop either plain motion or a person there, it drops the event and counts it.
+
+**Mixed versions.**
+
+| Connector | Core | Result |
+|---|---|---|
+| previous | 005 | Events carry no batch ID, so each marker closes all late events that have none, as before. |
+| 005 | previous (after a rollback) | The core stores `data` without reading it. History events are late as before and keep the estimate in their summary text. A marker closes every waiting late event, so one outage can give more than one summary. A delayed callback is pushed as live, as before. |
+| rolled back to previous | 005 | Waiting messages were written in accepted shapes and are sent as they are. |
 
 ### Device inventory and state
 
@@ -157,9 +214,12 @@ Sources: AC B10, DS4, OR5, FR-042, CD key flow 1, SC-001, PT-23, PT-25.
    1. drain the outbox, oldest first (every row keeps the received_at it was stamped with)
    2. if Ring pushes were missed: one Ring history read per location for the gap
       (up to 24 h), through the shared Ring limiter; each event found: from_history = true
+      (005: also Ring's official history for each paired camera)
    3. catchup_done, then a fresh inventory, both through the outbox
+      (005: catchup_done ends one batch, see "Recovery batches and estimated times")
  CORE: Classify marks late = true for an event that arrives more than 2 min after its
-       received_at, and for an event with from_history = true. Late events are stored
+       received_at, for an event with from_history = true, and (005) for a delayed
+       callback. Late events are stored
        like any event and are readable by cursor, not pushed one by one.
        On catchup_done: one bridge.events_recovered event to every agent, whatever its
        priority (priority = the highest among the late events); none late: no summary.

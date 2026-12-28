@@ -35,8 +35,8 @@ The [16 December test](../004/quality/quality-evidence.md) recovered six LOW row
 
 | Task | Title | Requirement | Story | Effort | Owner | Owner File Globs | Status | Agent | Actual | Verdict |
 | --- | --- | --- | --- | ---: | --- | --- | --- | --- | --- | --- |
-| P01 | Specify exact and estimated times, correlation, delayed callbacks and summary membership | FR-008, FR-009, FR-011, FR-013, FR-046, FR-047 | US2 | 2 | Spec Steward | specs/001-ring-mcp-bridge/contracts/**, schemas/** | planned | Claude | — | — |
-| D01 | Reproduce the omitted press on an officially paired doorbell, and the duplicate, with a fake clock and two readers | FR-008, FR-011, FR-013, FR-042, SC-002 | US2 | 4 | Implementer | bridge/test/** | planned | Claude | — | — |
+| P01 | Specify exact and estimated times, correlation, delayed callbacks and summary membership | FR-008, FR-009, FR-011, FR-013, FR-046, FR-047 | US2 | 2 | Spec Steward | specs/001-ring-mcp-bridge/contracts/**, schemas/** | done | Claude | — | — |
+| D01 | Reproduce the omitted press on an officially paired doorbell, and the duplicate, with a fake clock and two readers | FR-008, FR-011, FR-013, FR-042, SC-002 | US2 | 4 | Implementer | bridge/test/** | in-progress | Claude | — | — |
 | R01 | Persist scoped source associations and recovery progress in the home outbox transaction | FR-008, FR-034, FR-036, FR-042, FR-045 | US2, US8 | 7 | Implementer | bridge/src/connector/**, bridge/src/utilities/query-layer/** | planned | Claude | — | — |
 | R02 | Reconcile delayed metadata, protect live delivery and close each batch exactly once | FR-009, FR-010, FR-011, FR-012, FR-013, FR-014, FR-026, FR-042, FR-046, FR-047 | US2 | 13 | Implementer | bridge/src/connector/**, bridge/src/core/**, schemas/** | planned | Claude | — | — |
 | V03 | Verify completeness, source identity, recovery summary and crash safety on two readers | FR-008, FR-009, FR-011, FR-013, FR-036, FR-042, SC-002 | US2, US8 | 8 | Implementer | bridge/test/**, specs/001-ring-mcp-bridge/iterations/005/quality/** | planned | Claude | — | — |
