@@ -12,7 +12,7 @@
 ## Execution Summary
 
 - Execution has not started yet.
-- The owner approved the 42-point plan on 28 December 2026. If recovery grows, iteration 005 is extended and the owner sees the new total first. The task list awaits owner review. It includes 6 points for still-image quality, which start after recovery passes. Claude implements and Codex reviews. The prior V03 outage test failed and V02 still has missing evidence.
+- The owner approved the 42-point plan on 28 December 2026 and chose the reduced 53-point scope after the hardening review. If recovery grows, iteration 005 is extended and the owner sees the new total first. The owner approved the task list on 28 December 2026. It includes 8 points for still-image quality, which start after recovery passes. Claude implements and Codex reviews. The prior V03 outage test failed and V02 still has missing evidence.
 
 ## Notes
 

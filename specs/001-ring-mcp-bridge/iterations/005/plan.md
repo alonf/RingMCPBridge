@@ -3,7 +3,7 @@
 **Schema**: v1
 **Spec**: [../../spec.md](../../spec.md)
 **Status**: planning
-**Capacity**: 42/42 story_points
+**Capacity**: 53/53 story_points
 **Started**: 2026-12-27
 **Completed**:
 
@@ -27,21 +27,21 @@ The [16 December test](../004/quality/quality-evidence.md) recovered six LOW row
 
 **Capacity** — Recovery has first claim on 22 points. Reserve 5 for operational resilience, 3 for V02 and 6 for recovery review and rework. On 28 December 2026 the owner chose to use the remaining 6 for [still-image quality](design-analysis.md#conditional-still-image-amendment): 1 for P02, 4 for I01 and 1 more for RV. The plan has no spare points.
 
-**Proposed increase** — The hardening review found more recovery work than 22 points can hold. The [new estimate](quality/hardening-gate.md#size) is 53 points in total with a reduced scope or 65 with the full scope. This plan keeps the approved 42 until the owner decides.
+**Increase to 53** — The hardening review found more recovery work than 22 points can hold. On 28 December 2026 the owner chose the reduced scope at 53 points over the full scope at 65. The [estimate](quality/hardening-gate.md#size) gives recovery 30 points: P01 2, D01 4, R01 7, R02 9 and V03 8. Image work gets 8, and P02 and I01 cover the service boundary found in the review. The limit in `.specrew/iteration-config.yml` changed from 42 to 53.
 
-**Order** — I01 starts only after V03 passes locally. If recovery needs more points, the owner chose on 28 December 2026 to extend iteration 005 and keep the image work in it. Report the new total to the owner before going above 42. Never cut recovery, resilience or review to make room. Draft PR #2 is an input to I01. It is not merged as is.
+**Order** — I01 starts only after V03 passes locally. If recovery needs more points, the owner chose on 28 December 2026 to extend iteration 005 and keep the image work in it. The owner approved 53. Report a new total to the owner before going above it. Never cut recovery, resilience or review to make room. Draft PR #2 is an input to I01. It is not merged as is.
 
 ## Tasks
 
 | Task | Title | Requirement | Story | Effort | Owner | Owner File Globs | Status | Agent | Actual | Verdict |
 | --- | --- | --- | --- | ---: | --- | --- | --- | --- | --- | --- |
-| P01 | Specify exact and estimated times, correlation, correction and summary membership | FR-008, FR-009, FR-011, FR-013, FR-046, FR-047 | US2 | 2 | Spec Steward | specs/001-ring-mcp-bridge/contracts/**, schemas/** | planned | Claude | — | — |
+| P01 | Specify exact and estimated times, correlation, delayed callbacks and summary membership | FR-008, FR-009, FR-011, FR-013, FR-046, FR-047 | US2 | 2 | Spec Steward | specs/001-ring-mcp-bridge/contracts/**, schemas/** | planned | Claude | — | — |
 | D01 | Reproduce the omitted press on an officially paired doorbell, and the duplicate, with a fake clock and two readers | FR-008, FR-011, FR-013, FR-042, SC-002 | US2 | 4 | Implementer | bridge/test/** | planned | Claude | — | — |
-| R01 | Persist scoped source associations and recovery progress in the home outbox transaction | FR-008, FR-034, FR-036, FR-042, FR-045 | US2, US8 | 4 | Implementer | bridge/src/connector/**, bridge/src/utilities/query-layer/** | planned | Claude | — | — |
-| R02 | Reconcile delayed metadata, deliver corrections and close each batch exactly once | FR-009, FR-010, FR-011, FR-012, FR-013, FR-014, FR-042, FR-046, FR-047 | US2 | 5 | Implementer | bridge/src/connector/**, bridge/src/core/**, schemas/** | planned | Claude | — | — |
-| V03 | Verify completeness, source identity, recovery summary and crash safety on two readers | FR-008, FR-009, FR-011, FR-013, FR-036, FR-042, SC-002 | US2, US8 | 7 | Implementer | bridge/test/**, specs/001-ring-mcp-bridge/iterations/005/quality/** | planned | Claude | — | — |
-| P02 | Specify the 1280-pixel agent limit and larger, correctly proportioned stills for approved external services | FR-016, FR-018, FR-020, FR-047 | US3 | 1 | Spec Steward | specs/001-ring-mcp-bridge/spec.md, specs/001-ring-mcp-bridge/contracts/**, specs/001-ring-mcp-bridge/data-model.md | planned | Claude | — | — |
-| I01 | Deliver stills in the camera's own proportions, larger only to approved external services, and verify with synthetic images | FR-016, FR-018, FR-020, FR-021 | US3 | 4 | Implementer | bridge/src/connector/access/ring-partner/**, bridge/src/core/**, bridge/test/** | planned | Claude | — | — |
+| R01 | Persist scoped source associations and recovery progress in the home outbox transaction | FR-008, FR-034, FR-036, FR-042, FR-045 | US2, US8 | 7 | Implementer | bridge/src/connector/**, bridge/src/utilities/query-layer/** | planned | Claude | — | — |
+| R02 | Reconcile delayed metadata, protect live delivery and close each batch exactly once | FR-009, FR-010, FR-011, FR-012, FR-013, FR-014, FR-026, FR-042, FR-046, FR-047 | US2 | 9 | Implementer | bridge/src/connector/**, bridge/src/core/**, schemas/** | planned | Claude | — | — |
+| V03 | Verify completeness, source identity, recovery summary and crash safety on two readers | FR-008, FR-009, FR-011, FR-013, FR-036, FR-042, SC-002 | US2, US8 | 8 | Implementer | bridge/test/**, specs/001-ring-mcp-bridge/iterations/005/quality/** | planned | Claude | — | — |
+| P02 | Specify the 1280-pixel agent limit and larger, correctly proportioned stills for approved external services | FR-016, FR-018, FR-020, FR-047 | US3 | 2 | Spec Steward | specs/001-ring-mcp-bridge/spec.md, specs/001-ring-mcp-bridge/contracts/**, specs/001-ring-mcp-bridge/data-model.md | planned | Claude | — | — |
+| I01 | Deliver stills in the camera's own proportions, larger only to approved external services, and verify with synthetic images | FR-016, FR-018, FR-020, FR-021 | US3 | 6 | Implementer | bridge/src/connector/access/ring-partner/**, bridge/src/core/**, bridge/test/** | planned | Claude | — | — |
 | H01 | Verify lease, timer, audit, alert and mixed-version controls under fault injection | FR-012, FR-035, FR-042, FR-043, FR-044, FR-045, FR-046 | US2, US6 | 5 | Implementer | bridge/test/** | planned | Claude | — | — |
 | V02 | Reconcile eligible events, client receipts, processing, email and clock evidence | FR-010, FR-014, FR-042, FR-043, SC-001, SC-003, SC-010 | US2, US6 | 3 | Implementer | specs/001-ring-mcp-bridge/iterations/005/quality/** | planned | Claude | — | — |
 | RV | Independently review hardening, fixture sensitivity, still-image boundaries and final evidence | FR-011, FR-013, FR-016, FR-020, FR-034, FR-035, FR-042, SC-002 | US2, US3, US6 | 4 | Reviewer | specs/001-ring-mcp-bridge/iterations/005/quality/** | planned | Codex | — | — |
@@ -52,10 +52,10 @@ The [16 December test](../004/quality/quality-evidence.md) recovered six LOW row
 | Setting | Value | Notes |
 | ------- | ----- | ----- |
 | Effort Unit | story_points | Unit used in task effort, capacity, and retro variance. |
-| Capacity per Iteration | 42 | Maximum planned effort before overcommit guidance applies. |
+| Capacity per Iteration | 53 | Maximum planned effort before overcommit guidance applies. |
 | Iteration Bounding | scope | `scope` keeps requirements fixed; `time` enforces a time ceiling. |
 | Time Limit (hours) | n/a | Only applies when iteration bounding is `time`. |
-| Overcommit Threshold | 1.0 | Warn planners when total estimated effort exceeds 42 story_points (capacity 42 x threshold 1.0). |
+| Overcommit Threshold | 1.0 | Warn planners when total estimated effort exceeds 53 story_points (capacity 53 x threshold 1.0). |
 | Defer Strategy | manual | How planning should choose deferrals when the iteration is over capacity. |
 | Calibration Enabled | true | When true, retrospectives should suggest future capacity adjustments. |
 
@@ -67,13 +67,13 @@ Start with P01 and D01. Preserve both failing controls before changing ingest. R
 
 | Phase | Estimated effort | Tasks |
 | --- | ---: | --- |
-| Planning | 3 | P01, P02 |
+| Planning | 4 | P01, P02 |
 | Discovery | 4 | D01 |
-| Implementation | 13 | R01, R02, I01 |
-| Verification | 15 | V03, H01, V02 |
+| Implementation | 22 | R01, R02, I01 |
+| Verification | 16 | V03, H01, V02 |
 | Review | 4 | RV |
 | Rework | 3 | RW |
-| Total | 42 | 42 available, none spare |
+| Total | 53 | 53 available, none spare |
 
 ## Technical design
 
@@ -89,13 +89,13 @@ Use the existing TypeScript and Node interfaces in the [shared architecture](../
 
 Extend the [connector link](../../contracts/connector-link.md) and [MCP contract](../../contracts/mcp-tools.md) additively. Document fields and schema compatibility before implementation. Keep a known trigger exact. Where official history confirms a press with no callback, retain HIGH by policy, the complete recording interval and the derivation of an explicitly estimated occurrence. Recording start is a candidate estimate, never an exact trigger. Require a visible estimate label in the summary and structured provenance in capable readers. Check legacy rendering before enabling that route. Refuse an unsafe representation and surface incomplete coverage if the client cannot preserve the distinction.
 
-A matching late callback attaches exact evidence to the original ID. Preserve the time and range originally used for batch accounting. Make the correction available by ID to a reader that already advanced its cursor. Test a repeated lookup using the original ID and a fresh traversal. Neither path creates a new sequence for the press, a second alert or a second summary membership. Preserve triggered, connector-received and independently received times separately. Exclude estimates from live latency metrics.
+A late callback that matches a press already recovered from history is recorded at home under the original event ID. It creates no second event, sequence, alert or summary member. The event keeps its estimated time and recording interval. The owner chose on 28 December 2026 not to send the exact time as a later correction. Preserve triggered, connector-received and independently received times separately. Exclude estimates from live latency metrics.
 
 ### Reconnect and failure handling
 
 Use the existing limiter and the last complete checkpoint with a bounded overlap. Scan up to 24 hours on reconnect. Retry delayed visibility with bounded backoff and observable age. Preserve progress across rate limits, timeouts, page reorder and crashes. Keep live delivery independent of scans and snapshots. Reconnect within 60 seconds under the specified conditions with randomized 1–30 second delays. Resend unacknowledged work after 10 seconds.
 
-Queue a durable `catchup_done` after the batch members. Retain a unique membership record across retries of both members and marker. A later scan with newly confirmed members closes its own correlated batch. Empty rescans and pure evidence corrections cannot create another recovery notice. Mark gaps outside the window, expired permissions, unresolved identity or exhausted retries explicitly. An empty backlog alone does not establish completeness.
+Queue a durable `catchup_done` after the batch members. Retain a unique membership record across retries of both members and marker. A later scan with newly confirmed members closes its own correlated batch. Empty rescans and late matching callbacks cannot create another recovery notice. Mark gaps outside the window, expired permissions, unresolved identity or exhausted retries explicitly. An empty backlog alone does not establish completeness.
 
 ### Still images for approved external services
 
@@ -108,7 +108,7 @@ I01 adapts draft PR #2 at `c0b00f6` and fixes what the design review found. Take
 | Evidence | Required observation and failure control |
 | --- | --- |
 | P01, D01 · SC-002 | Configure the fixture doorbell as an officially paired camera and withhold its signed callback. Assert that today's source selection drops the press. An unpaired doorbell is a separate control and cannot satisfy this row. Also cover history that appears only after the first scan and a community history entry that carries `event_id` without `ding_id_str`. Use disposable stores, simulated interfaces and a controlled clock. Start two independent readers at the tail. Stop only the simulated core, keep home running, inject a known HIGH press at 09:03:44 UTC, advance over two minutes, restore and await bounded completion. Repeat with a dropped link. Require the oracle to reject the original six-row omission and naive double ingestion. |
-| R01, R02, V03 · SC-002 | Test buffered, absent and delayed callbacks separately. Read both cursors through the last page. Require the same single late HIGH row with the original ID mapping and exact trigger when known. In the history-only case require the estimated flag and interval, then exact correction. A duplicate or missing press fails. |
+| R01, R02, V03 · SC-002 | Test buffered, absent and delayed callbacks separately. Read both cursors through the last page. Require the same single late HIGH row with the original ID mapping and exact trigger when known. In the history-only case require the estimated flag and interval, and no change when the callback arrives later. A duplicate or missing press fails. |
 | R02, V03 · FR-013 | Check one HIGH `bridge.events_recovered` per nonempty batch. Compare exact membership, household, count, highest priority and sequence and occurrence bounds. Require count 1 for the single press and 7 with the six LOW events. No individual late pushes. Lose the acknowledgement, repeat the marker, rescan and restart at write boundaries. Expect identical membership and no second summary. |
 | R01, V03 · FR-036, FR-042 | Exercise concurrent callbacks, overlapping recordings, revised intervals, two independent presses, delayed pages, revoked grants, mismatched lenses and partial history. Fail cross-scope joins, collapsed triggers, false certainty and skipped pages. |
 | H01 · FR-035, FR-043, FR-044, FR-046 | Revisit [004 operational resilience](../004/quality/hardening-gate.md) under decision `defer-hardening-operational-resilience-concerns-6002fd90`. Simulate lease loss, restart timers, chain mismatch and copy lag above one hour. Check alerts and prevent controls on lost lease. Keep supported reads, delivery and media working with the previous connector. Reject unsupported controls before dispatch. |
@@ -127,6 +127,7 @@ The constitution is an unfilled template. Preserve the existing authorization, d
 - **Roles.** Claude implements iteration 005 and Codex reviews it independently. This replaces the earlier assignment, after the project moved from Codex to Claude.
 - **Paired camera.** The regression must reproduce the failure on an officially paired doorbell.
 - **Image quality.** Include it if it can be done, with a stated preference for having it done in this iteration. Recovery keeps its priority. If recovery grows, extend iteration 005.
+- **Reduced scope at 53 points.** The owner answered "A" to the two options. A recovered press keeps its estimated time when a callback arrives later. All-in-one mode gets no live push or saved local reader position in this iteration, and V03 checks its event log only. The existing defects listed in the [hardening gate](quality/hardening-gate.md#existing-defects-outside-this-iteration) go to the next iteration.
 
 These answers allocate scope. The plan verdict is a separate step. The [design analysis](design-analysis.md) keeps its wording from 27 December, when the six points were still open.
 

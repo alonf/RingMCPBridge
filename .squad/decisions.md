@@ -763,3 +763,11 @@ The new point total goes to the owner before the iteration exceeds 42.
 - **Task ID**: (none)
 - **Auth Commit Hash**: 42ac98012b62807e44c1553dd91e17b2ab0618a2
 - **Recorded At**: 2026-12-28T00:11:34Z
+
+## Iteration 005 scope and capacity decision
+
+Alon, 2026-12-28, in the Claude session, choosing between A (reduced scope, 53 points) and B (full scope, 65 points):
+
+> A
+
+A leaves out two parts: sending an exact press time after a press was recovered with an estimated one, and live alerts and saved reader positions in all-in-one mode. The project limit changes from 42 to 53 points. The six existing defects from Codex run `run-20261228-005145139-fd4c28e4` go to the next iteration.
