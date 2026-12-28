@@ -6,8 +6,8 @@
 //   ones, a kind at a time. It runs after each new session, every 3 minutes until 15 minutes later
 //   because Ring lists some recordings late (K5), then once an hour. A failed pass runs again after
 //   a growing wait.
-// - **Before official recordings are stored**, the callbacks this home kept in the last day are put
-//   through the journal again. One whose event was lost between the two files is sent then, under
+// - **Before official recordings are stored**, the callbacks this home kept in the last day, or since
+//   the start of the earliest recording read, are put through the journal again. One whose event was lost between the two files is sent then, under
 //   its own ID, and none of them can come back as a second press (K1, K6).
 // - **The household is checked** after the reads and before anything is stored, for callbacks and
 //   recordings alike (K7). One kind's failed read does not hold back the other kind.
@@ -296,7 +296,10 @@ export class Recovery {
       // Asked after the reads, so a camera that moved meanwhile gives nothing (K7).
       if (!(await link.isInHousehold(signal)))
         return { state: "gone", isHeld: false };
-      await this.#reconcile(pair, link, floor, signal);
+      const starts = reads.flatMap(({ found }) =>
+        found.recordings.map((recording) => recording.startedAt),
+      );
+      await this.#reconcile(pair, link, Math.min(floor, ...starts), signal);
       const held: boolean[] = [];
       for (const read of reads)
         held.push(await this.#keep(pair, link, { ...read, startedAt }, signal));

@@ -74,6 +74,7 @@ export const historyEventId = (reference: HistoryReference) =>
 const historyIdentity = (reference: HistoryReference) =>
   JSON.stringify([
     "history",
+    reference.account,
     reference.linkedAt,
     reference.kind,
     reference.eventId,
@@ -140,10 +141,12 @@ export class PilotLinks {
       eventId: referenceEventId({ ...event, householdId, identity }),
       identity,
     });
-    const { kind, eventId: ringId } = event;
+    const { account, kind, eventId: ringId } = event;
     const link = this.#link(event.account);
     if (link?.namedInIds)
-      return named(JSON.stringify(["link", link.linkedAt, kind, ringId]));
+      return named(
+        JSON.stringify(["link", account, link.linkedAt, kind, ringId]),
+      );
     const eventId = recordingEventId({ ...event, householdId });
     const kept = this.#reference(event.account, eventId);
     if (!kept || kept.kind === kind) return { eventId, identity: undefined };

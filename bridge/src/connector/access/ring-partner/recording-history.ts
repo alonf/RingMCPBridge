@@ -1,10 +1,11 @@
 // Ring's official recording history, metadata only (iteration 005, R02; K5, K10, K11): which
 // recordings one camera has for one kind. It downloads no media.
 //
-// - **Every page.** The read follows `links.next` on the same host and path until Ring gives none,
-//   or until the pages are past the time asked. A page can be empty and still have a next one.
-// - **Order.** Ring documents its rows as newest first. The read stops early only after two pages
-//   have shown that order between them, and never once a page broke it.
+// - **Every page.** The read follows `links.next` on the same host and path until Ring gives none.
+//   A page can be empty and still have a next one, and an old page can come before a newer one.
+// - **The page limit.** A long history has more pages than one read takes. The read is still complete
+//   when all its rows ran from new to old, as Ring documents, and its last page was past the time
+//   asked.
 // - **One bad row** never fails a page, and neither does a recording that ends before it starts.
 //   The read reports it, so that nobody takes the read for a complete one.
 // - Ring lists a recording once it has ended. A row without an end is still running.
@@ -34,7 +35,7 @@ export interface RecordingRow {
 export interface RecordingRead {
   /** The recordings that ended at or after the time asked. */
   readonly recordings: readonly RecordingRow[];
-  /** False when a row could not be read or the page limit was reached. */
+  /** False when a row could not be read, or when later pages may hold a recording asked for. */
   readonly isComplete: boolean;
   /** The start of the earliest recording still running, if there is one. */
   readonly runningSince: number | undefined;
@@ -94,7 +95,7 @@ export async function readRecordings(
   const { api, deviceId, kind, since } = history;
   const rows: HistoryRow[] = [];
   let unreadable = 0;
-  let order: PageOrder = {};
+  let lastPage: readonly HistoryRow[] = [];
   let next: URL | undefined = new URL(
     `${api}/history/devices/${encodeURIComponent(deviceId)}/events?event_types=${kind}`,
   );
@@ -106,11 +107,8 @@ export async function readRecordings(
     );
     unreadable += parsed.length - readable.length;
     rows.push(...readable);
-    order = orderAfter(order, readable);
-    next =
-      order.isShown && isPast(readable, since)
-        ? undefined
-        : nextPage(next, answer.links?.next);
+    lastPage = readable;
+    next = nextPage(next, answer.links?.next);
   }
   const ours = rows.filter(
     ({ attributes, relationships }) =>
@@ -122,7 +120,9 @@ export async function readRecordings(
     .map(({ attributes }) => attributes.start);
   return {
     recordings: ours.flatMap((row) => recordingIn(row, since)),
-    isComplete: unreadable === 0 && next === undefined,
+    isComplete:
+      unreadable === 0 &&
+      (next === undefined || (isNewestFirst(rows) && isPast(lastPage, since))),
     runningSince: running.length === 0 ? undefined : Math.min(...running),
   };
 }
@@ -159,29 +159,9 @@ function nextPage(
   return next;
 }
 
-/** Whether the pages so far run from new to old: not known until two pages had rows. */
-interface PageOrder {
-  readonly isShown?: boolean | undefined;
-  /** The start of the last row so far. */
-  readonly oldest?: number | undefined;
-}
-
-function orderAfter(
-  { isShown, oldest }: PageOrder,
-  rows: readonly HistoryRow[],
-): PageOrder {
-  if (rows.length === 0) return { isShown, oldest };
+function isNewestFirst(rows: readonly HistoryRow[]): boolean {
   const starts = rows.map(({ attributes }) => attributes.start);
-  const isNewestFirst = starts.every(
-    (start, n) => start <= (starts[n - 1] ?? oldest ?? start),
-  );
-  return {
-    isShown:
-      isNewestFirst &&
-      isShown !== false &&
-      (oldest === undefined ? isShown : true),
-    oldest: starts.at(-1),
-  };
+  return starts.every((start, n) => start <= (starts[n - 1] ?? start));
 }
 
 // Whether the whole page is older than the time asked. In a known order, the later ones are too.

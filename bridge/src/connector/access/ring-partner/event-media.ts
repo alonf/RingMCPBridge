@@ -94,11 +94,14 @@ async function fetchItem(
 ): Promise<Result> {
   const { deviceUrl, headers, components, start, end } = window;
   const photo = kind === "image";
+  // A recording can begin and end in the same millisecond: one moment for a photo, and no clip.
+  if (!photo && end <= start) return { status: "missing" };
+  const lastMoment = Math.max(start, end - 1);
   const body = photo
     ? {
         type: "latest_in_range",
         start_timestamp: start,
-        end_timestamp: end - 1,
+        end_timestamp: lastMoment,
         image_options: {
           format: "jpeg",
           resolution: window.stills[0],
@@ -146,7 +149,12 @@ async function fetchItem(
       return mediaStatus(response, window.recordingMayBeProcessing);
     const raw = response.headers.get("x-media-timestamp");
     const time = Number(raw);
-    if (!raw || !Number.isSafeInteger(time) || time < start || time >= end)
+    if (
+      !raw ||
+      !Number.isSafeInteger(time) ||
+      time < start ||
+      time > lastMoment
+    )
       return { status: "unmatched" };
     if (response.status === 206) {
       const length = Number(response.headers.get("x-media-length"));

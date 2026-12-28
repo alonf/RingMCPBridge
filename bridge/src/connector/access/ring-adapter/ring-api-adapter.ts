@@ -42,6 +42,7 @@ import { RingAdapterError } from "./ring-adapter-error.ts";
 import type {
   RingClient,
   RingClientCamera,
+  RingClientCameraEvents,
   RingClientDevice,
   RingClientDeviceData,
   RingClientLocation,
@@ -97,6 +98,11 @@ const SECURITY_PANEL = "security-panel";
 /** How many history events one page asks for, and how many pages one camera is read for. */
 const HISTORY_PAGE_SIZE = 50;
 const HISTORY_MAX_PAGES = 20;
+/**
+ * An empty page can have a next one with an event. Ring does not say how a quiet camera's history
+ * ends, so this many empty pages in a row count as the end [P].
+ */
+const EMPTY_PAGES_AT_END = 3;
 /** A read the library answers from its own memory: `#call`'s `reachesRing` set to false. */
 const FROM_MEMORY = false;
 /** A room list's answer, or its absence, says nothing about Ring: `reachesRing` set to false. */
@@ -957,7 +963,7 @@ export class RingApiAdapter implements RingPort, RingPushPort, RingHistoryPort {
     }
     const maxPages = options.maxPages ?? HISTORY_MAX_PAGES;
     const entries: RingHistoryEntry[] = [];
-    let truncated = false;
+    const failures: RingAdapterError[] = [];
     for (const location of this.#locations.values()) {
       for (const camera of location.cameras) {
         if (!this.#cameraEnabled(location, camera)) continue;
@@ -979,9 +985,15 @@ export class RingApiAdapter implements RingPort, RingPushPort, RingHistoryPort {
         (found.truncated ? incompleteCameras : completeCameras).push(
           String(camera.id),
         );
-        truncated ||= found.truncated;
+        if (found.failure) failures.push(found.failure);
       }
     }
+    // One camera's failure keeps what the others gave. When none gave anything, Ring is the cause.
+    const [failure] = failures;
+    const isAllFailed = failures.length === incompleteCameras.length;
+    if (failure && isAllFailed && !completeCameras.length && !entries.length)
+      throw failure;
+    const truncated = incompleteCameras.length > 0;
     entries.sort((a, b) => b.occurred_at - a.occurred_at);
     return { entries, truncated, completeCameras, incompleteCameras };
   }
@@ -992,24 +1004,36 @@ export class RingApiAdapter implements RingPort, RingPushPort, RingHistoryPort {
     sinceMs: number,
     maxPages: number,
     signal: AbortSignal,
-  ): Promise<RingHistoryRead> {
+  ): Promise<RingHistoryRead & { readonly failure?: RingAdapterError }> {
     const entries: RingHistoryEntry[] = [];
     let key: string | undefined;
+    let emptyPages = 0;
     // An entry that could not be read may be the press someone missed (K16).
     let isUnreadable = false;
     for (let page = 0; page < maxPages; page += 1) {
       const pageKey = key;
-      const answer = await this.#call(
-        signal,
-        () =>
-          camera.getEvents({
-            limit: HISTORY_PAGE_SIZE,
-            ...(pageKey === undefined ? {} : { pagination_key: pageKey }),
-          }),
-        true,
-        "background",
-      );
-      let reached = answer.events.length === 0;
+      let answer: RingClientCameraEvents;
+      try {
+        answer = await this.#call(
+          signal,
+          () =>
+            camera.getEvents({
+              limit: HISTORY_PAGE_SIZE,
+              ...(pageKey === undefined ? {} : { pagination_key: pageKey }),
+            }),
+          true,
+          "background",
+        );
+      } catch (error) {
+        signal.throwIfAborted();
+        if (!(error instanceof RingAdapterError)) throw error;
+        this.#logger.warn("ring_camera_history_not_read", {
+          device_id: String(camera.id),
+          error_code: error.kind,
+        });
+        return { entries, truncated: true, failure: error };
+      }
+      let reached = false;
       for (const event of answer.events) {
         const entry = historyEntry(event, camera, locationId);
         if (entry !== undefined && entry.occurred_at <= sinceMs) {
@@ -1020,9 +1044,12 @@ export class RingApiAdapter implements RingPort, RingPushPort, RingHistoryPort {
         else entries.push(entry);
       }
       key = answer.meta?.pagination_key;
-      if (reached || key === undefined || key === "") {
-        return { entries, truncated: isUnreadable };
-      }
+      const isEmpty = answer.events.length === 0;
+      emptyPages = isEmpty ? emptyPages + 1 : 0;
+      const isAtEnd =
+        !key ||
+        (isEmpty && (key === pageKey || emptyPages === EMPTY_PAGES_AT_END));
+      if (reached || isAtEnd) return { entries, truncated: isUnreadable };
     }
     return { entries, truncated: true };
   }

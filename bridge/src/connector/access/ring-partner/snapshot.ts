@@ -26,11 +26,13 @@ export const capabilities = z.object({
     }),
   }),
 });
+const isLens = (component: { readonly component_type: string }) =>
+  component.component_type === "lens";
 type Capabilities = z.infer<typeof capabilities>["data"]["attributes"];
 
 /** What `stillSizes` needs from a camera's capabilities. */
 export function describedVideo({ video, components }: Capabilities) {
-  const firstLens = components?.items[0]?.component_id;
+  const firstLens = components?.items.find(isLens)?.component_id;
   return { video, ...(firstLens !== undefined && { firstLens }) };
 }
 
@@ -113,7 +115,7 @@ export async function downloadSnapshot(
   checkStatus(info.status, "reading camera capabilities");
   const camera = capabilities.parse(await info.json()).data.attributes;
   const { components } = camera;
-  const lens = components?.items.find((item) => item.component_type === "lens");
+  const lens = components?.items.find(isLens);
   if (components && !lens)
     throw new SnapshotError(
       "Ring did not identify a camera lens for this device.",

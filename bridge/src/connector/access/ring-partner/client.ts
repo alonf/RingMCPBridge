@@ -210,7 +210,7 @@ export function ringClient(
         return { ...auth(token), "content-type": "application/json" };
       }
       const { time: start, endedAt = Infinity } = receipt;
-      const end = Math.max(start + 1, Math.min(start + PROBE_MS, endedAt));
+      const end = Math.max(start, Math.min(start + PROBE_MS, endedAt));
       return downloadEventWindow(
         { ...camera, eventId: receipt.eventId, start, end },
         receipt.components,
