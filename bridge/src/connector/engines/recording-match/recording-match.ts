@@ -1,13 +1,18 @@
 // Ring's own rule matches a callback to a recording: the same camera and kind, and a callback time
-// within the recording. The caller compares one camera and one kind at a time, and passes only
-// callbacks that belong to no recording yet, so a match once made never moves (K18).
+// within the recording. The caller compares one camera and one kind at a time.
 //
-// - A callback that only one recording covers belongs to it. A recording can have several, because
-//   people can press more than once while it runs.
-// - A recording with a callback of its own needs no other. A callback it shares then goes to the
-//   other recording.
-// - When recordings share a callback and nothing tells them apart, none of them gets it. The
-//   caller reports them, and never guesses that a press is missing or a duplicate.
+// Ring's evidence comes in any order, and later evidence can change what earlier evidence meant. So
+// nothing is assigned for good. Each decision looks at everything known around it and keeps two
+// promises, whatever the order:
+//
+// - **Every press has an event of its own.** A callback without an event has a published recording
+//   that stands for it, and no other callback has the same one. A recording without an event has a
+//   callback of its own.
+// - **There are never more events than presses.** The fewest presses that explain the evidence are
+//   one for each callback, and one for each recording that is left without a callback.
+//
+// When a recording is left without a callback, but it could be any of several, none is chosen. The
+// caller reports them, and never guesses which press is missing.
 
 /** A recording in Ring's official history, in UTC milliseconds. Both ends belong to it. */
 export interface RecordingSpan {
@@ -25,15 +30,30 @@ export interface Trigger {
   readonly lens?: string | undefined;
 }
 
-/** What became of each recording. Every recording is in exactly one of the three. */
-export interface RecordingMatches {
-  /** The recordings with callbacks, and the callbacks of each, earliest first. */
-  readonly matched: ReadonlyMap<string, readonly string[]>;
-  /** Recordings that share a callback which cannot be assigned. */
-  readonly ambiguous: readonly string[];
-  /** Recordings that no callback falls into. */
-  readonly unmatched: readonly string[];
+/** A callback the home has recorded, and whether it became an event. */
+export interface KnownCallback extends Trigger {
+  readonly isSent: boolean;
 }
+
+/**
+ * A recording the home knows: `published` as an event of its own, `explained` by a callback, or
+ * still `open`.
+ */
+export interface KnownRecording extends RecordingSpan {
+  readonly state: "published" | "explained" | "open";
+}
+
+/** What is known of one camera and one kind around the time in question. */
+export interface Evidence {
+  readonly callbacks: readonly KnownCallback[];
+  readonly recordings: readonly KnownRecording[];
+}
+
+/**
+ * What an open recording turns out to be: `explained` by a callback, `missing` an event, or
+ * `unclear`, when another recording could be the one that misses it.
+ */
+export type RecordingVerdict = "explained" | "missing" | "unclear";
 
 /** Whether the callback falls into the recording, on the same lens as far as Ring names both. */
 function covers(recording: RecordingSpan, trigger: Trigger): boolean {
@@ -48,13 +68,13 @@ function covers(recording: RecordingSpan, trigger: Trigger): boolean {
   );
 }
 
-/** How many of the callbacks can have a recording of their own at the same time. */
-function placeable(
-  triggers: readonly Trigger[],
+/** Gives as many callbacks as possible a recording of their own: the callback by recording key. */
+function paired<T extends Trigger>(
+  triggers: readonly T[],
   recordings: readonly RecordingSpan[],
-): number {
-  const holders = new Map<string, Trigger>();
-  const place = (trigger: Trigger, tried: Set<string>): boolean =>
+): ReadonlyMap<string, T> {
+  const holders = new Map<string, T>();
+  const place = (trigger: T, tried: Set<string>): boolean =>
     recordings.some((recording) => {
       if (tried.has(recording.key) || !covers(recording, trigger)) return false;
       tried.add(recording.key);
@@ -63,54 +83,103 @@ function placeable(
       holders.set(recording.key, trigger);
       return true;
     });
-  return triggers.filter((trigger) => place(trigger, new Set())).length;
+  for (const trigger of triggers) place(trigger, new Set());
+  return holders;
 }
 
+const isPublished = ({ state }: KnownRecording) => state === "published";
+const isUnsent = ({ isSent }: KnownCallback) => !isSent;
+
 /**
- * The published recordings a new callback may belong to. Each recording stands for one press only.
- * `waiting` are the callbacks that fitted several of these recordings and were assigned to none:
- * each still needs one. No recording is left when the callback is a further press.
+ * The published recordings that can stand for a new callback, while every other callback without an
+ * event keeps one too. Without any, the callback is a further press and needs an event.
  */
 export function recordingsFor(
   callback: Trigger,
-  recordings: readonly RecordingSpan[],
-  waiting: readonly Trigger[],
+  { callbacks, recordings }: Evidence,
 ): readonly string[] {
-  const before = placeable(waiting, recordings);
+  const published = recordings.filter(isPublished);
+  const unsent = callbacks.filter(isUnsent);
+  const before = paired(unsent, published).size;
   const takesNoOther = ({ key }: RecordingSpan) => {
-    const others = recordings.filter((other) => other.key !== key);
-    return placeable(waiting, others) === before;
+    const others = published.filter((other) => other.key !== key);
+    return paired(unsent, others).size === before;
   };
-  return recordings
+  return published
     .filter((recording) => covers(recording, callback))
     .filter(takesNoOther)
     .map(({ key }) => key);
 }
 
-export function matchRecordings(
-  recordings: readonly RecordingSpan[],
-  triggers: readonly Trigger[],
-): RecordingMatches {
-  const matched = new Map<string, string[]>();
-  let open = recordings;
-  let free = [...triggers].sort((a, b) => a.at - b.at);
-  for (let progress = true; progress;) {
-    const alone = free.flatMap((trigger) => {
-      const [first, second] = open.filter((r) => covers(r, trigger));
-      return first && !second ? [{ trigger, recording: first.key }] : [];
-    });
-    for (const { trigger, recording } of alone) {
-      matched.set(recording, [...(matched.get(recording) ?? []), trigger.key]);
+/** What an open recording of this evidence is. Callbacks and other recordings may be as well. */
+export function judgeRecording(
+  recording: KnownRecording,
+  evidence: Evidence,
+): RecordingVerdict {
+  const group = connectedTo(recording, evidence);
+  const { callbacks, recordings } = group;
+  const holders = paired(callbacks, recordings);
+  const presses = callbacks.length + recordings.length - holders.size;
+  const events =
+    callbacks.filter(({ isSent }) => isSent).length +
+    recordings.filter(isPublished).length;
+  const missing = presses - events;
+  const spare = withoutCallback(group, holders);
+  const mayBeSpare = spare.some(({ key }) => key === recording.key);
+  if ((missing <= 0 || !mayBeSpare) && canBeExplained(recording, group))
+    return "explained";
+  const candidates = spare.filter((other) => !isPublished(other));
+  return missing > 0 && candidates.length <= missing ? "missing" : "unclear";
+}
+
+// Everything that callbacks connect with the recording, directly or through other recordings.
+function connectedTo(first: KnownRecording, evidence: Evidence): Evidence {
+  const recordings = new Set([first]);
+  const callbacks = new Set<KnownCallback>();
+  // A set also visits what is added while it is read.
+  for (const recording of recordings) {
+    const within = evidence.callbacks.filter(
+      (callback) => !callbacks.has(callback) && covers(recording, callback),
+    );
+    for (const callback of within) {
+      callbacks.add(callback);
+      const sharing = evidence.recordings.filter((r) => covers(r, callback));
+      for (const other of sharing) recordings.add(other);
     }
-    const used = new Set(alone.map(({ trigger }) => trigger.key));
-    free = free.filter((trigger) => !used.has(trigger.key));
-    open = open.filter((recording) => !matched.has(recording.key));
-    progress = alone.length > 0;
   }
-  const isAmbiguous = (r: RecordingSpan) => free.some((t) => covers(r, t));
-  return {
-    matched,
-    ambiguous: open.filter(isAmbiguous).map((r) => r.key),
-    unmatched: open.filter((r) => !isAmbiguous(r)).map((r) => r.key),
-  };
+  return { callbacks: [...callbacks], recordings: [...recordings] };
+}
+
+// The recordings that some way of giving out the callbacks leaves without one.
+function withoutCallback(
+  { callbacks, recordings }: Evidence,
+  holders: ReadonlyMap<string, Trigger>,
+): readonly KnownRecording[] {
+  const spare = new Set(recordings.filter(({ key }) => !holders.has(key)));
+  for (const recording of spare) {
+    const within = callbacks.filter((callback) => covers(recording, callback));
+    for (const other of recordings) {
+      const holder = holders.get(other.key);
+      if (holder && within.some(({ key }) => key === holder.key))
+        spare.add(other);
+    }
+  }
+  return [...spare];
+}
+
+// Whether it can have a callback of its own beside those that must have one: the explained
+// recordings, and the published ones that stand for a callback without an event.
+function canBeExplained(
+  recording: KnownRecording,
+  { callbacks, recordings }: Evidence,
+): boolean {
+  const standIns = paired(
+    callbacks.filter(isUnsent),
+    recordings.filter(isPublished),
+  );
+  const needing = recordings.filter(
+    ({ key, state }) =>
+      key === recording.key || state === "explained" || standIns.has(key),
+  );
+  return paired(callbacks, needing).size === needing.length;
 }

@@ -137,7 +137,6 @@ export const OUTBOX_MIGRATIONS: readonly Migration<"sqlite">[] = [
           ended_at INTEGER NOT NULL,
           outcome TEXT NOT NULL,
           event_id TEXT,
-          recording_key TEXT,
           expires_at INTEGER NOT NULL,
           CONSTRAINT source_observation_pk PRIMARY KEY (source_key)
         ) STRICT`,

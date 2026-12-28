@@ -376,6 +376,7 @@ export class Recovery {
           gap: isPastWindow
             ? incompleteHistoryReport(pair.locationId, this.#parts)
             : undefined,
+          unclear: () => incompleteHistoryReport(pair.locationId, this.#parts),
           holdAfter: startedAt - CALLBACK_LIVE_FOR_MS,
           publish: (recording) =>
             this.#draft(pair, link, {
@@ -388,10 +389,7 @@ export class Recovery {
       ),
     );
     for (let n = 0; n < kept.dropped; n += 1) count("history_dropped");
-    if (kept.ambiguous > 0) {
-      count("history_ambiguous");
-      this.#incomplete.set(`${pair.deviceId} ${kind}`, [pair.locationId]);
-    }
+    if (kept.ambiguous > 0) count("history_ambiguous");
     if (kept.published + kept.matched + kept.ambiguous + kept.dropped > 0)
       logger.info("recovery_history_read", {
         device_id: pair.deviceId,
