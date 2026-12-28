@@ -260,6 +260,61 @@ describe("what the evidence cannot decide", () => {
   });
 });
 
+describe("callbacks after two overlapping recordings were published", () => {
+  // Only the first covers second 5, both cover second 15, only the second covers second 25.
+  const first = {
+    sourceId: "first",
+    startedAt: PRESSED_AT,
+    endedAt: PRESSED_AT + 20_000,
+  };
+  const second = {
+    sourceId: "second",
+    startedAt: PRESSED_AT + 10_000,
+    endedAt: PRESSED_AT + 30_000,
+  };
+
+  it.each([
+    ["one press in both", [15], 2],
+    ["a press in both, then one in the first", [15, 5], 2],
+    ["a press in both, then one in the second", [15, 25], 2],
+    ["two presses in both", [15, 16], 2],
+    ["three presses in both", [15, 16, 17], 3],
+    ["three presses, the shared one first", [15, 5, 25], 3],
+    ["three presses, the shared one first, the others swapped", [15, 25, 5], 3],
+    ["three presses, the shared one second", [5, 15, 25], 3],
+    ["three presses, the shared one second, from the end", [25, 15, 5], 3],
+    ["three presses, the shared one last", [5, 25, 15], 3],
+    ["three presses, the shared one last, from the end", [25, 5, 15], 3],
+  ])("give %s one event for each press", async (_title, seconds, total) => {
+    const store = await open();
+    await store.recordings.storeScan(scan([first, second]), signal);
+    for (const s of seconds) {
+      const pressed = callback(String(s), { at: PRESSED_AT + s * 1_000 });
+      await store.recordings.storeCallback(pressed, signal);
+      // Ring sends a callback again when it missed the answer.
+      expect(await store.recordings.storeCallback(pressed, signal)).toBe(
+        "known",
+      );
+    }
+    expect(await eventIds(store)).toHaveLength(total);
+    await store.recordings.storeScan(scan([first, second]), signal);
+    expect(await eventIds(store)).toHaveLength(total);
+  });
+
+  it("count a waiting callback again after a restart", async () => {
+    let store = await open();
+    await store.recordings.storeScan(scan([first, second]), signal);
+    for (const s of [15, 5]) {
+      const pressed = callback(String(s), { at: PRESSED_AT + s * 1_000 });
+      await store.recordings.storeCallback(pressed, signal);
+    }
+    await closeAll();
+    store = await open();
+    const last = callback("25", { at: PRESSED_AT + 25_000 });
+    expect(await store.recordings.storeCallback(last, signal)).toBe("written");
+  });
+});
+
 describe("the history scan", () => {
   it("holds a recent recording back, and publishes it once the hold has passed", async () => {
     const store = await open();

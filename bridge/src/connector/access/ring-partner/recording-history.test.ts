@@ -65,17 +65,45 @@ describe("the official history reader", () => {
     expect(asked).toHaveLength(2);
   });
 
-  it("stops at a page older than the time asked, and leaves its rows out", async () => {
+  it("stops after a page older than the time asked, once the pages have shown their order", async () => {
     const { found, asked } = read({
       [FIRST]: {
         data: [row("new", 200_000), row("old", 50_000)],
         links: { next: "?page=2" },
       },
+      "?page=2": { data: [row("older", 40_000)], links: { next: "?page=3" } },
     });
     const { recordings, isComplete } = await found;
     expect(recordings.map((r) => r.sourceId)).toEqual(["new"]);
     expect(isComplete).toBe(true);
-    expect(asked).toHaveLength(1);
+    expect(asked).toHaveLength(2);
+  });
+
+  it("finds a newer press on the pages after an old one", async () => {
+    const { found, asked } = read({
+      [FIRST]: { data: [row("old", 40_000)], links: { next: "?page=2" } },
+      "?page=2": { data: [row("press", 300_000)], links: { next: "?page=3" } },
+      "?page=3": { data: [row("older", 30_000)], links: { next: "?page=4" } },
+      "?page=4": { data: [row("last", 400_000)] },
+    });
+    const { recordings, isComplete } = await found;
+    expect(recordings.map((r) => r.sourceId)).toEqual(["press", "last"]);
+    expect(isComplete).toBe(true);
+    expect(asked).toHaveLength(4);
+  });
+
+  it("does not take a recording that ends before it starts, keeps the others, and does not call the read complete", async () => {
+    const { found } = read({
+      [FIRST]: {
+        data: [
+          row("reversed", 300_000, { end: 240_000 }),
+          row("press", 200_000),
+        ],
+      },
+    });
+    const { recordings, isComplete } = await found;
+    expect(recordings.map((r) => r.sourceId)).toEqual(["press"]);
+    expect(isComplete).toBe(false);
   });
 
   it("goes on past an old last row when the page is not in order", async () => {
