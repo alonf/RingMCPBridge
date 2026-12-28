@@ -94,7 +94,9 @@ Iteration 005 (P01). Both ends refuse a message with a field they do not know, a
 | `recovery.delayed`                           | `true`, or absent | Ring's signed callback reached the home more than 3 minutes after the press or motion                 |
 | `recording.started_at`, `recording.ended_at` | UTC times         | the recording's interval from Ring's official history. Present only when `occurred_at` is an estimate |
 
-**Exact and estimated time.** `occurred_at` is exact when it comes from a signed callback, a community push or community history. Ring's official history gives only the recording's interval. For an event known only from there, `occurred_at` is the start of the recording and `data.recording` is present. Pre-roll video can move that start before the real press. The home never presents it as exact, and the summary text ends with "(time estimated)". A callback that arrives later changes neither the time nor the interval.
+**Exact and estimated time.** `occurred_at` is exact when it comes from a signed callback, a community push or community history. Ring's official history gives only the recording's interval. For an event known only from there, `occurred_at` is the start of the recording and `data.recording` is present. Pre-roll video can move that start before the real press. The home never presents it as exact, and the summary text ends with "(time estimated)". The core keeps that ending when it shortens a long summary. A callback that arrives later changes neither the time nor the interval.
+
+**Later callbacks.** A recording published from history stands for one press. A callback inside several of them is assigned to none, but it still counts as one of them. When no recording is left for a callback, the home sends it as a further press.
 
 **When an event is late.** The core sets `late` for any of these:
 
@@ -110,10 +112,12 @@ The 3 minutes apply only to signed callbacks of paired cameras. They keep Ring's
 - The home ends the batch with `catchup_done`, whose `message_id` is the batch ID. It does so when a session is open, every history read the batch depends on has succeeded, and an inventory read in this session is in the outbox. The core therefore knows each household before the marker arrives.
 - A recording that is held back and began before the current session opened also keeps the batch open. A newer one does not, because on a busy camera there is always one. It goes into a later batch.
 - A failed history read keeps the batch open, and the home tries again with a growing wait.
+- Each kind of recording is read on its own. When one kind fails, the home still sends what the other kind showed. Before it stores anything, it checks that Ring still lists the camera in the paired household, for kept callbacks as well.
+- When more than 24 hours passed since the last complete read, the home writes a `health.history_incomplete` event for the household, once, together with the progress that leaves the gap behind.
 - After 15 minutes of failures with a session open, or when the account link is gone, the home writes a `health.history_incomplete` event for each affected household and then ends the batch. It keeps its place in the history, so a later read continues from there. What that read finds goes into a new batch.
 - While no session is open, the batch stays open. An empty batch gives no summary.
 
-**What the core does with the marker.** In one transaction it closes the late events that carry this batch ID and those that carry none. The second group holds events that waited at home for more than 2 minutes, and everything from a previous connector. It never closes the events of another batch that may still be open. A late event stored more than an hour ago has lost its marker, for example after a connector rollback, and the next marker closes it. Each household with closed events gets one `bridge.events_recovered`. A repeated marker changes nothing.
+**What the core does with the marker.** In one transaction it closes the late events that carry this batch ID and those that carry none. The second group holds events that waited at home for more than 2 minutes, and everything from a previous connector. It never closes the events of another batch that may still be open. A late event stored more than an hour ago has lost its marker, for example after a connector rollback, and the next marker closes it. Each household with closed events gets one `bridge.events_recovered`. A repeated marker changes nothing. An event that arrived before the inventory counts only if its household's ownership lets that kind be pushed. A summary's kept push remembers the ownership it was made under, so a household that became shared meanwhile gets no push.
 
 **Sending order.** A marker goes out after the acks of all events written before it. New events do not wait for a marker or for its ack.
 
@@ -280,7 +284,7 @@ For an available item, home sends a `media_reply` with status `start`, capture t
 
 **Larger photos (005).** A connector that can fetch them sends `service_still_capable` with an empty body, right after `media_capable`. An older core logs the unknown message and keeps the session. The capability is not in `hello`, because the core released on 2 December 2026 closes the link on a `hello` field that it does not know. Only on such a session may the core add `variant: "service"` to a `media_request` for a frame. An older home drops a request with an unknown field, so the core must never send the field without the capability. Without the field, home fetches a photo of at most 1280 px on the longest edge.
 
-Home takes the proportions from the capabilities of the event's own lens, never from another lens, and respects a lower stated resolution. The photo fits within 1280 by 1080 for an agent and 1920 by 1080, the largest that Ring documents, for a service. If Ring answers 400, home asks once more, within 1280 by 720 in the same proportions, and keeps that size for the rest of the request. If the proportions are unknown, home asks for 1280 by 720.
+Home takes the proportions from the capabilities of the event's own lens, never from another lens, and respects a lower stated resolution. The photo fits within 1280 by 1080 for an agent and 1920 by 1080, the largest that Ring documents, for a service. The core reads the size from the file and refuses a larger one, both when it issues a link and when it serves one. If Ring answers 400, home asks once more, within 1280 by 720 in the same proportions, and keeps that size for the rest of the request. If the proportions are unknown, home asks for 1280 by 720.
 
 ### Enrollment and re-enrollment (001)
 

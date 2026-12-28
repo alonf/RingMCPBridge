@@ -197,6 +197,46 @@ describe("more than one press in an outage", () => {
   );
 
   it(
+    "keeps three presses in two overlapping recordings, whichever callback Ring retries first",
+    async () => {
+      const [first, both, third] = await outage(async () => {
+        const one = press();
+        await wait(10_000);
+        const two = press();
+        await wait(20_000);
+        return [one, two, press({ listedAfterMs: NEVER_LISTED })] as const;
+      });
+      const events = [...(await recovered())];
+      expect(events.filter(isPress)).toHaveLength(2);
+      for (const each of [both, first, third])
+        expect(await bridge.post(bridge.cloud.callback(each))).toBe(200);
+      events.push(...(await recovered()));
+      expect(timesOf(events)).toEqual([
+        first.startedAt,
+        both.startedAt,
+        third.pressedAt,
+      ]);
+      expectExactSummaries(events);
+    },
+    SCENARIO_TIMEOUT_MS,
+  );
+
+  it(
+    "finds a press behind a page that is older than the last read",
+    async () => {
+      bridge.cloud.pageSize = 1;
+      const old = press();
+      expect(await bridge.post(bridge.cloud.callback(old))).toBe(200);
+      expect((await recovered(90 * MINUTE_MS)).filter(isPress)).toHaveLength(1);
+      const made = await outage(() => press());
+      const events = await recovered();
+      expect(timesOf(events)).toEqual([made.startedAt]);
+      expectExactSummaries(events);
+    },
+    SCENARIO_TIMEOUT_MS,
+  );
+
+  it(
     "finds three presses on reordered pages, behind an empty one, in one summary",
     async () => {
       bridge.cloud.pageSize = 1;
