@@ -28,8 +28,18 @@ import type {
   SqlSession,
   SqlStatement,
 } from "../../../utilities/query-layer/index.ts";
+import {
+  currentBatch,
+  insertEvent,
+  isWaiting,
+  openBatch,
+  type OutboxBody,
+} from "./event-rows.ts";
 import { OUTBOX_MIGRATIONS } from "./outbox-migrations.ts";
 import { OutboxStoreError } from "./outbox-store-error.ts";
+import { RecordingJournal } from "./recording-journal.ts";
+
+export type { OutboxBody } from "./event-rows.ts";
 
 /** The outbox's file in the home's data folder. */
 export const OUTBOX_FILE_NAME = "outbox.db";
@@ -63,9 +73,6 @@ export interface EventBacklog {
   readonly oldestAgeMs: number | null;
 }
 
-/** A message body: JSON-ready data in the link contract's field names. */
-export type OutboxBody = Readonly<Record<string, unknown>>;
-
 /** A message to write. */
 export interface OutboxDraft {
   readonly kind: OutboxKind;
@@ -98,6 +105,9 @@ export interface OutboxStoreOptions {
   /** A number from 0 up to 1 for the resend jitter; `Math.random` when left out. */
   readonly random?: () => number;
 }
+
+/** How long a queued camera event is remembered: longer than the 24 hours history is read back. */
+const CAMERA_EVENT_SEEN_MS = 48 * 3_600_000;
 
 /** SQLite's primary result codes for a lock another connection holds: SQLITE_BUSY, SQLITE_LOCKED. */
 const LOCK_HELD_CODES: ReadonlySet<number> = new Set([5, 6]);
@@ -133,10 +143,6 @@ const MARK_ALL_UNSENT =
   "UPDATE outbox SET sent_at = NULL WHERE sent_at IS NOT NULL";
 const COUNT_MESSAGES = "SELECT COUNT(*) AS depth FROM outbox";
 
-const SELECT_MESSAGE_ID =
-  "SELECT message_id FROM outbox WHERE message_id = @message_id";
-const INSERT_EVENT =
-  "INSERT INTO outbox (message_id, kind, body, created_at) VALUES (@message_id, 'event', @body, @created_at)";
 const SELECT_EVENTS_TO_RESEND =
   "SELECT seq, message_id, body, attempts FROM outbox WHERE kind = 'event' AND sent_at IS NOT NULL AND due_at <= @now ORDER BY seq";
 const COUNT_EVENTS_IN_FLIGHT =
@@ -158,6 +164,8 @@ export class OutboxStore {
   readonly #layer: QueryLayer;
   readonly #clock: Clock;
   readonly #random: () => number;
+  /** What the home already used of Ring's callbacks and official history (iteration 005). */
+  readonly recordings: RecordingJournal;
 
   async claimArm(commandId: string, signal: AbortSignal) {
     return this.#layer.transaction(async (tx) => {
@@ -303,11 +311,12 @@ export class OutboxStore {
         signal,
       );
       if (!removed) return;
-      await tx.run(
-        statement(INSERT_EVENT, {
-          message_id: id,
-          created_at: now,
-          body: JSON.stringify({
+      await insertEvent(
+        tx,
+        {
+          eventId: id,
+          createdAt: now,
+          body: {
             event_id: id,
             location_id: home,
             device_id: device,
@@ -329,8 +338,8 @@ export class OutboxStore {
               outcome: result,
               ...(result !== "unknown" && { switched: result === "done" }),
             },
-          }),
-        }),
+          },
+        },
         signal,
       );
     }, signal);
@@ -356,6 +365,11 @@ export class OutboxStore {
     this.#layer = layer;
     this.#clock = clock;
     this.#random = random;
+    this.recordings = new RecordingJournal(
+      layer,
+      () => clock.now(),
+      (signal, message, work) => this.#guard(signal, message, work),
+    );
   }
 
   /** Opens the outbox file, creating it and bringing its schema up to date. */
@@ -471,11 +485,7 @@ export class OutboxStore {
   ): Promise<"written" | "duplicate"> {
     return this.#guard(signal, "The event could not be written.", () =>
       this.#layer.transaction(async (session) => {
-        const held = await session.get(
-          statement(SELECT_MESSAGE_ID, { message_id: eventId }),
-          signal,
-        );
-        if (held !== undefined) {
+        if (await isWaiting(session, eventId, signal)) {
           return "duplicate";
         }
         const first = await readLastVersion(session, signal);
@@ -492,17 +502,91 @@ export class OutboxStore {
             signal,
           );
         }
-        await session.run(
-          statement(INSERT_EVENT, {
-            message_id: eventId,
-            body: JSON.stringify(body),
-            created_at: this.#clock.now(),
-          }),
+        await insertEvent(
+          session,
+          { eventId, body, createdAt: this.#clock.now() },
           signal,
         );
         return "written";
       }, signal),
     );
+  }
+
+  /**
+   * Writes a camera's event from Ring's push or community history once, also when its row was
+   * already acked and cleared: Ring's history is read again over an overlap (K5, K16). A
+   * recovered event opens a recovery batch.
+   */
+  async appendCameraEvent(
+    eventId: string,
+    body: OutboxBody,
+    options: { readonly recovered: boolean },
+    signal: AbortSignal,
+  ): Promise<"written" | "duplicate"> {
+    return this.#guard(signal, "The event could not be written.", () =>
+      this.#layer.transaction(async (session) => {
+        const now = this.#clock.now();
+        const added = await session.run(
+          statement(
+            "INSERT INTO camera_event_seen (event_id, expires_at) VALUES (@eventId, @expiresAt) ON CONFLICT (event_id) DO NOTHING",
+            { eventId, expiresAt: now + CAMERA_EVENT_SEEN_MS },
+          ),
+          signal,
+        );
+        if (added === 0 || (await isWaiting(session, eventId, signal))) {
+          return "duplicate";
+        }
+        if (options.recovered) await openBatch(session, signal);
+        await insertEvent(session, { eventId, body, createdAt: now }, signal);
+        return "written";
+      }, signal),
+    );
+  }
+
+  /** Opens a recovery batch, unless one is open: the events written until it ends carry its ID. */
+  async openRecoveryBatch(signal: AbortSignal): Promise<void> {
+    await this.#guard(signal, "The recovery batch could not be opened.", () =>
+      this.#layer.transaction(async (session) => {
+        await openBatch(session, signal);
+      }, signal),
+    );
+  }
+
+  /** Ends the open recovery batch with its marker. Without one, it does nothing. */
+  async endRecoveryBatch(signal: AbortSignal): Promise<boolean> {
+    return this.#guard(
+      signal,
+      "The recovery marker could not be written.",
+      () =>
+        this.#layer.transaction(async (session) => {
+          const batchId = await currentBatch(session, signal);
+          if (batchId === undefined) return false;
+          await session.run(
+            statement(INSERT_MESSAGE, {
+              message_id: batchId,
+              kind: "catchup_done",
+              body: "{}",
+              created_at: this.#clock.now(),
+            }),
+            signal,
+          );
+          await session.run(statement("DELETE FROM recovery_batch"), signal);
+          return true;
+        }, signal),
+    );
+  }
+
+  /** Forgets what recovery no longer needs. */
+  async forgetExpiredObservations(signal: AbortSignal): Promise<void> {
+    await this.#guard(signal, "The outbox could not be updated.", async () => {
+      await this.recordings.forgetExpired(signal);
+      await this.#layer.run(
+        statement("DELETE FROM camera_event_seen WHERE expires_at <= @now", {
+          now: this.#clock.now(),
+        }),
+        signal,
+      );
+    });
   }
 
   /**

@@ -23,6 +23,19 @@ export type {
   StateVersions,
 } from "./outbox-store.ts";
 
+/** Ring's callbacks and official recordings the home has used (iteration 005, R01). */
+export type { RecordingJournal } from "./recording-journal.ts";
+export type {
+  CallbackObservation,
+  CallbackOutcome,
+  EventDraft,
+  HistoryScan,
+  OfficialRecording,
+  RecordingKind,
+  RecordingRoute,
+  ScanOutcome,
+} from "./recording-journal.ts";
+
 /** The error every operation throws: `unavailable`. */
 export { OutboxStoreError } from "./outbox-store-error.ts";
 export type { OutboxStoreErrorKind } from "./outbox-store-error.ts";

@@ -106,11 +106,11 @@ The 3 minutes apply only to signed callbacks of paired cameras. They keep Ring's
 
 **Batches.** The home keeps at most one batch open and saves its ID in the outbox file.
 
-- A batch opens with the first recovered or delayed event. Each event the home writes while it is open carries its ID.
+- A batch opens with each new session and with the first recovered or delayed event. Each event the home writes while it is open carries its ID.
 - The home ends the batch with `catchup_done`, whose `message_id` is the batch ID. It does so when every history read the batch depends on has succeeded and no evidence is held back.
 - A failed history read keeps the batch open, and the home tries again with a growing wait.
 - After 15 minutes of failures, or when the account link is gone, the home writes a `health.history_incomplete` event for each affected household and then ends the batch. It keeps its place in the history, so a later read continues from there. What that read finds goes into a new batch.
-- A scan that finds nothing sends no marker, unless events written before it are still waiting for their ack.
+- While no session is open, the batch stays open. A later scan that finds nothing opens no batch and sends no marker.
 
 **What the core does with the marker.** In one transaction it closes the late events that carry this batch ID and those that carry none. The second group holds events that waited at home for more than 2 minutes, and everything from a previous connector. It never closes the events of another batch. Each household with closed events gets one `bridge.events_recovered`. A repeated marker changes nothing.
 

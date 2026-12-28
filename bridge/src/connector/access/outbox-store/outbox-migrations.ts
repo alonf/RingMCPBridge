@@ -114,4 +114,54 @@ export const OUTBOX_MIGRATIONS: readonly Migration<"sqlite">[] = [
       sqlite: ["ALTER TABLE light_auto_off ADD cancelling_id TEXT NULL"],
     },
   },
+  // Migration 9 (iteration 005, R01): what recovery from Ring's histories must remember after the
+  // outbox row is gone. Additive: new tables only, so the release before still runs on this file.
+  // - `source_observation`: each callback and each official recording the home has used, and the
+  //   bridge event it belongs to. The keys are hashes; Ring's own ids stay in the sealed link file.
+  // - `official_history_progress`: how far each paired camera's official history was read.
+  // - `recovery_batch`: the open batch, at most one. Its ID becomes the marker's `message_id`.
+  // - `camera_event_seen`: camera events already queued, so that a reread of the community history
+  //   does not queue them again.
+  {
+    version: 9,
+    name: "recording-observations-and-recovery-batch",
+    statements: {
+      sqlite: [
+        `CREATE TABLE source_observation (
+          source_key TEXT NOT NULL,
+          source TEXT NOT NULL,
+          route_key TEXT NOT NULL,
+          kind TEXT NOT NULL,
+          lens TEXT,
+          started_at INTEGER NOT NULL,
+          ended_at INTEGER NOT NULL,
+          outcome TEXT NOT NULL,
+          event_id TEXT,
+          recording_key TEXT,
+          expires_at INTEGER NOT NULL,
+          CONSTRAINT source_observation_pk PRIMARY KEY (source_key)
+        ) STRICT`,
+        "CREATE INDEX source_observation_route ON source_observation(route_key, kind, started_at)",
+        "CREATE INDEX source_observation_expiry ON source_observation(expires_at)",
+        `CREATE TABLE official_history_progress (
+          route_key TEXT NOT NULL,
+          kind TEXT NOT NULL,
+          scanned_to INTEGER NOT NULL,
+          CONSTRAINT official_history_progress_pk PRIMARY KEY (route_key, kind)
+        ) STRICT`,
+        `CREATE TABLE recovery_batch (
+          slot INTEGER NOT NULL,
+          batch_id TEXT NOT NULL,
+          CONSTRAINT recovery_batch_pk PRIMARY KEY (slot),
+          CONSTRAINT recovery_batch_single_row CHECK (slot = 1)
+        ) STRICT`,
+        `CREATE TABLE camera_event_seen (
+          event_id TEXT NOT NULL,
+          expires_at INTEGER NOT NULL,
+          CONSTRAINT camera_event_seen_pk PRIMARY KEY (event_id)
+        ) STRICT`,
+        "CREATE INDEX camera_event_seen_expiry ON camera_event_seen(expires_at)",
+      ],
+    },
+  },
 ];
