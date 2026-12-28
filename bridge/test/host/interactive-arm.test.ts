@@ -364,6 +364,49 @@ it.each(["grant revocation", "lease loss"] as const)(
   },
   45_000,
 );
+it("sends no control once the lease is lost, and still answers reads (H01)", async () => {
+  const { core, store, arm, call, signal } = await setupArm(false);
+  const { lease, links, state } = core.running.core;
+  await vi.waitFor(
+    async () => {
+      expect((await state.health(signal))?.ring_session_status).toBe("ok");
+    },
+    { timeout: 25_000 },
+  );
+  const request = { action: "arm_away", location_id: "owned" };
+  const preview = await call("prepare_action", request);
+  const {
+    data: { token },
+  } = preview.structuredContent as { data: { token: string } };
+  const session = links.pairedSession;
+  if (!session) throw new Error("Expected the simulated home session.");
+  const dispatch = vi.spyOn(session, "sendControl");
+
+  await lease.stop();
+
+  // A refusal can be an error reply, or no such tool once the home's link has closed.
+  const isRefused = (tool: string, args: Record<string, unknown>) =>
+    call(tool, args).then(
+      (reply) => reply.isError === true,
+      () => true,
+    );
+  expect(
+    await isRefused("prepare_action", { ...request, execution: "automatic" }),
+  ).toBe(true);
+  expect(await isRefused("confirm_action", { token })).toBe(true);
+  expect(dispatch).not.toHaveBeenCalled();
+  expect(arm).not.toHaveBeenCalled();
+  expect(
+    await store.all(
+      { sql: "SELECT command_id FROM control_command", params: {} },
+      signal,
+    ),
+  ).toEqual([]);
+  const overview = await call("get_overview", { location_id: "owned" });
+  expect(overview.structuredContent).toMatchObject({
+    data: { alarm_mode: "disarmed" },
+  });
+}, 45_000);
 it("requires control consent before a confirmed built-in light command reaches the enrolled connector", async () => {
   const { endpoint, call, setLight, signal, core } = await setupArm(
     false,

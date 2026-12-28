@@ -316,6 +316,38 @@ it("appends one matching execution receipt after reconnect, retaining the origin
   });
 });
 
+describe("a light's automatic switch-off (H01)", () => {
+  async function switchedOff() {
+    const test = await withHome();
+    const off = event("light-off", {
+      kind: "light.auto_off",
+      device_id: CAMERA.device_id,
+      data: { command_id: randomUUID(), switched: true },
+    });
+    const outcome = await test.event.event(off, SESSION, never);
+    const audited = await test.layer.all(
+      {
+        sql: "SELECT kind FROM audit_entry WHERE chain='audit-90d'",
+        params: {},
+      },
+      never,
+    );
+    return { outcome, audited, events: await eventsOf(test, "loc-1") };
+  }
+
+  it("is in the household's log", async () => {
+    const { events } = await switchedOff();
+    expect(events).toMatchObject([{ kind: "light.auto_off" }]);
+  });
+
+  // Finding ca9a6025, left for the next iteration. When it is fixed, `fails` reports that this
+  // passes: turn it into a plain test then.
+  it.fails("is in the 90-day control audit", async () => {
+    const { audited } = await switchedOff();
+    expect(audited).toEqual([{ kind: "control" }]);
+  });
+});
+
 async function storedPriority(
   test: Harness,
   incoming: IncomingEvent,

@@ -123,6 +123,42 @@ The circle is round in every photo. At 16:9 the service's photo keeps more than 
 
 **Not shown.** Ring's documentation does not say what Ring does when the requested shape differs from the camera's. Whether real photos arrive undistorted, and with more detail at the larger size, needs a live request that the owner authorizes separately.
 
+## H01 — Operational resilience under injected faults
+
+Run on 28 December 2026 with simulated homes, a fake or real clock and SQLite. These are the local results for `operational-resilience-concerns` in the [hardening gate](hardening-gate.md#concern-review). No Azure alert, device or service was used.
+
+| Fault | Result | Test |
+| --- | --- | --- |
+| Lease lost just before a confirmed command is sent | Pass. Nothing is sent and the outcome is `not_done`. | `interactive-arm.test.ts`: "records a confirmed Arm as not done when lease loss occurs immediately before dispatch" |
+| Lease lost before a request or a confirmation | Pass. Both are refused, no command is recorded or sent, and reads still answer. | `interactive-arm.test.ts`: "sends no control once the lease is lost, and still answers reads (H01)" |
+| Home restarted during a light timer | Pass. The light goes off once, at its original time. | `execute-light.test.ts`: "restores only the owned camera at its original deadline after reopening the connector database" and "keeps an ambiguous timed switch-off across restart without sending it again" |
+| Changed audit entry | Pass. The next daily check raises `audit_chain_mismatch`. It stays until the entry is right again. | `alert-query.test.ts`: "is raised for a changed entry, stays while it is there, and ends once it is restored" |
+| Audit copy behind | Pass. No alert at exactly one hour, `audit_copy_lag` one millisecond later, and none after the copy catches up. | `alert-query.test.ts`: "is raised once a copy is more than an hour behind, not before, and ends when it catches up" |
+| Two health problems at once | **Fail, known defect `a81967df`.** The alert names only the first one. | `alert-query.test.ts`: "names a second problem while the first one is active", marked `it.fails` |
+| Automatic light switch-off | **Fail, known defect `ca9a6025`.** It is in the household's log but not in the 90-day control audit. | `event-path.test.ts` (core): "is in the 90-day control audit", marked `it.fails` |
+
+Both defects go to the next iteration, as the hardening gate records. The suite turns red when one is fixed and its mark is still there.
+
+`alert-query.test.ts` reads the reasons and limits from the deployed `bridge-health.kql` and applies them to samples from the real audit monitor. Azure itself did not run the query.
+
+### Previous connector with the new core
+
+Each older version's own home code ran against the new core in a temporary copy, using the existing link, event, media and hybrid tests.
+
+| Home | Core | Reads, delivery, media, link | Controls |
+| --- | --- | --- | --- |
+| `77cf043`, the release of 2 December | new | 21 pass, 3 skipped | All 13 control tests stop because this home offers no controls. The control tools are not listed and a call gets "Tool prepare_action not found". |
+| `4e7a93a`, the start of this iteration | new | pass | pass |
+| new | `4e7a93a` | pass, with the two differences below | pass |
+
+The larger photo is a new capability too. A `4e7a93a` home never gets that request, and the service receives the agents' photo of 1280 by 720.
+
+A new home with an older core differs in two intended ways. It no longer sends a press again when Ring repeats it. An older core also does not show the estimated time of a recovered press as a separate field. The [link contract](../../../contracts/connector-link.md) states the second one.
+
+The version runs are not part of the suite. The suite keeps two checks for an older home: "withdraws controls and rejects an outstanding confirmation when the replacement home omits control capabilities" and "gives the service the agents' photo while the home is older, and the larger one after its upgrade".
+
+**Can these tests fail?** Four protections were removed one at a time in a copy: the lease check before a control, the monitor's mismatch flag, the mismatch reason in the query and the one-hour limit. Each time the matching test failed.
+
 ## Evidence still required
 
 The [verification matrix](../plan.md#traceability-summary) defines the required controls, separate reader evidence and field limits. The [004 observations](../../004/quality/quality-evidence.md) include a failed recovery test and incomplete timing evidence. The empty findings inventory is an initial scaffold. The review timestamp above is the scaffold timestamp, and independent review is outstanding.
