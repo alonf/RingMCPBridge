@@ -278,6 +278,10 @@ After `hello_ok`, a paired connector announces `media_capable` on that session. 
 
 For an available item, home sends a `media_reply` with status `start`, capture time and expected byte length. Each binary `media_chunk` carries the request ID and byte offset. Home waits for each write before queuing the next 32 KiB chunk. Events, commands and heartbeats have priority over waiting chunks (CD X2, AC B11). The core accepts `complete` only after receiving the declared length in order on the same session. A deadline, cancellation, or disconnect discards the incomplete item. Only the core stages bytes in private storage.
 
+**Larger photos (005).** A connector that can fetch them lists `service_still_v1` in the `control_actions` of its `hello`. An older core ignores the unknown value. Only on such a session may the core add `variant: "service"` to a `media_request` for a frame. An older home drops a request with an unknown field, so the core must never send the field without the capability. Without the field, home fetches a photo of at most 1280 px on the longest edge.
+
+Home takes the proportions from the capabilities of the event's own lens, never from another lens, and respects a lower stated resolution. The photo fits within 1280 by 1080 for an agent and 1920 by 1080 [P] for a service. If Ring answers 400, home asks once more, within 1280 by 720 in the same proportions, and keeps that size for the rest of the request. If the proportions are unknown, home asks for 1280 by 720.
+
 ### Enrollment and re-enrollment (001)
 
 ```text

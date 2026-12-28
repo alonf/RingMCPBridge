@@ -110,10 +110,11 @@ An agent asks for the latest frame from a camera, a short burst of frames, or th
 
 **Acceptance Scenarios**:
 
-1. **Given** a camera with media allowed, **When** an agent asks for a frame no older than 60 s, **Then** it receives one image of at most 1280 px, with when it was taken, its age and where it came from (cached, event, forced or live).
+1. **Given** a camera with media allowed, **When** an agent asks for a frame no older than 60 s, **Then** it receives one image of at most 1280 px on its longest edge, in the camera's own proportions, with when it was taken, its age and where it came from (cached, event, forced or live).
 2. **Given** a battery camera that has reached its hourly cap of fresh frames, **When** an agent asks for a fresh frame, **Then** the request is refused with a battery-guard error that points to the cached frame.
 3. **Given** an event with a recorded clip, **When** an agent asks for the clip, **Then** it receives a link the agent reads using its own authorization, plus a few key frames the model can see. There is no public or pre-signed link. With one camera approval for a service, the agent can share both a selected photo and a selected clip. The service fetches each with its own identity and an item-specific grant.
 4. **Given** the owner switched off media for a camera, **When** an agent asks for its frame or clip, **Then** no media is returned.
+5. **Given** a receiving service that the owner marked as an external service and approved for a camera, **When** an agent shares an event photo of that camera with it, **Then** the service can fetch a larger photo with its own identity and the item's grant. No agent receives that photo at the larger size, inline or by link. If the owner removes the mark or the approval, the service can no longer fetch it.
 
 ---
 
@@ -250,7 +251,7 @@ Ring sharing grants the account read access. For each household the user can sel
 
 **Media**
 
-- **FR-016**: The system MUST return a single camera frame (an image of at most 1280 px) with when it was taken, its age and its source (forced, cached, event or live), honouring a requested maximum age or a request for a fresh frame.
+- **FR-016**: The system MUST return a single camera frame (an image of at most 1280 px on its longest edge) with when it was taken, its age and its source (forced, cached, event or live), honouring a requested maximum age or a request for a fresh frame. Every photo an agent receives, inline or by link, MUST stay within that limit. A larger event photo MUST go only to a service that the owner marked as an external service and approved for that camera (FR-020), through the item grant of FR-018. A receiver without that mark counts as an agent. Event photos MUST keep the camera's own proportions. If the camera does not state them, the bridge asks for 1280 by 720.
 - **FR-017**: The system MUST return a burst of 5 to 8 frames from one short live session.
 - **FR-018**: The system MUST return a short clip (of an event, or N seconds live) as an authenticated link, plus a few key frames. The requesting agent MUST use its own authorization. To share selected media, it MAY request a short-lived grant bound to that item and a service approved under FR-020. The receiving service MUST authenticate as itself. It MUST never issue public or pre-signed links.
 - **FR-019**: The system MUST cap fresh frames and live sessions on battery cameras per hour (configurable), MUST never start live view on a battery camera unprompted, and MUST point to the cached frame when the cap is reached.

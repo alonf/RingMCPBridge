@@ -302,7 +302,7 @@ A push filter holds, per client, which sensors and priorities are pushed beyond 
 `age_s` is computed at read time (FR-016).
 
 - **Validation:**
-  - frames are JPEG and at most 1280 px (FR-016, IA §Rules 4);
+  - frames are JPEG and at most 1280 px on the longest edge (FR-016, IA §Rules 4). From 005 an event photo can also have a larger `service` variant, for external services only. The two variants have separate cache keys, and the standard variant keeps the key it had. A cached photo above the limit counts as a service variant, whatever its key;
   - no public or pre-signed links: the requesting agent reads with its own token. An approved service reads with its own identity and a short-lived grant for the selected photo or clip (FR-018, FR-020);
   - nothing is returned for a camera whose media switch is off (FR-020);
   - battery cameras are capped per hour, with no unprompted live view (FR-019, AC B9);
@@ -466,6 +466,7 @@ Only the primary key is in the ERD. The other columns are [P].
 | `elicitation_only` | boolean, default false | [P] name for the per-agent switch | SC6 |
 | `revoked_at` | timestamp, optional | [P] | FR-031 |
 | `last_seen_at` | timestamp | [P] | UX layout (Agents) |
+| `external_service_at` | timestamp, optional | [P] name; when the owner marked this receiver as an external service. Absent means agent. Only the owner sets it. Revoking the client or removing its media scope clears it. 005 | FR-016, FR-020 |
 
 `oidc_item` (Grants; node-oidc-provider's adapter): one generic table, `model` and `id` (the primary key), `grant_id`, `uid`, `data` (json), `expires`. It holds clients (CIMD or DCR), grants and refresh tokens, stored hashed (DS ERD, SC4, CD X1, PT-11).
 

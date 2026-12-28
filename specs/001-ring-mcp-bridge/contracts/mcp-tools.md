@@ -203,7 +203,7 @@ Errors: `INVALID_ARGUMENT`, `NOT_FOUND`, `RATE_LIMITED`, `TIMEOUT`, `BRIDGE_UNAV
 
 ## Media (iteration 003)
 
-Images are inline MCP image content (JPEG, at most 1280 px). Clips are resource links read with the agent's own OAuth token, never public or pre-signed URLs (IA §Rules 4, FR-018). Nothing is returned for a camera whose media switch is off (FR-020). The refusal code is carried to the iteration 003 plan (G2 in `../data-model.md`).
+Images are inline MCP image content (JPEG, at most 1280 px on the longest edge). Clips are resource links read with the agent's own OAuth token, never public or pre-signed URLs (IA §Rules 4, FR-018). Nothing is returned for a camera whose media switch is off (FR-020). The refusal code is carried to the iteration 003 plan (G2 in `../data-model.md`).
 
 ### `get_frame`
 
@@ -367,4 +367,13 @@ Security-event and battery-digest kinds are named in the iteration 003 and 004 p
 
 Proposed additive tool `share_event_media` accepts flat required strings `location_id`, `event_id`, `device_id`, `receiver_id` and `kind` (photo or clip). Existing direct frame and clip requests keep their contract. Require the calling client's media scope and camera access. Resolve the registered receiver on the bridge; verify the camera belongs to the household and the media to that event.
 
-Return pending while Ring prepares that same item. On readiness return an authenticated bridge resource link, item identity, capture time, source, grant expiry and media type. The five-minute grant is bound to the receiver and approval generation. A missing match and a retryable upstream failure must be distinguishable; neither can yield a newer unrelated frame. Each receiver GET or Range requires its own credential and the item grant. Reapproval leaves older grants invalid. [Handoff diagram](../iterations/003/design-diagrams.md)
+Return pending while Ring prepares that same item. On readiness return an authenticated bridge resource link, item identity, capture time, source, grant expiry and media type. The five-minute grant is bound to the receiver and approval generation. A missing match and a retryable upstream failure must be distinguishable; neither can yield a newer unrelated frame. Each receiver GET or Range requires its own credential and the item grant. Reapproval leaves older grants invalid.
+
+**Photo size (iteration 005).** The tool's input and output do not change. The receiver decides the size:
+
+- An agent gets a photo of at most 1280 px on the longest edge, inline or by link. Every receiver is an agent unless the owner marks it as an external service on the admin page. No tool input or client metadata can set the mark.
+- An external service approved for the camera gets a link to a larger photo, within 1920 by 1080 [P]. If the home connector does not support this, the link leads to the photo that agents get.
+- Inline images never exceed 1280 px, even when a service shares with itself. It then gets only the link.
+- The bridge reads a photo's size from the file at each delivery. If Ring returned a larger photo than requested, or the size cannot be read, an agent is refused.
+
+[Handoff diagram](../iterations/003/design-diagrams.md)

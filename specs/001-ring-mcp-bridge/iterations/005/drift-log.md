@@ -22,9 +22,9 @@
 
 ## Summary
 
-**Total drift events**: 5
-**Resolution rate**: 100% (5/5 resolved)
-**Specification drift**: DRIFT-005-01 extends FR-013 to delayed callbacks
+**Total drift events**: 6
+**Resolution rate**: 100% (6/6 resolved)
+**Specification drift**: DRIFT-005-01 extends FR-013 to delayed callbacks. DRIFT-005-06 amends US3 and FR-016 for photo size
 
 ## Events
 
@@ -62,6 +62,14 @@
 - **Requirement citation**: FR-018, FR-042, FR-046.
 - **Resolution**: Both are fixed, each with a test that failed first: `paired-callbacks.test.ts` (K6), `recovery.test.ts` and `ingest.test.ts`.
 - **Class closure**: NONE — V03 lists the test for each hazard row by name, so that a missing one shows.
+
+### DRIFT-005-06 — Photos for external services may exceed 1280 pixels
+
+- **Observed**: FR-016 limited every photo to 1280 pixels, and the bridge asked Ring for 1280 by 720 whatever the camera. Draft PR #2 reports that a square doorbell picture arrives flattened, with too little detail for face recognition in an external service.
+- **Requirement citation**: FR-016, FR-018, FR-020, FR-047.
+- **Owner's decisions**: On 27 December 2026 the owner chose design option B for recovery. The [conditional image amendment](design-analysis.md#conditional-still-image-amendment) in the same analysis stayed open. On 28 December the owner decided it: "I'd like to have it, since it will solve the KnownFaces issue". The owner then chose the reduced scope that includes it and approved 57 points with `before-implement`.
+- **Resolution**: US3, FR-016, the tool and link contracts and the data model are amended. The owner marks a receiver as an external service. This closes K17, which found that nothing separated an agent from a service. The link capability, the mark's name and the 1920 by 1080 limit are proposed values for the reviewer.
+- **Class closure**: NONE — I01 adds the tests that fail when an agent receives a larger photo.
 
 <!--
   Every new ### DRIFT-... event includes:
