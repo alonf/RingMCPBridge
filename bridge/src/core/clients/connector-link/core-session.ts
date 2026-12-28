@@ -22,7 +22,6 @@ import { MediaTransfer } from "./media-transfer.ts";
 import {
   armResult,
   RESULT_ACK_CAPABILITY,
-  SERVICE_STILL_CAPABILITY,
 } from "../../../connector/clients/core-link/messages/index.ts";
 import { ArmCalls } from "./arm-calls.ts";
 import type {
@@ -290,9 +289,7 @@ export class CoreSession {
     return this.isOpen && this.#media.capable;
   }
   get serviceStillCapable() {
-    return (
-      this.mediaCapable && this.#armActions.includes(SERVICE_STILL_CAPABILITY)
-    );
+    return this.mediaCapable && this.#media.serviceStillCapable;
   }
   async #activeKey() {
     const keyId = this.keyId;

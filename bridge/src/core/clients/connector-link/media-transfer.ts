@@ -1,4 +1,7 @@
-import type { DirectRead } from "../../../connector/clients/core-link/messages/index.ts";
+import {
+  SERVICE_STILL_CAPABLE,
+  type DirectRead,
+} from "../../../connector/clients/core-link/messages/index.ts";
 import { randomUUID } from "node:crypto";
 import type {
   LinkConnection,
@@ -40,6 +43,7 @@ function mediaFields(key: Parameters<EventMediaSource>[0]) {
 export class MediaTransfer {
   directCapable = false;
   capable = false;
+  serviceStillCapable = false;
   private incoming: Incoming | undefined;
   private readonly link: LinkConnection;
   constructor(link: LinkConnection) {
@@ -47,6 +51,7 @@ export class MediaTransfer {
     link.onClose(() => {
       this.directCapable = false;
       this.capable = false;
+      this.serviceStillCapable = false;
       this.fail();
     });
   }
@@ -100,6 +105,10 @@ export class MediaTransfer {
   receive(frame: LinkFrame): boolean {
     if (frame.kind === "message" && frame.type === "direct_capable") {
       this.directCapable = mediaCapable.safeParse(frame.body).success;
+      return true;
+    }
+    if (frame.kind === "message" && frame.type === SERVICE_STILL_CAPABLE) {
+      this.serviceStillCapable = mediaCapable.safeParse(frame.body).success;
       return true;
     }
     if (frame.type === "media_capable" && frame.kind === "message") {

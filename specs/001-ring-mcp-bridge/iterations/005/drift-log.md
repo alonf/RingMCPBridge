@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 6
-**Resolution rate**: 100% (6/6 resolved)
+**Total drift events**: 7
+**Resolution rate**: 100% (7/7 resolved)
 **Specification drift**: DRIFT-005-01 extends FR-013 to delayed callbacks. DRIFT-005-06 amends US3 and FR-016 for photo size
 
 ## Events
@@ -70,6 +70,13 @@
 - **Owner's decisions**: On 27 December 2026 the owner chose design option B for recovery. The [conditional image amendment](design-analysis.md#conditional-still-image-amendment) in the same analysis stayed open. On 28 December the owner decided it: "I'd like to have it, since it will solve the KnownFaces issue". The owner then chose the reduced scope that includes it and approved 57 points with `before-implement`.
 - **Resolution**: US3, FR-016, the tool and link contracts and the data model are amended. The owner marks a receiver as an external service. This closes K17, which found that nothing separated an agent from a service. The link capability and the mark's name are proposed values for the reviewer. Ring's documentation gives the 1920 by 1080 limit.
 - **Class closure**: `bridge/test/scenarios/still-images.test.ts` fails when an agent receives a larger photo or a circle is not round.
+
+### DRIFT-005-07 — The deployed core refused a home with the new photo capability
+
+- **Observed**: The link contract said that an older core ignores an unknown value in the `control_actions` of `hello`. The deployed core `77cf043` does not know that field and closes the link on it. Commit `8e23ee7` listed the photo capability there for every home with official camera access, so such a home could not connect to that core. The H01 runs had tried the new home only with the core at the start of this iteration.
+- **Requirement citation**: FR-046, FR-012.
+- **Resolution**: The home announces the capability with its own message after `hello_ok`, beside `media_capable`. An older core logs the unknown message and keeps the session. The paired camera, link, event and recovery tests now pass with a new home and the deployed core, apart from the two intended differences in the H01 evidence.
+- **Class closure**: `core-link.test.ts` compares the hello of a home without controls with the exact fields that the deployed core accepts.
 
 <!--
   Every new ### DRIFT-... event includes:

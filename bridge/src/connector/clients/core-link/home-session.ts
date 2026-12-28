@@ -3,7 +3,7 @@ import {
   RESULT_ACK_CAPABILITY,
   type ExecuteControl,
 } from "./messages/arm-command.ts";
-import { SERVICE_STILL_CAPABILITY } from "./messages/media-request.ts";
+import { SERVICE_STILL_CAPABLE } from "./messages/media-request.ts";
 import type { DirectHomeRead } from "./home-media.ts";
 // One connection of Core Link (CP-09, T016): from the first message to the link's close.
 //
@@ -272,16 +272,14 @@ export class HomeSession {
   }
 
   #sendHello(): void {
-    const { executeControl, mediaSource } = this.#context;
-    const capabilities = [
-      ...(executeControl
-        ? [...executeControl.actions, RESULT_ACK_CAPABILITY]
-        : []),
-      ...(mediaSource ? [SERVICE_STILL_CAPABILITY] : []),
-    ];
+    const { executeControl } = this.#context;
+    // An older core closes the link on a field that it does not know. Only controls, which the
+    // owner turns on, may add one here. Other capabilities follow `hello_ok`.
     const hello: HelloMessage = {
       version: LINK_PROTOCOL_VERSION,
-      ...(capabilities.length > 0 && { control_actions: capabilities }),
+      ...(executeControl && {
+        control_actions: [...executeControl.actions, RESULT_ACK_CAPABILITY],
+      }),
       key_id: this.#context.keyId,
       connector_version: this.#context.identity.connectorVersion,
       session_id: this.#context.sessionId,
@@ -342,8 +340,10 @@ export class HomeSession {
       void this.#context.link.send({ type: "event_rules_request", body: {} });
     if (this.#context.directRead)
       void this.#context.link.send({ type: "direct_capable", body: {} });
-    if (this.#context.mediaSource)
+    if (this.#context.mediaSource) {
       void this.#context.link.send({ type: "media_capable", body: {} });
+      void this.#context.link.send({ type: SERVICE_STILL_CAPABLE, body: {} });
+    }
     this.#context.slot.put(this.#context.link);
     this.#logger.info("core_link_session_open");
     this.#settle(
