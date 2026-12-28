@@ -38,11 +38,11 @@ Goal: an approved service such as KnownFaces receives event stills in the camera
 
 ## Dependencies and acceptance
 
-1. The first RV checkpoint and the owner's before-implement approval come before any product code. The hazards K1 to K11 in the [hardening gate](iterations/005/quality/hardening-gate.md) belong to the acceptance of the tasks they name.
+1. The first RV checkpoint and the owner's before-implement approval come before any product code. The hazards K1 to K18 in the [hardening gate](iterations/005/quality/hardening-gate.md) belong to the acceptance of the tasks they name.
 2. P01, then D01, R01, R02 and V03 in that order. The failing D01 results are committed before R01 changes any product file.
 3. P01 and P02 edit the same contract files, so they run one after the other. I01 needs both P02 and V03.
 4. H01 may run alongside D01 and R01, because it only adds tests under other folders. V02 reads existing records and may run at any time. V03, H01, V02 and RW take turns writing the quality evidence file.
-5. On 28 December 2026 the owner decided that if recovery outgrows its 22 points, iteration 005 is extended and the image work stays in it. Going above 42 points means reporting the new total to the owner first. Recovery, resilience and review are never cut to make room.
+5. On 28 December 2026 the owner decided that if recovery outgrows its 22 points, iteration 005 is extended and the image work stays in it. The hardening review proposes 53 or 65 points, depending on scope, and the numbers here stay at the approved 42 until the owner decides. Going above 42 points means reporting the new total to the owner first. Recovery, resilience and review are never cut to make room.
 6. All tests use simulated Ring interfaces and synthetic images. A pull request, merge, deployment, live Ring call, outage, device action or real photo needs the owner's separate authorization.
 7. The smallest useful delivery is P01, D01, R01, R02 and V03, followed by review.
 

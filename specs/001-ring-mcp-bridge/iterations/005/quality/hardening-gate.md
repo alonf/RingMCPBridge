@@ -8,7 +8,7 @@
 **Effective Review Class**: `(pending hardening review)`
 **Overall Verdict**: `ready`
 **Approval Ref**: `—`
-**Reviewed By**: Reviewer (pending)
+**Reviewed By**: Codex, first checkpoint in progress, not signed off
 **Reviewed At**: 2026-12-27T13:18:49Z
 
 <!--
@@ -49,17 +49,29 @@ The five rows above summarize these. Each hazard was read from the code at `42ac
 
 | ID | Hazard | Required control | Task | Test that must fail without it |
 | --- | --- | --- | --- | --- |
-| K1 | The home drops a row from the outbox once it is acknowledged, and a history ID differs from a callback ID. The first scan after an upgrade would add every press of the last 24 hours again as a late HIGH event. | Match history to the callback references already kept in `paired_recordings` by device, kind and `start <= time <= end`, which is Ring's own rule. Start no earlier than the latest of the current link time, the pairing's `activeFrom` and 24 hours ago. | R01 | Upgrade a populated copy, also after a downgrade. Expect zero new events. |
-| K2 | History can show a press before its callback arrives. Publishing it at once makes the event late, so the live alert is lost. | While the link is up, hold history-only evidence until 3 minutes after the recording ends [P]. That covers Ring's first five delivery attempts. | R02 | The callback arrives just after a scan. Expect one live push and no late copy. |
+| K1 | The home drops a row from the outbox once it is acknowledged, and a history ID differs from a callback ID. The first scan after an upgrade would add every press of the last 24 hours again as a late HIGH event. | Match history to the callback references already kept in `paired_recordings` by device, kind and `start <= time <= end`, which is Ring's own rule. Keep every stored event ID. If one Ring ID appears for two kinds or two link periods, keep both observations apart. Start no earlier than the latest of the current link time, the pairing's `activeFrom` and 24 hours ago. | R01 | Upgrade a populated copy, also after a downgrade. Expect zero new events. |
+| K2 | History can show a press before its callback arrives. Publishing it at once makes the event late, so the live alert is lost. | While the link is up, hold history-only evidence until 3 minutes after the recording ends [P]. That covers Ring's first five delivery attempts. An older recording is published at once. | R02 | The callback arrives just after a scan. Expect one live push and no late copy. |
 | K3 | A correction has no route today. The outbox and the event log both treat a repeated event ID as a duplicate. An acknowledgement for the first version could clear a waiting correction. An older core never acknowledges a message type it does not know. | Give a correction its own message with a revision, and acknowledge that revision. Send it only to a core that announced support. Keep it waiting without blocking other events when the core is older. | P01, R02 | Correct a row that is waiting, sent, and acknowledged. Repeat with new home and old core, and with old home and new core. |
-| K4 | After a failed history read the home still queues `catchup_done` and waits an hour. The core then closes the batch as if the scan had finished. | Retry with bounded backoff. Keep the scan open and report incomplete coverage. A failed read never closes a batch that depends on it. | R02 | Ring answers 503, then recovers. Expect no early marker and one complete batch. |
+| K4 | After a failed history read the home still queues `catchup_done` and waits an hour. The core then closes the batch as if the scan had finished. | Retry with bounded backoff. Keep the scan open and report incomplete coverage. A failed read never closes a batch that depends on it. Give each batch an ID, carried by its members and its marker, so that a marker closes only its own batch. A recording still held under K2 keeps the batch open until it is released. A press found after the batch closed starts a new batch. | R02 | Ring answers 503, then recovers. Expect no early marker and one complete batch. Six LOW events and one held HIGH press give one summary of 7. |
 | K5 | `camera_history_checkpoint` already moved past paired events that were skipped, so it is wrong for official history. Ring lists an event only when its recording ends. Its guidance covers 95% of presses in about 2 minutes and 99% in up to 12 minutes. | Keep separate progress for official history. Reread an overlap of at least 15 minutes [P], and scan again after a reconnect until that window has passed. | R01, R02 | The press appears in history 12 minutes after reconnect. Expect it once. |
-| K6 | The outbox and the recording references are two SQLite files, so one transaction cannot cover both. A second reference under the same event ID throws, and media lookup requires the ID derived from the callback. | Save the private reference first, then commit the association, outbox row and progress together. Repair an orphan reference on restart. Let a history-first event keep its ID and its media after the callback arrives. | R01, R02 | Stop between the two writes. Then fetch the clip of a history-first event before and after its correction. |
+| K6 | The outbox and the recording references are two SQLite files, so one transaction cannot cover both. A second reference under the same event ID throws, and media lookup requires the ID derived from the callback. | Save the private reference first, then commit the association, outbox row and progress together. On restart, send any reference from the last 24 hours that has no association again under its original ID. The core drops it if it already holds that event, so nobody has to guess which write was lost. Let a history-first event keep its ID and its media after the callback arrives. | R01, R02 | Stop between the two writes. Then fetch the clip of a history-first event before and after its correction. |
 | K7 | History rows arrive without the checks that a callback passes. | Apply the same account, household, grant, pairing, shared-home and event-rule checks at publication time, not only at read time. | R02 | Revoke the grant, change the household or remove the pairing between the read and the write. Expect zero events. |
 | K8 | A signed callback can be answered with 200 and dropped without a record: no active account link, a household mismatch, too old, or a time later than the home clock. An unexpected payload gets 400, and Ring does not retry a 4xx. | Count and log every discard by reason, without identifiers. Tolerate a small clock difference [P: 60 seconds]. Answer 5xx when a later retry could succeed. Keep refusing revoked and mismatched callbacks. | R02 | Send a press 2 seconds ahead of the home clock, one before the account link has loaded and one with an unknown version. Expect the first two to be kept and the third to be counted. |
 | K9 | A callback that Ring retries after an outage carries the old press time, but home stamps the current time as received. It would be pushed as a live press up to 73 minutes later. | P01 defines when a delayed callback counts as late. R02 marks it late and includes it in a recovery batch. | P01, R02 | Deliver a callback 12 minutes after its press. Expect a late event and one summary, not a live push. |
 | K10 | The official history reader takes the first page only and ignores `links.next`. One malformed row fails the whole page. An empty page can still have a next page. | Follow `links.next` on the same host and path until it is absent or the window is passed, with a page limit. Skip and report one bad row. Never move progress past a row that could not be read. | R02 | Place the press on page two, after an empty page and beside a malformed row. |
-| K11 | A history motion row may lack the person subtype that sets priority and household rules. | Recover paired motion as well as presses. Use the subtype when Ring gives it. Otherwise store plain motion and never claim a person. | P01, R02 | A person recording without a subtype gives plain motion. With a subtype it keeps its priority. |
+| K11 | A history motion row may lack the person subtype that sets priority and household rules. | Recover paired motion as well as presses. Use the subtype when Ring gives it. Otherwise store plain motion and never claim a person. If a rule would drop either plain motion or a person there, drop the event and count it, so a missing subtype never bypasses a rule. | P01, R02 | A person recording without a subtype gives plain motion. With a subtype it keeps its priority. With a rule that hides people, neither is stored. |
+| K12 | The core saves the recovery summary first and pushes it afterwards. A restart between the two loses the push, because the repeated marker is already recorded as done. | Save the pending push in the same transaction as the summary. Clear it only when each subscription has accepted it or finally failed, not when it is handed to the queue. Finish it after a restart under the same event ID. | R02 | Stop the core after the save, and again after the hand-over but before the webhook answers. Expect the push to arrive under one event ID. |
+| K13 | On reconnect the home sends waiting events before its inventory. A late event from a household the core does not know yet is stored but never joins a summary. | Establish the household before accepting its late events, or hold them until it is known. | R02 | A new household has a press waiting at reconnect. Expect it in one summary. |
+| K14 | New events wait behind an unacknowledged recovery marker, and nothing sends them when the acknowledgement arrives. A live press can wait for the next 10-second tick. The first resend can also slip from 10 to 20 seconds. | Order recovery members against their own marker only. Keep part of the 50-event send window for live events [P: 10]. Send waiting work as soon as an acknowledgement arrives. Time the first resend from the actual write. | R02 | Lose the marker's acknowledgement, then press. Repeat with 50 unacknowledged recovery events. Expect the live push within the SC-001 limit. |
+| K15 | Calls to Ring's official API do not pass through the shared limiter that FR-026 requires. A history scan would add load outside it. | Send official history, household and media calls through the shared limiter. Work for a live callback goes to the front of the queue. If it cannot finish within 4 seconds [P], answer 503 so that Ring retries, because Ring stops waiting after 5 seconds. Background reads run in short, limited steps. | R02 | Two callbacks arrive during a scan. Expect no overlap beyond the limit and no delayed alert. |
+| K16 | For an unpaired camera, a history entry with only `event_id` is dropped, and one that appears after the scan is skipped for good. | Accept both ID fields. Use the same overlap and follow-up scans as K5. Never call a scan complete when a row could not be read. | R02 | Both cases on an unpaired camera. Expect each press once. |
+| K17 | A still larger than 1280 pixels is accepted when Ring ignores the requested size. Any registered agent with media rights can also be a receiver, so nothing separates an agent from an external service. | Let the owner mark a receiver as an external service, with "agent" as the default. Carry the still's variant through the link, the cache, the grant and the download, and check the decoded size at each delivery. Treat an oversized cached still as a service variant. | P02, I01 | Ring returns 1920 by 1080. An approved agent that opens the service's item link must not receive it at that size. |
+| K18 | Pre-roll video moves a recording's start earlier after the bridge has used it. | Update the stored interval under the same history ID. Never move a callback that is already matched, never merge two presses and never reach back before the current link. | R01, R02 | Move the start so that it covers an earlier press. Expect both presses and unchanged IDs. |
+
+### Two scope choices for the owner
+
+- **Later correction (K3).** When a press is recovered from history, its time is an estimate. The approved design sends a correction if Ring's callback arrives later. That needs a new message type, revisions, an older-version fallback and a way to look up one event by ID. Without it, the late callback is matched and recorded at home, no duplicate appears, and the event keeps its estimated time and recording interval.
+- **All-in-one mode.** It has no official camera pairing and no live push to local clients. Full coverage there means building both the push and a saved position for local readers. Without it, V03 checks recovery in all-in-one mode for the event log only and records the missing push as a known defect.
 
 ### Known limit
 
@@ -83,8 +95,61 @@ An outage that answers 5xx or times out behaves differently. Ring then retries a
 
 ### Size
 
-These controls make some approved requirements concrete and add others. The Implementer's new estimate is R01 5 instead of 4, R02 7 instead of 5, and V03 8 instead of 7. The total would be 46 points instead of 42. The plan keeps 42 until the owner decides. The Reviewer should say whether 46 is realistic.
+The controls need more work than the approved 42 points. The Implementer first proposed 46 and then 51. The Reviewer estimated 65 with both scope choices included. The plan and the task list keep 42 until the owner decides, because the project limit is 42. The reduced column is the Implementer's estimate, based on the Reviewer's numbers.
+
+| Task | Approved | Full scope | Reduced scope |
+| --- | ---: | ---: | ---: |
+| P01 | 2 | 3 | 2 |
+| D01 | 4 | 4 | 4 |
+| R01 | 4 | 7 | 7 |
+| R02 | 5 | 17 | 9 |
+| V03 | 7 | 11 | 8 |
+| P02 | 1 | 2 | 2 |
+| I01 | 4 | 6 | 6 |
+| H01, V02, RV, RW | 15 | 15 | 15 |
+| Total | 42 | 65 | 53 |
+
+## Independent review, first checkpoint
+
+Codex reviewed `f5c9568` in run `run-20261228-005145139-fd4c28e4` and reported 21 findings: 1 blocking, 16 major and 4 minor. It read the whole bridge and ran no tests. The Implementer checked each finding against the code and disputes none.
+
+| Finding | Severity | Where it is handled |
+| --- | --- | --- |
+| `4739dd3a` lost callback loses the press | blocking | The purpose of this iteration: D01, R01, R02 and V03 |
+| `5785c0d9` failed scan closes the batch | major | K4 |
+| `c8a5ef89` entry with only `event_id` | major | K16 |
+| `939b78b7` late history on an unpaired camera | major | K16 |
+| `b79d2698` press ahead of the home clock | major | K8 |
+| `f8e5becb` retried callback pushed as live | major | K9 |
+| `26653b54` crash between two files | major | K6 |
+| `19fe0d3e` summary push lost on restart | major | K12 |
+| `eea3258d` late event before inventory | major | K13 |
+| `b4bf31ab` marker blocks a live press | major | K14 |
+| `e40e51ba` official calls outside the limiter | major | K15 |
+| `e2c6f5fe` still larger than 1280 pixels | major | K17 |
+| `45ac405f` first resend after 20 seconds | minor | K14 |
+| `abb4676a` only the first history page | minor | K10 |
+| `ed674d32` restart test bypasses recovery | minor | D01 and V03 |
+
+### Follow-up check
+
+Codex then read the revised hazards without changing files and without using a Specrew review round. Its answer was "not ready". It asked for clearer rules on earlier callbacks, batch closing, durable delivery, live priority, missing subtypes, service identity, correction lookup and all-in-one coverage. K1, K2, K4, K6, K11, K12, K14, K15, K17 and K18 now contain those rules. Correction lookup and all-in-one coverage depend on the owner's scope choices. Codex checks the gate again after that decision.
+
+### Existing defects outside this iteration
+
+These six are in released code and are not part of the approved scope. The Implementer proposes them for the next iteration, at about 12 points. The owner decides. With full scope, the two all-in-one rows move into this iteration.
+
+| Finding | Severity | Defect | Requirement | Points |
+| --- | --- | --- | --- | ---: |
+| `cfa2c62b` | major | Deleting all cached media, or the 7-day limit, does not clear the camera frames held in memory at home | FR-021 | 2 |
+| `a81967df` | major | While one health problem is active, the alert query hides a second one, such as a lost Ring session | FR-043 | 2 |
+| `ca9a6025` | major | An automatic light switch-off is missing from the 90-day control audit | FR-035 | 2 |
+| `b3011cfd` | major | Two simultaneous reads by one client can move its saved position back, which repeats events | FR-011 | 2 |
+| `af31cfe4` | major | All-in-one mode does not push live events to local clients | FR-012, FR-045 | 3 |
+| `77544bc8` | minor | All-in-one mode repeats the first page when a client gives no cursor | FR-011 | 1 |
+
+H01 tests overlapping alerts and the audit, and records these defects as failed until they are fixed.
 
 ## Notes
 
-The computed verdict reflects coverage of the five concerns at planning time only. The displayed date records scaffold creation. Independent review and sign-off are still required before implementation. All five runtime checks remain outstanding. No exception or implementation authorization is claimed.
+The computed verdict reflects coverage of the five concerns at planning time only. The displayed date records scaffold creation. Codex has reviewed the gate and has not signed it off. Its sign-off and the owner's approval are still required before implementation. All five runtime checks remain outstanding. No exception or implementation authorization is claimed.

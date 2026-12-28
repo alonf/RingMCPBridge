@@ -27,6 +27,8 @@ The [16 December test](../004/quality/quality-evidence.md) recovered six LOW row
 
 **Capacity** — Recovery has first claim on 22 points. Reserve 5 for operational resilience, 3 for V02 and 6 for recovery review and rework. On 28 December 2026 the owner chose to use the remaining 6 for [still-image quality](design-analysis.md#conditional-still-image-amendment): 1 for P02, 4 for I01 and 1 more for RV. The plan has no spare points.
 
+**Proposed increase** — The hardening review found more recovery work than 22 points can hold. The [new estimate](quality/hardening-gate.md#size) is 53 points in total with a reduced scope or 65 with the full scope. This plan keeps the approved 42 until the owner decides.
+
 **Order** — I01 starts only after V03 passes locally. If recovery needs more points, the owner chose on 28 December 2026 to extend iteration 005 and keep the image work in it. Report the new total to the owner before going above 42. Never cut recovery, resilience or review to make room. Draft PR #2 is an input to I01. It is not merged as is.
 
 ## Tasks
