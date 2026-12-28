@@ -391,6 +391,22 @@ Codex reviewed `dbcc3a0` in run `run-20261228-212818921-f4a1e1a2`. Its seven com
 
 **With the released version.** The released home with the new core passed all 21 tests. The new home with the released core showed the two intended differences listed under H01. One more test, a home back from away, timed out when other test files ran beside it. Alone it takes 2.7 of its 5 seconds. With a limit of 20 seconds it passed in the same combination, and only the two intended differences remained.
 
+## Fifth review of 28 December
+
+Codex reviewed `da24808` in run `run-20261228-232148283-a07cb1bc`. Its seven commands passed. It ran no tests itself, and it notes that the records it saw do not confirm the test counts or the SQL Server runs. It confirmed all seven corrections of the fourth review. The verdict is `findings`: seven new ones, while the ten deferred defects and accepted limits stay open. **None of the seven below is fixed, and the iteration is not ready for sign-off.**
+
+The Implementer disputes none of them. Temporary tests, since removed, reproduced six. For `cf614525` a test showed that a push offered again after it finished is sent again. The timing that causes it was read in the code and not run. The last column applies the owner's rule: only a problem that loses or duplicates an alert, or exposes private data, blocks sign-off.
+
+| Finding | Severity | Defect | In `77cf043` too | Blocks by the owner's rule |
+| --- | --- | --- | --- | --- |
+| `af87ac36` | blocking | A press is held, and the camera gets a new pairing in the bridge before it is decided. The press from before the pairing is then stored under the new household. | no | Yes, exposes |
+| `2ecbe1a6` | blocking | The home stops between writing a recording's reference to the sealed file and writing its event. If Ring no longer lists the recording after the restart, the press is lost without a report. | Recovery is new | Yes, loses |
+| `59a5b8cf` | blocking | A recording is held without a lens, and Ring names the lens later. The home still decides without it, so a callback from another lens can explain it, and the event is lost. | no | Yes, loses |
+| `8ab0299b` | blocking | An unpaired camera's page lists an old event before a newer one. Reading stops at the old one, so the newer one is lost without a report. | yes | Yes, loses |
+| `cf614525` | major | Regular maintenance reads a waiting recovery summary while it is being delivered. The summary can be sent twice, with the same event ID. | no | Yes, duplicates |
+| `6b5f8541` | major | A held motion of a person loses that label when Ring lists it again without its subtype. Its summary is still pushed, with a lower priority. | no | No |
+| `de275657` | major | An unpaired camera fails for 15 minutes before the inventory names its household. That household is then never told, even if the camera keeps failing. | The notice is new | No |
+
 ## Evidence still required
 
 The [verification matrix](../plan.md#traceability-summary) defines the required controls, separate reader evidence and field limits. The [004 observations](../../004/quality/quality-evidence.md) include a failed recovery test and incomplete timing evidence. The review timestamp above is the scaffold timestamp, and independent review is outstanding.
