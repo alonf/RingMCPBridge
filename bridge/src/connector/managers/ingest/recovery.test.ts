@@ -381,6 +381,28 @@ describe("a recovery pass", () => {
     },
   );
 
+  it.each([
+    ["just under 24 hours", 24 * HOUR - 5 * MINUTE],
+    ["a little more than 24 hours", 24 * HOUR + 20 * MINUTE],
+  ])(
+    "finds a press that Ring listed only after the last read, when the next one is %s later",
+    async (_title, gap) => {
+      recovery.sessionOpened();
+      await recovery.runIfDue(signal);
+      expect(await sent()).toEqual({ events: [], markers: ["catchup_done"] });
+      session = false;
+      await clock.advance(gap);
+      session = true;
+      recordings.ding = listed(recording("late", START - 10 * MINUTE));
+      recovery.sessionOpened();
+      await recovery.runIfDue(signal);
+      expect(asked.at(-2)?.since).toBeLessThanOrEqual(START - 10 * MINUTE);
+      expect((await sent()).events).toMatchObject([
+        { body: { kind: "doorbell.ding" } },
+      ]);
+    },
+  );
+
   it("takes no recording from the future, and does not let it hold the batch", async () => {
     recovery.sessionOpened();
     const press = recording("press", START - HOUR);

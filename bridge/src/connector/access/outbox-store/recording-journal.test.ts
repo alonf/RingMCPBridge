@@ -416,6 +416,56 @@ describe("the history scan", () => {
     },
   );
 
+  it("judges and publishes a held recording by its widest interval, and keeps its subtype", async () => {
+    const store = await open();
+    const hold = () => ({ ...draft("event-a"), subType: "human" });
+    const holdAfter = RECORDING.endedAt - 1;
+    const later = { ...RECORDING, startedAt: PRESSED_AT + 1 };
+    const seen: unknown[] = [];
+    const note = (recording: object) => {
+      seen.push(recording);
+      return draft("event-a");
+    };
+    await store.recordings.storeScan(
+      scan([RECORDING], { holdAfter, hold }),
+      signal,
+    );
+    // Ring moves the start past the press, and leaves the subtype out.
+    await store.recordings.storeScan(
+      scan([later], { holdAfter, hold: () => draft("event-a") }),
+      signal,
+    );
+    await store.recordings.storeScan(scan([], { publishHeld: note }), signal);
+    const { startedAt, endedAt } = RECORDING;
+    expect(seen).toMatchObject([{ startedAt, endedAt, subType: "human" }]);
+
+    const other = { ...RECORDING, sourceId: "other" };
+    const route = { ...ROUTE, deviceId: "other" };
+    await store.recordings.storeScan(
+      scan([other], { route, holdAfter }),
+      signal,
+    );
+    await store.recordings.storeScan(
+      scan([{ ...later, sourceId: "other" }], { route, publish: note }),
+      signal,
+    );
+    expect(seen[1]).toMatchObject({ startedAt, endedAt });
+  });
+
+  it("explains a held recording by the callback in the part that Ring took back", async () => {
+    const store = await open();
+    await store.recordings.storeScan(
+      scan([RECORDING], { holdAfter: RECORDING.endedAt - 1 }),
+      signal,
+    );
+    await store.recordings.storeCallback(callback("a"), signal);
+    const later = { ...RECORDING, startedAt: PRESSED_AT + 1 };
+    expect(await store.recordings.storeScan(scan([later]), signal)).toEqual({
+      ...NOTHING,
+      matched: 1,
+    });
+  });
+
   it("does not ask again about a recording that a rule dropped", async () => {
     const store = await open();
     const dropping = scan([RECORDING], { publish: () => undefined });
