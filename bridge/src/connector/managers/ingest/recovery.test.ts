@@ -265,6 +265,29 @@ describe("a recovery pass", () => {
     },
   );
 
+  it("does not send a press again when only its recording's end is within the 24 hours", async () => {
+    const pressed = START - 24 * HOUR - 10_000;
+    const reference: PairedReference = {
+      account: "account",
+      householdId: "ring-home",
+      deviceId: "ring-cam",
+      eventId: "callback-1",
+      kind: "ding",
+      time: pressed,
+      components: [],
+      source: "callback",
+    };
+    // An earlier release sent it, so the journal is empty.
+    callbacks = [{ eventId: "sent-before", reference }];
+    recordings.ding = listed(
+      recording("r1", pressed - 4_000, { endedAt: pressed + 25_000 }),
+    );
+    recovery.sessionOpened();
+    await recovery.runIfDue(signal);
+    const { events } = await sent();
+    expect(events.map(({ eventId }) => eventId)).toEqual(["sent-before"]);
+  });
+
   it("sends a kept callback whose event was lost, under its own id, and no second press for its recording (K1, K6)", async () => {
     const reference: PairedReference = {
       account: "account",

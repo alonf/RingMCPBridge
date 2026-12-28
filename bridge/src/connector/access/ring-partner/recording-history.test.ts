@@ -65,19 +65,55 @@ describe("the official history reader", () => {
     expect(asked).toHaveLength(2);
   });
 
-  it("stops after a page older than the time asked, once the pages have shown their order", async () => {
+  it("finds a press on a third page, after two pages that ran from new to old", async () => {
     const { found, asked } = read({
-      [FIRST]: {
-        data: [row("new", 200_000), row("old", 50_000)],
-        links: { next: "?page=2" },
-      },
-      "?page=2": { data: [row("older", 40_000)], links: { next: "?page=3" } },
+      [FIRST]: { data: [row("new", 200_000)], links: { next: "?page=2" } },
+      "?page=2": { data: [row("old", 40_000)], links: { next: "?page=3" } },
+      "?page=3": { data: [row("press", 300_000)] },
     });
     const { recordings, isComplete } = await found;
-    expect(recordings.map((r) => r.sourceId)).toEqual(["new"]);
+    expect(recordings.map((r) => r.sourceId)).toEqual(["new", "press"]);
     expect(isComplete).toBe(true);
-    expect(asked).toHaveLength(2);
+    expect(asked).toHaveLength(3);
   });
+
+  /** Forty pages with one row each, which starts at the time that `startOf` gives. */
+  function longHistory(startOf: (page: number) => number) {
+    return Object.fromEntries(
+      Array.from({ length: 40 }, (_, n) => [
+        n === 0 ? FIRST : `?page=${String(n)}`,
+        {
+          data: [row(`r${String(n)}`, startOf(n))],
+          links: { next: `?page=${String(n + 1)}` },
+        },
+      ]),
+    );
+  }
+
+  it.each([
+    [
+      "complete, when they ran from new to old past the time asked",
+      (n: number) => 200_000 - n * 9_000,
+      true,
+    ],
+    [
+      "incomplete, when they did not come that far",
+      (n: number) => 900_000 - n * 9_000,
+      false,
+    ],
+    [
+      "incomplete, when a page broke the order",
+      (n: number) => (n === 7 ? 500_000 : 200_000 - n * 9_000),
+      false,
+    ],
+  ])(
+    "reads twenty pages of a long history and calls it %s",
+    async (_title, startOf, expected) => {
+      const { found, asked } = read(longHistory(startOf));
+      expect((await found).isComplete).toBe(expected);
+      expect(asked).toHaveLength(20);
+    },
+  );
 
   it("finds a newer press on the pages after an old one", async () => {
     const { found, asked } = read({

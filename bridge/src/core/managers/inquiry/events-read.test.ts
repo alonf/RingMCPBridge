@@ -250,6 +250,44 @@ it("reports motion inside the requested window and household, with unknown occup
       .data.active_rooms,
   ).toEqual([]);
 });
+it.each([
+  [
+    "may have been",
+    -90,
+    -30,
+    "Motion may have been detected during the window. Its exact time and current occupancy are unknown.",
+  ],
+  [
+    "was",
+    -50,
+    -30,
+    "Motion was detected during the window. Current occupancy is unknown.",
+  ],
+])(
+  "says that motion %s detected when only its recording is known",
+  async (_title, from, to, expected) => {
+    const t = await harness();
+    const at = (seconds: number) =>
+      new Date(START + seconds * 1_000).toISOString();
+    await store(t, "recorded", {
+      device_id: DOOR.device_id,
+      occurred_at: START + from * 1_000,
+      data: { recording: { started_at: at(from), ended_at: at(to) } },
+    });
+    const { data } = await t.inquiry.getMotion({ minutes: 1 }, never);
+    expect(data.motion).toMatchObject([
+      {
+        event_id: "recorded",
+        at: at(from),
+        time_estimated: true,
+        recording: { ended_at: at(to) },
+      },
+    ]);
+    expect(data.active_rooms).toEqual([DOOR.room]);
+    expect(data.occupancy_summary).toBe(expected);
+  },
+);
+
 it("scopes delivery preferences to the caller and household while preserving retained reads", async () => {
   const t = await harness([
     HOME,

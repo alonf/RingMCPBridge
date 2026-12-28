@@ -16,11 +16,13 @@ import type {
   SqlStatement,
 } from "../../src/utilities/query-layer/index.ts";
 
+/** The newest migration version in the pilot's first release (T033). */
+const FIRST_RELEASE_SCHEMA_VERSION = 5;
 /**
- * The newest migration version in the last release: 5, deployed in the pilot (T033). Raise this at
- * each release, and seed that release's rows before the upgrade (`RELEASED_ROWS`).
+ * The newest migration version in the last release. Raise this at each release, and seed a row in
+ * each of its tables before the upgrade (`DEPLOYED_ROWS`).
  */
-export const PREVIOUS_RELEASE_SCHEMA_VERSION = 5;
+export const PREVIOUS_RELEASE_SCHEMA_VERSION = 18;
 
 const APPLIED_AT = Date.UTC(2026, 10, 5, 9, 0, 0);
 const AS_OF = Date.UTC(2026, 10, 5, 8, 30, 0, 250);
@@ -345,12 +347,134 @@ const MOVING_SENSOR = {
   state_version: 14,
 };
 
-/** Rows the previous release stored, in table order, seeded before the upgrade. */
+/** Rows the first release stored, in table order, seeded before the upgrade. */
 const RELEASED_ROWS: readonly (readonly [string, SqlParams])[] = [
   ["location", LOCATION],
   ["device", DEVICE],
   ["device", MOVING_SENSOR],
 ];
+
+const HOUSEHOLD_CAMERA = { location_id: "loc-1", device_id: "camera-1" };
+/** Text that a wrong column type or a wrong collation would change. */
+const TEXT = "Café “door” 门";
+
+/** A row in each table of the last release, with every column that release had. */
+const DEPLOYED_ROWS: Readonly<Record<string, SqlParams>> = {
+  location: LOCATION,
+  device: { ...MOVING_SENSOR, motion_since: AS_OF },
+  log_meta: { location_id: "loc-1", epoch: 2, next_seq: 8 },
+  event: {
+    ...HOUSEHOLD_CAMERA,
+    seq: 7,
+    event_id: "event-1",
+    kind: "doorbell.ding",
+    priority: "HIGH",
+    occurred_at: AS_OF,
+    received_at: AS_OF + 1,
+    stored_at: LATER,
+    summary: TEXT,
+    media_id: "media-1",
+    late: 1,
+    data: '{"ring_kind":"ding"}',
+    recovery_pending: "owned",
+  },
+  audit_chain: { chain: "events", next_seq: 4 },
+  audit_entry: {
+    chain: "events",
+    seq: 3,
+    kind: "event",
+    event_id: "event-1",
+    location_id: "loc-1",
+    event_seq: 7,
+    client_id: "client-1",
+    sub: "owner",
+    action: "store",
+    result: "ok",
+    ts: AS_OF,
+  },
+  webhook_subscription: {
+    sub_id: "sub-1",
+    client_id: "client-1",
+    event_name: "doorbell.ding",
+    delivery: Buffer.from([0, 1, 254, 255]),
+    created_at: AS_OF,
+    expires_at: LATER,
+  },
+  event_cursor: {
+    client_id: "client-1",
+    location_id: "loc-1",
+    epoch: 2,
+    seq: 6,
+    updated_at: AS_OF,
+  },
+  recovery_marker: { marker_id: "marker-1", completed_at: AS_OF },
+  health_incident: {
+    part: "ring",
+    since_ms: AS_OF,
+    kind: "health.degraded",
+    location_id: "loc-1",
+  },
+  media: {
+    ...HOUSEHOLD_CAMERA,
+    media_id: "media-1",
+    cache_key: "cache-1",
+    event_id: "event-1",
+    kind: "frame",
+    has_sound: 0,
+    source: "event",
+    captured_at: AS_OF,
+    expires_at: LATER,
+    status: "ready",
+    byte_length: 4_096,
+    write_until: LATER,
+  },
+  camera_media_policy: {
+    camera_key: "camera-key-1",
+    enabled: 1,
+    sound: 0,
+    generation: "generation-1",
+    person_action: "push",
+    approval_revision: "revision-1",
+  },
+  camera_media_approval: {
+    ...HOUSEHOLD_CAMERA,
+    approval_key: "approval-1",
+    camera_key: "camera-key-1",
+    receiver_id: "client-1",
+    generation: "generation-1",
+  },
+  media_ticket: {
+    token_hash: "hash-1",
+    media_id: "media-1",
+    receiver_id: "client-1",
+    policy_generation: "generation-1",
+    approval_generation: "generation-1",
+    expires_at: LATER,
+  },
+  media_access_log: {
+    ...HOUSEHOLD_CAMERA,
+    access_id: "access-1",
+    media_id: "media-1",
+    receiver_id: "client-1",
+    operation: "read",
+    ts: AS_OF,
+    event_id: "event-1",
+    requester_id: "client-1",
+    outcome: "denied",
+    denial_reason: "expired",
+  },
+  owner_media_change: {
+    ...HOUSEHOLD_CAMERA,
+    change_id: "change-1",
+    ts: AS_OF,
+    action: "save",
+    receiver_id: "client-1",
+    enabled: 1,
+    sound: 0,
+    person_action: "push",
+    camera_key: "camera-key-1",
+  },
+};
 
 /** Per table: a row with every column set, then the same key with every nullable column NULL. */
 const ROWS: Readonly<Record<string, readonly [SqlParams, SqlParams]>> = {
@@ -555,10 +679,10 @@ export function describeMigrationsContract(
   emptyDatabase: () => Promise<QueryLayer>,
 ): void {
   describe(`the migrations on ${dialect}`, () => {
-    it("upgrade the previous release's schema to this one", async () => {
+    it("upgrade the first release's schema to this one", async () => {
       const layer = await emptyDatabase();
       const previous = CORE_MIGRATIONS.filter(
-        (migration) => migration.version <= PREVIOUS_RELEASE_SCHEMA_VERSION,
+        (migration) => migration.version <= FIRST_RELEASE_SCHEMA_VERSION,
       );
       await migrate(layer, previous);
       for (const [table, row] of RELEASED_ROWS) {
@@ -569,7 +693,7 @@ export function describeMigrationsContract(
 
       expect(report).toEqual({
         applied: CORE_MIGRATIONS.filter(
-          (migration) => migration.version > PREVIOUS_RELEASE_SCHEMA_VERSION,
+          (migration) => migration.version > FIRST_RELEASE_SCHEMA_VERSION,
         ).map((migration) => migration.version),
         unknown: [],
       });
@@ -599,6 +723,58 @@ export function describeMigrationsContract(
           motion_since: null,
         })),
       );
+    });
+
+    it("upgrade the last release's schema, and keep a row in every table as it was", async () => {
+      const layer = await emptyDatabase();
+      await migrate(
+        layer,
+        CORE_MIGRATIONS.filter(
+          ({ version }) => version <= PREVIOUS_RELEASE_SCHEMA_VERSION,
+        ),
+      );
+      const released = new Set(await tableNames(layer));
+      const seeded: Record<string, SqlParams> = {};
+      for (const [table, [full]] of Object.entries(ROWS)) {
+        if (!released.has(table)) continue;
+        const columns = await layer.all(
+          sql(DESCRIBE_COLUMNS[dialect], { table }),
+          never(),
+        );
+        const names = new Set(columns.map(({ name }) => String(name)));
+        seeded[table] = Object.fromEntries(
+          Object.entries(full).filter(([name]) => names.has(name)),
+        );
+      }
+      Object.assign(seeded, DEPLOYED_ROWS);
+      expect(Object.keys(seeded).sort()).toEqual(
+        [...released].filter((table) => table !== "schema_migration").sort(),
+      );
+      for (const [table, row] of Object.entries(seeded))
+        await layer.run(insert(table, row), never());
+
+      await migrate(layer);
+
+      for (const [table, row] of Object.entries(seeded)) {
+        const kept = await layer.all(
+          sql(`SELECT ${Object.keys(row).join(", ")} FROM ${table}`),
+          never(),
+        );
+        // SQL Server gives a flag as true or false, and bytes come back as a plain array of them.
+        const plain = kept.map((found) =>
+          Object.fromEntries(
+            Object.entries(found).map(([name, value]) => [
+              name,
+              typeof value === "boolean"
+                ? Number(value)
+                : value instanceof Uint8Array
+                  ? Buffer.from(value)
+                  : value,
+            ]),
+          ),
+        );
+        expect(plain, table).toEqual([row]);
+      }
     });
 
     it("create every table with the expected columns, in order", async () => {

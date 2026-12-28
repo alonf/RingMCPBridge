@@ -254,6 +254,47 @@ describeStoreMatrix("the Event Log and the Audit", (store) => {
     ]);
   });
 
+  it("finds a motion whose recording overlaps the window, and says that its time is estimated", async () => {
+    const test = await setUp();
+    const at = (seconds: number) => Date.UTC(2026, 11, 7, 9, 0, seconds);
+    const recorded = (id: string, from: number, to: number) => {
+      const recording = {
+        started_at: new Date(at(from)).toISOString(),
+        ended_at: new Date(at(to)).toISOString(),
+      };
+      const data = { recording };
+      return event(id, { kind: "motion", occurred_at: at(from), data });
+    };
+    await test.ingest(recorded("ended-before", 0, 9));
+    await test.ingest(recorded("overlaps", 1, 30));
+    await test.ingest(recorded("began-inside", 20, 80));
+    await test.ingest(recorded("began-after", 41, 50));
+    await test.ingest(event("exact", { kind: "motion", occurred_at: at(30) }));
+    await test.ingest(event("early", { kind: "motion", occurred_at: at(9) }));
+
+    const window = await test.log.motionWindow(
+      test.layer,
+      "loc-1",
+      at(10),
+      at(40),
+      never(),
+    );
+    expect(window.motion[0]).not.toHaveProperty("time_estimated");
+    expect(window.motion).toMatchObject([
+      { event_id: "exact", at: new Date(at(30)).toISOString() },
+      {
+        event_id: "began-inside",
+        at: new Date(at(20)).toISOString(),
+        time_estimated: true,
+        recording: {
+          started_at: new Date(at(20)).toISOString(),
+          ended_at: new Date(at(80)).toISOString(),
+        },
+      },
+      { event_id: "overlaps", time_estimated: true },
+    ]);
+  });
+
   it("places a late event by its household's ownership, and keeps a push with it", async () => {
     const test = await setUp();
     const inTransaction = <T>(work: (sql: SqlSession) => Promise<T>) =>

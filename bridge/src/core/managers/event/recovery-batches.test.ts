@@ -186,6 +186,28 @@ describe("a marker", () => {
     await test.close(batch);
     expect(await test.summaries()).toEqual([1]);
   });
+
+  it("gives a household its own summary at once when the inventory comes after the marker", async () => {
+    const test = await setUp();
+    await test.inventory("loc-1");
+    const [closed, open] = [randomUUID(), randomUUID()];
+    await test.send("known", inBatch(closed));
+    await test.send("new-home", { location_id: "loc-2", ...inBatch(closed) });
+    await test.send("next-batch", { location_id: "loc-2", ...inBatch(open) });
+    await test.close(closed);
+    expect(await test.summaries()).toEqual([1]);
+
+    await test.inventory("loc-1", "loc-2");
+    expect(await test.summaries()).toEqual([1, 1]);
+    expect(test.stored.at(-1)).toMatchObject({
+      pushKept: true,
+      event: { location_id: "loc-2", kind: "bridge.events_recovered" },
+    });
+    // The event of the batch that is still open waits for its own marker.
+    await test.inventory("loc-1", "loc-2");
+    await test.close(open);
+    expect(await test.summaries()).toEqual([1, 1, 1]);
+  });
 });
 
 describe("a late event from a household that turns out to be shared", () => {

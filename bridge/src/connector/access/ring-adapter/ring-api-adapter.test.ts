@@ -23,6 +23,7 @@ import {
   FAKE_DOORBELL,
   FAKE_HUB,
   FAKE_RING_BODY,
+  FakeCamera,
   FakeRingClient,
   fakeDevice,
   hubSession,
@@ -30,7 +31,6 @@ import {
   ringHttpError,
 } from "../../../../test/support/fake-ring-client.ts";
 import type {
-  FakeCamera,
   FakeDevice,
   FakeLocation,
 } from "../../../../test/support/fake-ring-client.ts";
@@ -1678,6 +1678,126 @@ describe("RingApiAdapter camera history", () => {
     expect(read.entries).toHaveLength(100);
     expect(read.truncated).toBe(true);
   });
+
+  /** A second camera in the owned household, after the first. */
+  function secondCamera(client: FakeRingClient): FakeCamera {
+    const camera = new FakeCamera({ ...FAKE_DOORBELL, id: 43 });
+    const home = client.locationsList[0];
+    if (!home) throw new Error("Expected a household.");
+    Object.assign(home, { cameras: [...home.cameras, camera] });
+    return camera;
+  }
+
+  it("keeps what the other cameras gave when one fails, and names that one", async () => {
+    const { clock, client, adapter } = setup();
+    const failing = secondCamera(client);
+    await driveFakeClock(clock, adapter.locations(never()));
+    const camera = client.locationsList[0]?.cameras[0] as FakeCamera;
+    camera.history = [eventOf("900001", 10, "ding")];
+    failing.getEvents = () => Promise.reject(new Error("Ring said 503."));
+
+    const read = await driveFakeClock(
+      clock,
+      adapter.cameraHistory(sinceMs, never()),
+    );
+
+    expect(read.entries).toMatchObject([{ ring_event_id: "900001" }]);
+    expect(read).toMatchObject({
+      truncated: true,
+      completeCameras: ["42"],
+      incompleteCameras: ["43"],
+    });
+  });
+
+  it("keeps the pages it read before a camera failed", async () => {
+    const { clock, client, adapter } = setup();
+    await driveFakeClock(clock, adapter.locations(never()));
+    const camera = client.locationsList[0]?.cameras[0] as FakeCamera;
+    camera.history = Array.from({ length: 80 }, (_, n) =>
+      eventOf(String(700000 + n), 1_000 - n),
+    );
+    const getEvents = camera.getEvents.bind(camera);
+    camera.getEvents = (options) =>
+      options?.pagination_key === undefined
+        ? getEvents(options)
+        : Promise.reject(new Error("Ring said 503."));
+
+    const read = await driveFakeClock(
+      clock,
+      adapter.cameraHistory(sinceMs, never()),
+    );
+
+    expect(read.entries).toHaveLength(50);
+    expect(read.incompleteCameras).toEqual(["42"]);
+  });
+
+  it("throws when no camera could be read, and when the caller gave up", async () => {
+    const { clock, client, adapter } = setup();
+    await driveFakeClock(clock, adapter.locations(never()));
+    const camera = client.locationsList[0]?.cameras[0] as FakeCamera;
+    camera.getEvents = () => Promise.reject(new Error("Ring said 503."));
+    await failureOf(clock, adapter.cameraHistory(sinceMs, never()));
+    await expect(
+      driveFakeClock(
+        clock,
+        adapter.cameraHistory(
+          sinceMs,
+          AbortSignal.abort(new Error("Stopped.")),
+        ),
+      ),
+    ).rejects.toThrow("Stopped.");
+  });
+
+  /** Ring's pages by key: how many events each has, and the key it names next. */
+  async function pagesRead(
+    pages: Readonly<
+      Record<string, { events: RingClientCameraEvent[]; next: string }>
+    >,
+  ) {
+    const { clock, client, adapter } = setup();
+    await driveFakeClock(clock, adapter.locations(never()));
+    const camera = client.locationsList[0]?.cameras[0] as FakeCamera;
+    const asked: string[] = [];
+    camera.getEvents = (options) => {
+      const key = options.pagination_key ?? "first";
+      asked.push(key);
+      const page = pages[key] ?? { events: [], next: String(asked.length) };
+      return Promise.resolve({
+        events: page.events,
+        meta: { pagination_key: page.next },
+      });
+    };
+    const read = await driveFakeClock(
+      clock,
+      adapter.cameraHistory(sinceMs, never()),
+    );
+    return { asked, read };
+  }
+
+  it("finds a press behind an empty page", async () => {
+    const { read } = await pagesRead({
+      first: { events: [], next: "b" },
+      b: { events: [eventOf("900001", 30, "ding")], next: "" },
+    });
+    expect(read.entries).toMatchObject([{ ring_event_id: "900001" }]);
+    expect(read.truncated).toBe(false);
+  });
+
+  it.each([
+    ["three empty pages in a row", {}, 3],
+    [
+      "an empty page that names itself",
+      { first: { events: [], next: "b" }, b: { events: [], next: "b" } },
+      2,
+    ],
+  ])(
+    "takes %s for the end, so that a quiet camera is not incomplete for ever",
+    async (_title, pages, count) => {
+      const { asked, read } = await pagesRead(pages);
+      expect(asked).toHaveLength(count);
+      expect(read).toMatchObject({ truncated: false, completeCameras: ["42"] });
+    },
+  );
 
   it("keeps a unit of Ring's text out of its entries other than the id, and leaves out an event it cannot read", async () => {
     const { clock, client, adapter } = setup();

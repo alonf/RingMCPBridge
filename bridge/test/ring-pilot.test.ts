@@ -972,7 +972,7 @@ describe("post-link event media pilot", () => {
     expect(probe.requests.some((r) => r.path.includes("/media/"))).toBe(false);
   });
   it("asks for nothing after the end of a short recording, and refuses what Ring took later", async () => {
-    const media = async (capturedAt: number) => {
+    const media = async (capturedAt: number, lengthMs = 2_000) => {
       const probe = fixture(
         200,
         0,
@@ -981,12 +981,12 @@ describe("post-link event media pilot", () => {
         undefined,
         capturedAt,
       );
-      const { photo } = await probe.client.callbackMedia(
+      const { photo, clip } = await probe.client.callbackMedia(
         "token",
         { deviceId: "cam", householdId: "home" },
         {
           time: START,
-          endedAt: START + 2_000,
+          endedAt: START + lengthMs,
           eventId: "evt",
           components: ["1"],
         },
@@ -994,7 +994,7 @@ describe("post-link event media pilot", () => {
         START + 200_000,
       );
       const bodies = probe.requests.flatMap(({ body }) => body ?? []);
-      return { photo, bodies };
+      return { photo, clip, bodies };
     };
     const own = await media(START + 500);
     expect(own.photo.status).toBe("available");
@@ -1003,6 +1003,13 @@ describe("post-link event media pilot", () => {
       { timestamp: START, duration: 2_000 },
     ]);
     expect((await media(START + 4_000)).photo.status).toBe("unmatched");
+    // A recording without a length has one moment for a photo, and no clip.
+    const moment = await media(START, 0);
+    expect(moment.photo.status).toBe("available");
+    expect(moment.clip.status).toBe("missing");
+    expect(moment.bodies).toMatchObject([
+      { start_timestamp: START, end_timestamp: START },
+    ]);
   });
 
   it("fetches the exact saved callback by the bridge alert ID and rejects it after unlink", async () => {

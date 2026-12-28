@@ -113,6 +113,23 @@ it("gives Ring's id a new event under a new account link, and keeps the ids of a
   expect(new Set(ids).size).toBe(ids.length);
 });
 
+it("gives two accounts with the same link time and Ring id different events", () => {
+  const confirmed = { linkedAt: NOW + 1, access: "token" };
+  const press = (account: string) => {
+    links.confirm(
+      { ...LINK, ...confirmed, account },
+      `nonce-${account}`,
+      NOW,
+      NOW,
+    );
+    return links.callbackIdentity(HOUSEHOLD, { ...PRESS, account }).eventId;
+  };
+  expect(press("one-account")).not.toBe(press("other-account"));
+  expect(historyEventId({ ...HISTORY, account: "one-account" })).not.toBe(
+    historyEventId({ ...HISTORY, account: "other-account" }),
+  );
+});
+
 it("lists the callbacks since a time, oldest first, without the recordings from history", () => {
   const older = save({ ...PRESS, eventId: "older", time: NOW - HOUR_MS });
   save({ ...PRESS, eventId: "too-old", time: NOW - HOUR_MS - 1 });

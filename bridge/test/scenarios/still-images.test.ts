@@ -31,6 +31,8 @@ interface Camera {
   readonly ratio?: string;
   /** Ring answers 400 to a taller still than this. */
   readonly tallest?: number;
+  /** What Ring lists for the camera, in this order. */
+  readonly components?: readonly string[];
   /** Ring sends its own size, whatever it is asked. */
   readonly ignoresSize?: true;
 }
@@ -43,6 +45,11 @@ const CAMERAS = {
   stubborn: { native: [1920, 1080], ratio: "16:9", ignoresSize: true },
   huge: { native: [3840, 2160], ratio: "16:9", ignoresSize: true },
   tall: { native: [1080, 1920], ratio: "9:16", ignoresSize: true },
+  layered: {
+    native: [1536, 1536],
+    ratio: "1:1",
+    components: ["sensor", "lens"],
+  },
   upgraded: { native: [1920, 1080], ratio: "16:9" },
 } as const satisfies Record<string, Camera>;
 type CameraName = keyof typeof CAMERAS;
@@ -156,6 +163,14 @@ function answerRing(url: URL, init?: RequestInit): Response {
         attributes: {
           ...(camera.ratio && {
             video: { ratio: camera.ratio, max_resolution: 2160 },
+          }),
+          ...(camera.components && {
+            components: {
+              items: camera.components.map((type) => ({
+                component_id: `${type}-1`,
+                component_type: type,
+              })),
+            },
           }),
         },
       },
@@ -381,6 +396,7 @@ describe("a photo that Ring draws at the requested size", () => {
     ["wide", [1280, 720], [1920, 1080]],
     ["classic", [1280, 960], [1440, 1080]],
     ["unstated", [1280, 720], [1280, 720]],
+    ["layered", [1080, 1080], [1080, 1080]],
   ] as const)(
     "of a %s camera keeps a circle round, and only the service's exceeds 1280",
     async (camera, agentSize, serviceSize) => {
@@ -414,6 +430,12 @@ describe("a photo that Ring draws at the requested size", () => {
       measure((await download(service.uri, SERVICE)).bytes),
     ];
     expect(large.detail).toBeGreaterThan(2 * small.detail);
+  });
+
+  it("reaches a service that shares with itself by link only, however small it is", async () => {
+    const shared = await share("square", SERVICE, SERVICE);
+    expect(shared.inline).toBeUndefined();
+    expect((await download(shared.uri, SERVICE)).status).toBe(200);
   });
 
   it("is asked once more, smaller and in the same shape, after Ring refuses the size", async () => {
