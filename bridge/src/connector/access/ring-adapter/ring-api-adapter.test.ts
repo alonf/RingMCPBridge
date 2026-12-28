@@ -1759,7 +1759,7 @@ describe("RingApiAdapter camera history", () => {
     const camera = client.locationsList[0]?.cameras[0] as FakeCamera;
     const asked: string[] = [];
     camera.getEvents = (options) => {
-      const key = options.pagination_key ?? "first";
+      const key = options?.pagination_key ?? "first";
       asked.push(key);
       const page = pages[key] ?? { events: [], next: String(asked.length) };
       return Promise.resolve({
