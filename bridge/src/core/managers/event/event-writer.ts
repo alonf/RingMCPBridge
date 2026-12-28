@@ -199,6 +199,9 @@ export class EventWriter {
         record.event_id,
         {
           ownership: location?.ownership,
+          unplaced: this.#countsWhenShared(rules, source)
+            ? "any"
+            : "owned_only",
           batchId: recoveryFactsOf(event.data).batchId,
         },
         signal,
@@ -225,6 +228,20 @@ export class EventWriter {
       epoch: appended.epoch,
       ...(device === undefined ? {} : { device }),
     };
+  }
+
+  // Whether a late event would also be pushed from a shared household. The core learns whose
+  // household it is only with the inventory, when the event's own details are no longer at hand.
+  #countsWhenShared(
+    rules: readonly EventRule[],
+    event: IncomingEvent,
+  ): boolean {
+    const action = eventAction(rules, "shared", event);
+    return (
+      action !== "drop" &&
+      action !== "store_only" &&
+      keptFromSharedLocation(this.#options.priorityPolicy, event.kind)
+    );
   }
 
   // A recovered motion whose subtype Ring did not give may show a person. A camera whose owner

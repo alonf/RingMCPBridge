@@ -95,6 +95,30 @@ export function estimatedRecordingOf(event: Pick<EventRecord, "data">) {
   return estimatedTime.safeParse(event.data).data?.recording;
 }
 
+/** How a summary ends when its time is an estimate (contracts/mcp-tools.md). */
+const ESTIMATE_LABEL = " (time estimated)";
+
+/**
+ * A summary of at most `limit` UTF-16 units, never cut in the middle of a character. A cut one ends
+ * with `mark`. The label of an estimated time always stays: an older reader knows nothing else of it.
+ */
+export function shortenedSummary(
+  event: Pick<EventRecord, "summary" | "data">,
+  limit: number,
+  mark = "",
+): string {
+  const { summary } = event;
+  if (summary.length <= limit) return summary;
+  const label = estimatedRecordingOf(event) ? ESTIMATE_LABEL : "";
+  const room = limit - mark.length - label.length;
+  let fitted = "";
+  for (const character of summary) {
+    if (fitted.length + character.length > room) break;
+    fitted += character;
+  }
+  return fitted + mark + label;
+}
+
 /** An event as the log holds it. */
 export interface StoredEvent extends EventRecord {
   readonly recovered?: z.infer<typeof RECOVERED_DETAIL>;
@@ -160,6 +184,10 @@ const RECOVERED_DETAIL = z.object({
   seq_from: z.int().positive(),
   seq_to: z.int().positive(),
 });
+type Ownership = "owned" | "shared";
+/** For which households an event of a household that is not known yet counts, once it is. */
+const UNPLACED = { owned_only: 0, any: 1 } as const;
+type Unplaced = keyof typeof UNPLACED;
 const DATA = z.record(z.string(), z.unknown());
 /**
  * A batch ends within minutes. A late event stored longer ago lost its marker: the home was rolled
@@ -221,21 +249,6 @@ function storedEvent(row: SqlRow): StoredEvent {
     ...(event.device_id === null ? {} : { device_id: event.device_id }),
     ...(data === undefined ? {} : { data }),
   };
-}
-
-// A summary cut to the column's size, never in the middle of a character.
-function fittedSummary(summary: string): string {
-  if (summary.length <= MAX_SUMMARY_LENGTH) {
-    return summary;
-  }
-  let fitted = "";
-  for (const character of summary) {
-    if (fitted.length + character.length > MAX_SUMMARY_LENGTH) {
-      break;
-    }
-    fitted += character;
-  }
-  return fitted;
 }
 
 /** The Event Log. One per core process; it holds no connection of its own. */
@@ -343,7 +356,7 @@ export class EventLog {
           received_at: event.received_at,
           stored_at: storedAt,
           device_id: event.device_id ?? null,
-          summary: fittedSummary(event.summary),
+          summary: shortenedSummary(event, MAX_SUMMARY_LENGTH),
           late: event.late ? 1 : 0,
           data: event.data === undefined ? null : JSON.stringify(event.data),
         },
@@ -383,18 +396,20 @@ export class EventLog {
 
   /**
    * Makes a late event wait for its batch's marker. One whose household is not known yet waits
-   * until `placeForRecovery` names the household's ownership (K13).
+   * until `placeForRecovery` names the household's ownership (K13). `unplaced` says for which
+   * households it then counts: a shared one only stores some kinds.
    */
   async markForRecovery(
     session: SqlSession,
     eventId: string,
     recovery: {
-      readonly ownership: "owned" | "shared" | undefined;
+      readonly ownership: Ownership | undefined;
+      readonly unplaced?: Unplaced;
       readonly batchId: string | undefined;
     },
     signal: AbortSignal,
   ): Promise<void> {
-    const { ownership, batchId } = recovery;
+    const { ownership, unplaced = "any", batchId } = recovery;
     await session.run(
       {
         sql: "UPDATE event SET recovery_pending=@ownership, recovery_batch=@batchId, recovery_unplaced=@unplaced WHERE event_id=@eventId",
@@ -402,7 +417,7 @@ export class EventLog {
           eventId,
           ownership: ownership ?? null,
           batchId: batchId ?? null,
-          unplaced: ownership === undefined ? 1 : null,
+          unplaced: ownership === undefined ? UNPLACED[unplaced] : null,
         },
       },
       signal,
@@ -424,17 +439,25 @@ export class EventLog {
     return rows.map((row) => String(row.location_id));
   }
 
-  /** The household is known now: its late events join the recovery. */
+  /** The household is known now: its late events join the recovery, if they count for it. */
   async placeForRecovery(
     session: SqlSession,
     locationId: string,
-    ownership: "owned" | "shared",
+    ownership: Ownership,
     signal: AbortSignal,
   ): Promise<void> {
+    const least = ownership === "owned" ? UNPLACED.owned_only : UNPLACED.any;
     await session.run(
       {
-        sql: "UPDATE event SET recovery_pending=@ownership, recovery_unplaced=NULL WHERE location_id=@locationId AND recovery_unplaced IS NOT NULL",
-        params: { locationId, ownership },
+        sql: "UPDATE event SET recovery_pending=@ownership WHERE location_id=@locationId AND recovery_unplaced >= @least",
+        params: { locationId, ownership, least },
+      },
+      signal,
+    );
+    await session.run(
+      {
+        sql: "UPDATE event SET recovery_unplaced=NULL WHERE location_id=@locationId AND recovery_unplaced IS NOT NULL",
+        params: { locationId },
       },
       signal,
     );
@@ -444,12 +467,13 @@ export class EventLog {
   async keepPush(
     session: SqlSession,
     eventId: string,
+    ownership: Ownership,
     signal: AbortSignal,
   ): Promise<void> {
     await session.run(
       {
-        sql: "INSERT INTO pending_push(event_id,created_at) VALUES(@eventId,@now)",
-        params: { eventId, now: this.#clock.now() },
+        sql: "INSERT INTO pending_push(event_id,created_at,ownership) VALUES(@eventId,@now,@ownership)",
+        params: { eventId, now: this.#clock.now(), ownership },
       },
       signal,
     );
@@ -469,20 +493,23 @@ export class EventLog {
     );
   }
 
-  /** The stored events whose push has not finished, oldest first. */
+  /** The stored events whose push has not finished, oldest first, with the ownership kept then. */
   async pendingPushes(
     session: SqlSession,
     signal: AbortSignal,
-  ): Promise<readonly StoredEvent[]> {
+  ): Promise<readonly { event: StoredEvent; ownership: Ownership }[]> {
     const columns = EVENT_COLUMNS.map((column) => "e." + column).join(", ");
     const rows = await session.all(
       {
-        sql: `SELECT ${columns} FROM event AS e JOIN pending_push AS p ON p.event_id=e.event_id ORDER BY p.created_at, e.seq`,
+        sql: `SELECT ${columns}, p.ownership FROM event AS e JOIN pending_push AS p ON p.event_id=e.event_id ORDER BY p.created_at, e.seq`,
         params: {},
       },
       signal,
     );
-    return rows.map(storedEvent);
+    return rows.map((row) => ({
+      event: storedEvent(row),
+      ownership: row.ownership === "shared" ? "shared" : "owned",
+    }));
   }
 
   /**

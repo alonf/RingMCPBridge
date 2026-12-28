@@ -479,6 +479,7 @@ export class EventManager implements EventIntake {
               await this.#options.eventLog.keepPush(
                 sql,
                 record.event_id,
+                batch.ownership,
                 signal,
               );
               result.push({ ...written, pushKept: true });
@@ -513,16 +514,16 @@ export class EventManager implements EventIntake {
 
   // Offers Delivery again what a restart or an unreachable database left unsent (K12).
   async #resumePushes(signal: AbortSignal): Promise<void> {
-    const { eventLog, events, state, store } = this.#options;
+    const { eventLog, events, store } = this.#options;
     const due = await store.transaction(async (sql) => {
       const messages: EventStored[] = [];
-      for (const event of await eventLog.pendingPushes(sql, signal)) {
-        const id = event.location_id;
-        const location = await state.locationIn(sql, id, signal);
+      const kept = await eventLog.pendingPushes(sql, signal);
+      for (const { event, ownership } of kept) {
         messages.push({
           event,
-          epoch: await eventLog.epoch(sql, id, signal),
-          shared: location?.ownership === "shared",
+          epoch: await eventLog.epoch(sql, event.location_id, signal),
+          // Delivery compares it with the household as it is now.
+          shared: ownership === "shared",
           action: "push",
           pushKept: true,
         });

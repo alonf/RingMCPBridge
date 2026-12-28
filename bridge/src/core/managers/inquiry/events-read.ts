@@ -17,6 +17,7 @@ import {
   armNoticeOf,
   estimatedRecordingOf,
   MAX_EVENTS_PER_READ,
+  shortenedSummary,
 } from "../../access/event-log/index.ts";
 import type { EventLog, StoredEvent } from "../../access/event-log/index.ts";
 import type { CursorStore } from "../../access/subscriptions/index.ts";
@@ -213,7 +214,7 @@ export async function readEvents(
       let event = await toEvent(row, options.timeZone, options.deviceLabel);
       let nextBytes = bytes + mcpBytes(event) + 2; // comma in each representation
       if (events.length === 0 && nextBytes > PAGE_BUDGET_BYTES) {
-        event = compactDisplayFields(event);
+        event = compactDisplayFields(event, row);
         nextBytes = bytes + mcpBytes(event) + 2;
       }
       if (events.length === 0 && nextBytes > PAGE_BUDGET_BYTES) {
@@ -247,20 +248,16 @@ export async function readEvents(
 }
 
 // Preserve identifiers and make shortening visible if one event's display text alone cannot fit.
-function compactDisplayFields(event: InquiryEvent): InquiryEvent {
-  const shorten = (text: string): string => {
-    const maxLength = 128;
-    if (text.length <= maxLength) return text;
-    let prefix = "";
-    for (const character of text) {
-      if (prefix.length + character.length >= maxLength) break;
-      prefix += character;
-    }
-    return prefix + "…";
-  };
+function compactDisplayFields(
+  event: InquiryEvent,
+  row: StoredEvent,
+): InquiryEvent {
+  const maxLength = 128;
+  const shorten = (summary: string): string =>
+    shortenedSummary({ summary }, maxLength, "…");
   return {
     ...event,
-    summary: shorten(event.summary),
+    summary: shortenedSummary(row, maxLength, "…"),
     ...(event.device
       ? {
           device: {
