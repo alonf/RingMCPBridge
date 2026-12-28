@@ -166,7 +166,7 @@ Codex reviewed `d43c21e` and reported 10 new findings and three incomplete corre
 
 ### Fourth checkpoint
 
-Codex reviewed `dbcc3a0`. It confirmed 9 of the 11 corrections that it had to check and reported 11 new findings, two of them blocking under K1 and K5. The [quality evidence](quality-evidence.md#fourth-review-of-28-december) lists them. None is fixed yet.
+Codex reviewed `dbcc3a0`. It confirmed 9 of the 11 corrections that it had to check and reported 11 new findings, two of them blocking. The [quality evidence](quality-evidence.md#fourth-review-of-28-december) lists them. None is fixed yet.
 
 ## Notes
 
