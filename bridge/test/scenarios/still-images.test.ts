@@ -4,7 +4,7 @@
 // wrong. The receiver decodes what arrives and measures it.
 import { execFileSync } from "node:child_process";
 import { createHash, createHmac } from "node:crypto";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -41,6 +41,8 @@ const CAMERAS = {
   unstated: { native: [1920, 1080] },
   picky: { native: [1536, 1536], ratio: "1:1", tallest: 720 },
   stubborn: { native: [1920, 1080], ratio: "16:9", ignoresSize: true },
+  huge: { native: [3840, 2160], ratio: "16:9", ignoresSize: true },
+  tall: { native: [1080, 1920], ratio: "9:16", ignoresSize: true },
   upgraded: { native: [1920, 1080], ratio: "16:9" },
 } as const satisfies Record<string, Camera>;
 type CameraName = keyof typeof CAMERAS;
@@ -61,6 +63,7 @@ const asked: { camera: CameraName; size: Size }[] = [];
 const askedFor = (camera: CameraName) =>
   asked.filter((a) => a.camera === camera).map((a) => a.size);
 let core: StartedCore;
+let mediaFolder: string;
 let permissions: MediaPermissions;
 let tokens: Record<string, string>;
 let share: (
@@ -261,6 +264,7 @@ beforeAll(async () => {
   const store = openSqliteQueryLayer(":memory:", { clock: new SystemClock() });
   const folder = await mkdtemp(join(tmpdir(), "still-images-"));
   cleanups.push(() => rm(folder, { recursive: true, force: true }));
+  mediaFolder = folder;
   core = await startTestCore(cleanups, {
     store,
     mediaObjects: new FileMediaObjects(folder),
@@ -444,6 +448,36 @@ describe("a photo larger than the bridge asked for", () => {
     const other = await download(shared.uri, AGENT);
     expect(other.status).toBe(403);
     expect(other.bytes).toHaveLength(0);
+  });
+
+  it.each(["huge", "tall"] as const)(
+    "never reaches the service beyond 1920 by 1080, fresh or from the cache: %s",
+    async (camera) => {
+      for (let attempt = 0; attempt < 2; attempt += 1)
+        expect(await share(camera, SERVICE, SERVICE)).toEqual({
+          code: "ACTION_DISABLED",
+        });
+    },
+  );
+
+  it("is not served through a link that the service already has", async () => {
+    const { uri } = await share("wide", SERVICE, SERVICE);
+    const { bytes } = await download(uri, SERVICE);
+    const names = await readdir(mediaFolder, { recursive: true });
+    const paths = names.map((name) => join(mediaFolder, name));
+    const contents = await Promise.all(
+      paths.map((path) => readFile(path).catch(() => undefined)),
+    );
+    const path = paths[contents.findIndex((c) => c?.equals(bytes))];
+    if (!path) throw new Error("The stored photo was not found.");
+    // As a core without this limit would have stored it.
+    await writeFile(path, draw([3840, 2160], [3840, 2160]));
+    try {
+      expect((await download(uri, SERVICE)).status).toBe(403);
+    } finally {
+      await writeFile(path, bytes);
+    }
+    expect((await download(uri, SERVICE)).status).toBe(200);
   });
 
   it("stops reaching the service when the owner removes its mark, although its grant is valid", async () => {
