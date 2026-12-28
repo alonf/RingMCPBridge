@@ -103,7 +103,8 @@ Iteration 005 (P01). Both ends refuse a message with a field they do not know, a
 - A recording published from history stands for one press. A callback gets no event only when each callback without an event, this one included, has a published recording of its own that covers it.
 - A recording gets no event when a callback of its own can explain it.
 - A recording that cannot be explained is published. When it could just as well be another recording that misses its press, the home publishes neither and sends `health.history_incomplete`. It does so whether Ring lists the two together or one after the other. While a callback may still come, the home waits.
-- When Ring moves a recording's start, the home keeps the widest interval it was given.
+- When Ring moves a recording's start, or lists one recording twice, the home keeps the widest interval it was given.
+- A recording that waits for its callback is written down at once, with its private reference in the sealed file. It is decided later, under the rules that hold then, also after a restart and when Ring no longer lists it.
 
 **When an event is late.** The core sets `late` for any of these:
 
@@ -119,12 +120,15 @@ The 3 minutes apply only to signed callbacks of paired cameras. They keep Ring's
 - The home ends the batch with `catchup_done`, whose `message_id` is the batch ID. It does so when a session is open, every history read the batch depends on has succeeded, and an inventory read in this session is in the outbox. The core therefore normally knows each household before the marker arrives. If the inventory is saved only after the marker, for example because its write failed once, the core sends that household its own summary as soon as it knows the household. It then closes exactly the events that the marker would have closed, also those without a batch ID.
 - A recording that is held back and began before the current session opened also keeps the batch open. A newer one does not, because on a busy camera there is always one. It goes into a later batch.
 - A failed history read keeps the batch open, and the home tries again with a growing wait.
-- Each kind of recording is read on its own. When one kind fails, the home still sends what the other kind showed. Before it stores anything, it checks that Ring still lists the camera in the paired household, for kept callbacks as well.
-- When more than 24 hours passed since the last complete read, the home writes a `health.history_incomplete` event for the household, once, together with the progress that leaves the gap behind.
-- After 15 minutes of failures with a session open, or when the account link is gone, the home writes a `health.history_incomplete` event for each affected household and then ends the batch. It keeps its place in the history, so a later read continues from there. What that read finds goes into a new batch.
+- Each kind of recording is read on its own. When one kind fails, the home still sends what the other kind showed. Before it stores anything, it checks that Ring still lists the camera in the paired household, for kept callbacks as well. When a later page of a read fails, the home uses the pages it has, and its place in the history does not move.
+- A recording that ends in the future is not used, and makes its read incomplete.
+- A read goes up to one hour further back than 24 hours when the last complete read ended there, so a few failed tries lose nothing. When more time passed, the home writes a `health.history_incomplete` event for the household, once, together with the progress that leaves the gap behind. The time counts from the first try, also when that one failed.
+- After 15 minutes of failures with a session open, or when the account link is gone, the home writes a `health.history_incomplete` event for each affected household and then ends the batch. The 15 minutes count for each camera on its own, so one that keeps failing does not hide another. It keeps its place in the history, so a later read continues from there. What that read finds goes into a new batch.
 - While no session is open, the batch stays open. An empty batch gives no summary.
 
-**What the core does with the marker.** In one transaction it closes the late events that carry this batch ID and those that carry none. The second group holds events that waited at home for more than 2 minutes, and everything from a previous connector. It never closes the events of another batch that may still be open. A late event stored more than an hour ago has lost its marker, for example after a connector rollback, and the next marker closes it. Each household with closed events gets one `bridge.events_recovered`. A repeated marker changes nothing. An event that arrived before the inventory counts only if its household's ownership lets that kind be pushed. A summary's kept push remembers the ownership it was made under, so a household that became shared meanwhile gets no push.
+**What the core does with the marker.** In one transaction it closes the late events that carry this batch ID and those that carry none. The second group holds events that waited at home for more than 2 minutes, and everything from a previous connector. It never closes the events of another batch that may still be open. A late event stored more than an hour ago has lost its marker, for example after a connector rollback, and the next marker closes it. Each household with closed events gets one `bridge.events_recovered`. A repeated marker changes nothing. An event that arrived before the inventory counts only if its household's ownership lets that kind be pushed. A summary's kept push remembers the ownership it was made under, so a household that became shared meanwhile gets no push. It is finished only when every subscription was looked up. A later try leaves out those it already reached, unless the core restarted meanwhile.
+
+**Before the inventory names the household**, an owner's choice to drop or only store a camera's person events already applies. A choice to push them applies only once the household is known.
 
 **Sending order.** A marker goes out after the acks of all events written before it. New events do not wait for a marker or for its ack.
 
@@ -136,6 +140,8 @@ The 3 minutes apply only to signed callbacks of paired cameras. They keep Ring's
 | Reread before the last complete read, because Ring lists an event only after it ends                     | 15 minutes                                                                          |
 | Repeat the read after a reconnect                                                                        | until 15 minutes after it                                                           |
 | Oldest history read                                                                                      | the latest of 24 hours ago, the current account link and the pairing's `activeFrom` |
+| How much further back a read goes after failed tries | 1 hour |
+| Tolerated difference when a recording ends ahead of the home clock | 60 seconds |
 | Tolerated difference when a callback is ahead of the home clock                                          | 60 seconds                                                                          |
 | Unacked recovery events at one time, out of the 50 events in flight                                      | 40                                                                                  |
 | Longest wait for a callback before the home answers 503 so that Ring retries                             | 4 seconds                                                                           |

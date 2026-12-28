@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 9
-**Resolution rate**: 100% (8/8 resolved)
+**Total drift events**: 10
+**Resolution rate**: 100% (10/10 resolved)
 **Specification drift**: DRIFT-005-01 extends FR-013 to delayed callbacks. DRIFT-005-06 amends US3 and FR-016 for photo size
 
 ## Events
@@ -91,6 +91,13 @@
 - **Requirement citation**: FR-016, FR-018, FR-036, FR-042, SC-002.
 - **Resolution**: All 13 are fixed. Each has a test that failed first, except `52ea1db4`, which asked for a test and showed no defect. The [evidence](quality/quality-evidence.md#third-review-of-28-december) lists them. The home now decides from all callbacks and recordings around a time, and gives nothing a fixed partner. When it cannot tell two recordings apart, it publishes neither and reports it. The owner approved 77 points and a fourth review on 28 December 2026.
 - **Class closure**: `recording-journal-orders.test.ts` and `recording-journal-orders-more.test.ts` run small sets of presses, callbacks and recordings in every order, with a restart at each step. They fail when a press gets two events, or is lost without a report.
+
+### DRIFT-005-10 — The fourth review found that the home forgot what it had not decided yet
+
+- **Observed**: Codex reported 11 new findings on `dbcc3a0`, two of them blocking. A recording that waited for its callback was not written down, so a press was lost when Ring stopped listing it. After a failed first read, nothing remembered from when the history was wanted, so a press almost 24 hours old was lost without a report. The order tests missed the first, because in them Ring always repeated everything it had listed before.
+- **Requirement citation**: FR-008, FR-011, FR-013, FR-036, FR-042, SC-002.
+- **Resolution**: Seven are fixed, each after a test that failed first. The owner moved four to the next iteration and accepted two limits on reading Ring's history. The [evidence](quality/quality-evidence.md#fourth-review-of-28-december) lists all 13. The owner approved 83 points and a fifth review on 28 December 2026.
+- **Class closure**: `recording-journal-orders-more.test.ts` now also runs random cases in which a later read leaves out what an earlier one listed. On the unfixed code it finds the lost press by itself. NONE for the failed first read beyond its own tests, because the order tests do not cover the 24-hour limit.
 
 <!--
   Every new ### DRIFT-... event includes:

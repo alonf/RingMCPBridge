@@ -22,15 +22,17 @@ The product change since the plan runs from `4e7a93a` to the reviewed commit. Th
 
 The third checkpoint read `d43c21e`. The [corrections after it](#third-review-of-28-december) run from there to the reviewed commit.
 
-**The fourth checkpoint.** The owner asked for one more independent review, of the final commit, before any deployment. Please answer these questions:
+The fourth checkpoint read `dbcc3a0`. The [corrections after it](#fourth-review-of-28-december) run from there to the reviewed commit.
 
-1. Can any order of callbacks, history reads, restarts and failures still store a press twice, or lose one without a report? The decision is in `recording-match.ts` and `recording-journal.ts`. The tests run small cases in every order.
-2. Are overlapping recordings, history pages, retries and recovery batches handled correctly, also after a crash between two steps and when the inventory comes late?
-3. Do paired-camera photos and clips still work for events recorded before this change, and after it?
-4. Is each of the 13 corrections complete, and does its test fail without it?
-5. Do the test results support what this file says? Check above all [what the SQL Server runs cover](#what-the-sql-server-runs-cover).
-6. Ring does not say how an unpaired camera's history ends. Is it right to take three empty pages in a row as the end? A press behind them would be missed without a report. The other choice reports a quiet camera as incomplete for ever.
-7. Is the description of [going back to the released version](#going-back-to-the-released-version) complete? Running with the released version is not the same as a reversible migration.
+**The fifth checkpoint.** The owner asked for one last independent review, of the final commit, before any deployment. After it, only a problem that loses or duplicates an alert, or exposes private data, blocks sign-off. Everything else goes to the next iteration. Please say for each finding whether it does one of these. Please answer these questions:
+
+1. Is each of the seven corrections complete, and does its test fail without it?
+2. Can a recording that is held, then left out of Ring's next list, still be lost or sent twice? Consider restarts, a callback that comes late, a changed interval and a changed household rule. The code is in `recording-journal.ts` and `recovery.ts`.
+3. Can failed reads still lose a press without a report? The limit is the 24 hours, plus one hour after failed tries.
+4. Can a kept summary be marked as finished before every subscription was looked up, or be sent twice to one of them while the core runs?
+5. Can any other order of callbacks, history reads, restarts and failures lose a press without a report, or store it twice?
+6. Do the test results support what this file says? Check above all [what the SQL Server runs cover](#what-the-sql-server-runs-cover).
+7. Is the description of [going back to the released version](#going-back-to-the-released-version) complete?
 
 **Checks that RV requires**
 
@@ -50,7 +52,7 @@ The third checkpoint read `d43c21e`. The [corrections after it](#third-review-of
 6. `bridge/src/core/clients/connector-link/` and `bridge/src/connector/clients/core-link/`: older versions
 7. `bridge/src/core/clients/web/` and migrations 0027 to 0030
 
-**Known and deferred.** Six defects in released code go to the next iteration: `cfa2c62b`, `a81967df`, `ca9a6025`, `b3011cfd`, `af31cfe4` and `77544bc8`. The [hardening gate](hardening-gate.md#existing-defects-outside-this-iteration) describes them. V02 has unknown field results, listed below.
+**Known and deferred.** Six defects in released code go to the next iteration: `cfa2c62b`, `a81967df`, `ca9a6025`, `b3011cfd`, `af31cfe4` and `77544bc8`. The [hardening gate](hardening-gate.md#existing-defects-outside-this-iteration) describes them. The owner also moved `fe5e7be2`, `6e29a6ab`, `73c5df88` and `809c0789` of the [fourth review](#fourth-review-of-28-december) there, and accepted the limits `27d82355` and `460be75e`. V02 has unknown field results, listed below.
 
 ## Full local matrix
 
@@ -308,7 +310,7 @@ Working with the released version is not the same as being able to undo the upgr
 | After going back to `77cf043` | Result |
 | --- | --- |
 | Core | It runs on the new schema. Its 608 core, store and host tests passed on it with SQLite. It ignores the new tables and columns. |
-| Home outbox | Opened by the new, the released and again the new version. Waiting events were kept and offered for sending. Repeated at `14d01cb`: the record of known recordings also survived, so a new read stored no second event. |
+| Home outbox | Opened by the new, the released and again the new version. Waiting events were kept and offered for sending. Repeated at `14d01cb`: the record of known recordings also survived, so a new read stored no second event. Repeated at `3686008`: a press that was held before the change is still sent after the new upgrade. The released version ignores it meanwhile. |
 | Photos and clips | The released home does not find them for official-camera events that the new version recorded. After a new upgrade it finds them again. |
 | Repeated callbacks | The released home makes its event IDs by the old rule. If Ring repeats a callback across the change, for up to about 73 minutes, the same press can be stored twice. After a new upgrade that account link keeps the old rule. |
 | Recovery | Presses on a paired camera whose callback was lost are missed again, as before. |
@@ -349,9 +351,9 @@ Codex reviewed `d43c21e` in run `run-20261228-191004507-c5cb5218`. Its seven com
 
 ## Fourth review of 28 December
 
-Codex reviewed `dbcc3a0` in run `run-20261228-212818921-f4a1e1a2`. Its seven commands passed. It ran no tests itself, and it notes that the records it saw do not confirm the SQL Server runs. The verdict is `findings`: 11 new ones, two earlier ones still open, and the five deferred defects. **None of the 13 below is fixed, and the iteration is not ready for sign-off.**
+Codex reviewed `dbcc3a0` in run `run-20261228-212818921-f4a1e1a2`. Its seven commands passed. It ran no tests itself, and it notes that the records it saw do not confirm the SQL Server runs. The verdict is `findings`: 11 new ones, two earlier ones still open, and the five deferred defects. The Implementer disputes none of the 11 new findings. On 28 December 2026 the owner chose seven to fix now, moved four to the next iteration and accepted the last two as limits.
 
-"Reproduced" means that a temporary test showed it. "Read" means that the Implementer found it in the code and has not run it. The Implementer disputes none of the 11 new findings.
+"Reproduced" means that a temporary test showed it before the fix. "Read" means that the Implementer found it in the code first.
 
 | Finding | Severity | Defect | Checked | In `77cf043` too |
 | --- | --- | --- | --- | --- |
@@ -368,6 +370,26 @@ Codex reviewed `dbcc3a0` in run `run-20261228-212818921-f4a1e1a2`. Its seven com
 | `809c0789` | minor | `get_motion` leaves out a recording that began more than an hour before the window. | Read | no |
 | `27d82355` | still open | After 20 pages the read trusts Ring's documented order. A newer recording on a later page would be missed without a report. | Read | no |
 | `460be75e` | still open | Three empty pages in a row count as the end. A press behind them would be missed without a report. | Read | A stricter form, yes |
+
+**The seven corrections.** Each has a test that failed before it. The tests are in `ad998d8` and the corrections in `3686008`.
+
+| Finding | Correction | Tests that failed first |
+| --- | --- | --- |
+| `c1e4b50b` | A held recording is written down at once, and its private reference goes into the sealed file. Later reads decide about it even if Ring no longer lists it, under the rules of that moment. | `recovery.test.ts`: "sends a held press that Ring stops listing", also after a restart, and "still knows a person in a held motion that Ring stops listing, and still applies the rules". `recording-journal-orders-more.test.ts`: "random recordings that later reads leave out" |
+| `632de64b` | The home notes from when it wants the history before its first request. A read goes up to one hour further back than 24 hours after failed tries. A longer gap is reported. When a later page fails, the pages before it are used. | `recovery.test.ts`: "loses no press that passes out of the 24 hours while … fails at first, and reports it after an hour". `recording-history.test.ts`: "keeps what it read before a page failed, …" |
+| `ad0cb43f` | One recording listed twice counts once, with its widest interval. | `recording-journal.test.ts`: "takes one recording listed twice as its widest interval, …", in both orders |
+| `34957115` | Each unpaired camera has its own 15 minutes and its own notice. | `recovery.test.ts`: "tells each household of its own cameras, also while another one keeps failing" |
+| `b5de4b7a` | A recording that ends more than a minute in the future is not used, and its read counts as incomplete. | `recovery.test.ts`: "takes no recording from the future, and does not let it hold the batch" |
+| `9bd56a78` | An owner's choice to drop or only store people applies before the household is known. A choice to push them waits until it is. | `event-path.test.ts`: "applies the owner's … for people before the inventory names the household, …" |
+| `af674cdb` | A kept push is finished only when every subscription was looked up. The next try leaves out those already reached. | `delivery.test.ts`: "stays kept for the subscription that could not be looked up, and then arrives once everywhere" |
+
+**Two limits remain in these corrections.** If the core restarts between two tries of a kept push, it can send that push again to a subscription it had reached. The push keeps its event ID, and FR-010 allows more than one delivery. If the account is linked again while a press is held, the press is not sent, because evidence of an old link is never used.
+
+**Two older tests changed with the rules.** One now expects a read to start where the last complete one ended, 3 minutes further back. The other now also expects a notice when the account could not be read for the first two hours, because that part of the 24 hours was lost.
+
+**Full matrix at `3686008`, 28 December 2026.** All 157 test files passed: 2372 tests passed, 17 were skipped and the two known defects of H01 failed as expected. No test timed out. Coverage is 95.66% of lines and 88.80% of branches. SQL Server kept its data in memory, and the run was split into three parallel parts whose coverage was merged. The 156 browser checks passed too. No SQL of the core changed, so the run on a normal disk was not repeated. Types, lint, format and module boundaries pass. The mechanical scan reports the same 96 fields.
+
+**With the released version.** The released home with the new core passed all 21 tests. The new home with the released core showed the two intended differences listed under H01. One more test timed out while the browser checks ran beside it, as it did before, and passed alone four times.
 
 ## Evidence still required
 

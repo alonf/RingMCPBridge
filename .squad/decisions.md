@@ -826,3 +826,16 @@ Alon, 2026-12-28, in the Claude session:
 > OK, fix all
 
 The question was: "Do you approve raising iteration 005 to 77 points to fix all 13 open items, followed by one more independent Codex review on the final pushed commit, still with no deployment?" The 13 items are the 10 new findings of the third review and its three incomplete corrections. The five deferred defects stay in the next iteration.
+
+## Iteration 005 raised to 83 points, with a fifth review
+
+Alon, 2026-12-28, in the Claude session:
+
+> OK, fix them
+
+The question was: "Do you approve raising iteration 005 to 83 points to fix the seven problems in the table, moving the other four to the next iteration, accepting the two history limits, and then running one more Codex review on the final pushed commit under that stopping rule, still with no deployment?"
+
+- **Fixed now**: `c1e4b50b`, `632de64b`, `ad0cb43f`, `34957115`, `b5de4b7a`, `af674cdb` and `9bd56a78`.
+- **Next iteration**: `fe5e7be2`, `6e29a6ab`, `73c5df88` and `809c0789`, beside the older deferred defects.
+- **Accepted limits**: `27d82355` and `460be75e`.
+- **Stopping rule**: after this review, only a problem that loses or duplicates an alert, or exposes private data, blocks sign-off. The rest goes to the next iteration.
