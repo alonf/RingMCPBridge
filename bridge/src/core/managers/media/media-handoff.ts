@@ -62,9 +62,12 @@ export type EventMediaSource = (
     }
 >;
 const MAX_INLINE_PHOTO_BYTES = 1024 * 1024;
-/** The longest edge of any photo that an agent may receive (FR-016). */
-const MAX_AGENT_PHOTO_PX = 1280;
-/** A JPEG states its size near the start. A photo that does not is refused to agents. */
+/** The largest photo that each kind of receiver may get, by link or inline (FR-016). */
+const MAX_PHOTO_PX = {
+  agent: { width: 1280, height: 1280 },
+  service: { width: 1920, height: 1080 },
+} as const;
+/** A JPEG states its size near the start. A photo that does not is refused. */
 const PHOTO_HEADER_BYTES = 256 * 1024;
 const denialReasons = {
   item_unavailable: "The event media item is no longer available.",
@@ -80,7 +83,7 @@ const denialReasons = {
   receiver_missing_media: "Receiving service is not listed for media.",
   camera_disabled: "Media is disabled for this camera.",
   approval_missing: "No saved approval for this camera and service.",
-  photo_too_large: "The photo is larger than an agent may receive.",
+  photo_too_large: "The photo is larger than this receiver may get.",
   approval_changed: "Permission changed during the handoff.",
 } as const;
 type DenialReason = keyof typeof denialReasons;
@@ -641,9 +644,7 @@ export class MediaHandoff {
       current.policy.generation !== access.policy.generation
     )
       throw denied("approval_changed");
-    const fitsAgents = await this.fitsAgents(item, signal);
-    if (!fitsAgents && !current.isExternalService)
-      throw denied("photo_too_large");
+    await this.requireFit(item, current, signal);
     const ticket = await this.deps.tickets.issue(
       item.id,
       receiver_id,
@@ -672,8 +673,8 @@ export class MediaHandoff {
     if (
       receiver_id === requester &&
       item.kind === "frame" &&
-      fitsAgents &&
-      item.length <= MAX_INLINE_PHOTO_BYTES
+      item.length <= MAX_INLINE_PHOTO_BYTES &&
+      (await this.fits(item, "agent", signal))
     ) {
       const bytes = await this.read(
         item,
@@ -713,9 +714,19 @@ export class MediaHandoff {
     if (this.deps.canFetchServiceStill?.()) return true;
     return Boolean(await this.deps.media.find(key, signal, "service"));
   }
-  /** Read from the file itself: Ring may return another size than the one requested. */
-  private async fitsAgents(
+  private async requireFit(
     item: MediaItem,
+    { isExternalService }: { readonly isExternalService: boolean },
+    signal: AbortSignal,
+  ): Promise<void> {
+    const receiver = isExternalService ? "service" : "agent";
+    if (!(await this.fits(item, receiver, signal)))
+      throw denied("photo_too_large");
+  }
+  /** Read from the file itself: Ring may return another size than the one requested. */
+  private async fits(
+    item: MediaItem,
+    receiver: keyof typeof MAX_PHOTO_PX,
     signal: AbortSignal,
   ): Promise<boolean> {
     if (item.kind !== "frame") return true;
@@ -723,9 +734,11 @@ export class MediaHandoff {
     const bytes = await this.deps.media.read(item.id, 0, length, signal);
     if (!bytes) throw denied("item_unavailable");
     const size = jpegSize(bytes);
+    const limit = MAX_PHOTO_PX[receiver];
     return (
       size !== undefined &&
-      Math.max(size.width, size.height) <= MAX_AGENT_PHOTO_PX
+      size.width <= limit.width &&
+      size.height <= limit.height
     );
   }
   private async resolve(
@@ -777,12 +790,13 @@ export class MediaHandoff {
   ) {
     const item = await this.deps.media.ready(itemId, signal);
     if (!item) throw denied("item_unavailable");
-    const { policy, approval, isExternalService } = await this.access(
+    const access = await this.access(
       item.householdId,
       item.cameraId,
       receiver,
       signal,
     );
+    const { policy, approval } = access;
     if (item.hasSound && !policy.sound) throw denied("recorded_sound_disabled");
     if (
       !(await this.deps.tickets.valid(
@@ -795,8 +809,7 @@ export class MediaHandoff {
       ))
     )
       throw denied("item_grant_invalid");
-    if (!isExternalService && !(await this.fitsAgents(item, signal)))
-      throw denied("photo_too_large");
+    await this.requireFit(item, access, signal);
     return item;
   }
   async auditFetch(
