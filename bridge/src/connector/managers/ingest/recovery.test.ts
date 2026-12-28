@@ -6,6 +6,7 @@ import { Logger } from "../../../utilities/logging/index.ts";
 import { OutboxStore } from "../../access/outbox-store/index.ts";
 import type {
   CameraPair,
+  HistoryReference,
   PairedCameraLink,
   PairedReference,
   RecordingRead,
@@ -52,7 +53,7 @@ let callbacks: { eventId: string; reference: PairedReference }[];
 let recordings: Record<"ding" | "motion", RecordingRead>;
 let failing: "ding" | "motion" | undefined;
 let asked: { kind: string; since: number }[];
-let remembered: string[];
+let remembered: HistoryReference[];
 let keeps: (event: NormalizedEvent) => boolean;
 let counted: string[];
 
@@ -96,9 +97,9 @@ const linkOf = ({ ringDeviceId: deviceId }: CameraPair): PairedCameraLink => ({
     return Promise.resolve(recordings[kind]);
   },
   isInHousehold: () => Promise.resolve(inHousehold),
-  remember: ({ eventId }) => {
+  remember: (reference) => {
     if (!canRemember(deviceId)) throw new Error("The file is damaged.");
-    remembered.push(eventId);
+    remembered.push(reference);
   },
 });
 
@@ -185,7 +186,7 @@ async function minutesOfPasses(minutes: number): Promise<number[]> {
 
 describe("a recovery pass", () => {
   it("sends a press that only history shows as estimated, with its private reference, and ends the batch", async () => {
-    recordings.ding = listed(recording("r1", START - HOUR));
+    recordings.ding = listed(recording("r1", START - HOUR, { lens: "left" }));
     recovery.sessionOpened();
     await recovery.runIfDue(signal);
     const { events, markers } = await sent();
@@ -203,7 +204,15 @@ describe("a recovery pass", () => {
         },
       },
     });
-    expect(remembered).toEqual(["r1"]);
+    expect(remembered).toMatchObject([
+      {
+        eventId: "r1",
+        time: START - HOUR,
+        endedAt: START - HOUR + 20_000,
+        lens: "left",
+        linkedAt: START - 30 * HOUR,
+      },
+    ]);
     expect(markers).toEqual(["catchup_done"]);
   });
 

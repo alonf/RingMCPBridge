@@ -28,24 +28,29 @@ const HISTORY: HistoryReference = {
   eventId: "ring-event",
   kind: "ding",
   time: NOW,
+  endedAt: NOW + 2_000,
+  linkedAt: NOW - HOUR_MS,
+  lens: "left",
 };
 
 let folder: string;
 let links: PilotLinks;
 
+const LINK = {
+  account: ACCOUNT,
+  masked: "o***",
+  access: "token",
+  session: "session",
+  linkedAt: NOW - HOUR_MS,
+  tokenExpiry: NOW + HOUR_MS,
+  sessionExpiry: NOW + HOUR_MS,
+  expires: NOW + HOUR_MS,
+};
+
 beforeEach(async () => {
   folder = await mkdtemp(join(tmpdir(), "links-"));
   links = new PilotLinks(join(folder, "links.sqlite"), "app", "secret");
-  links.save({
-    account: ACCOUNT,
-    masked: "o***",
-    access: "token",
-    session: "session",
-    linkedAt: NOW - HOUR_MS,
-    tokenExpiry: NOW + HOUR_MS,
-    sessionExpiry: NOW + HOUR_MS,
-    expires: NOW + HOUR_MS,
-  });
+  links.save(LINK);
 });
 
 afterEach(async () => {
@@ -84,8 +89,28 @@ it("finds the recording behind an event known only from history, apart from a ca
   expect(links.recordingById(ACCOUNT, eventId, NOW)).toMatchObject({
     eventId: "ring-event",
     time: NOW - 2_000,
+    endedAt: NOW + 2_000,
+    components: ["left"],
     source: "history",
   });
+});
+
+it("gives Ring's id a new event under a new account link, and keeps the ids of a link that an earlier release made", () => {
+  const earlier = save(PRESS);
+  const earlierHistory = historyEventId(HISTORY);
+  const ids = [earlier, earlierHistory];
+  for (const linkedAt of [NOW + 1, NOW + 2]) {
+    links.confirm({ ...LINK, linkedAt }, `nonce-${String(linkedAt)}`, NOW, NOW);
+    // The app saves a renewed token without knowing how ids are made.
+    links.save({ ...LINK, linkedAt, access: "renewed" });
+    const press = save(PRESS);
+    expect(save(PRESS)).toBe(press);
+    const motion = save({ ...PRESS, kind: "motion" });
+    expect(links.recordingById(ACCOUNT, press, NOW)?.kind).toBe("ding");
+    expect(links.recordingById(ACCOUNT, motion, NOW)?.kind).toBe("motion");
+    ids.push(press, motion, historyEventId({ ...HISTORY, linkedAt }));
+  }
+  expect(new Set(ids).size).toBe(ids.length);
 });
 
 it("lists the callbacks since a time, oldest first, without the recordings from history", () => {

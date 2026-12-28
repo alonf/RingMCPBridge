@@ -971,6 +971,40 @@ describe("post-link event media pilot", () => {
     await expect(get("home", ["1"], START + 1)).rejects.toThrow();
     expect(probe.requests.some((r) => r.path.includes("/media/"))).toBe(false);
   });
+  it("asks for nothing after the end of a short recording, and refuses what Ring took later", async () => {
+    const media = async (capturedAt: number) => {
+      const probe = fixture(
+        200,
+        0,
+        START - 1,
+        undefined,
+        undefined,
+        capturedAt,
+      );
+      const { photo } = await probe.client.callbackMedia(
+        "token",
+        { deviceId: "cam", householdId: "home" },
+        {
+          time: START,
+          endedAt: START + 2_000,
+          eventId: "evt",
+          components: ["1"],
+        },
+        START - 1,
+        START + 200_000,
+      );
+      const bodies = probe.requests.flatMap(({ body }) => body ?? []);
+      return { photo, bodies };
+    };
+    const own = await media(START + 500);
+    expect(own.photo.status).toBe("available");
+    expect(own.bodies).toMatchObject([
+      { start_timestamp: START, end_timestamp: START + 1_999 },
+      { timestamp: START, duration: 2_000 },
+    ]);
+    expect((await media(START + 4_000)).photo.status).toBe("unmatched");
+  });
+
   it("fetches the exact saved callback by the bridge alert ID and rejects it after unlink", async () => {
     const dir = mkdtempSync(join(tmpdir(), "ring-paired-read-")),
       links = new PilotLinks(":memory:", ID, "test-key");
