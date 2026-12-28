@@ -771,3 +771,34 @@ Alon, 2026-12-28, in the Claude session, choosing between A (reduced scope, 53 p
 > A
 
 A leaves out two parts: sending an exact press time after a press was recovered with an estimated one, and live alerts and saved reader positions in all-in-one mode. The project limit changes from 42 to 53 points. The six existing defects from Codex run `run-20261228-005145139-fd4c28e4` go to the next iteration.
+
+## 2026-12-28T02:01:10Z — Constraint change detected: capacity_per_iteration
+
+- **Change Key**: constraint-fafe2fc4c3634315821e
+- **Boundary Attempt**: before-implement
+- **Artifact**: .specrew/iteration-config.yml
+- **Previous Value**: 42
+- **Current Value**: 53
+- **Previous Auth Commit**: 42ac98012b62807e44c1553dd91e17b2ab0618a2
+- **Current Auth Commit**: 1655f674d9a91cd9cc75a1ad782f40f7667c0bfd
+- **Authority**: This record makes the edit visible; it does not authorize the change.
+
+## 2026-12-28T02:01:35Z — Boundary sync: before-implement
+
+- **Boundary Type**: before-implement
+- **Feature Ref**: 001-ring-mcp-bridge
+- **Iteration Number**: 005
+- **Task ID**: (none)
+- **Auth Commit Hash**: 1655f674d9a91cd9cc75a1ad782f40f7667c0bfd
+- **Recorded At**: 2026-12-28T02:01:12Z
+
+## 2026-12-28T11:28:16Z — Boundary enforcement: before-implement
+
+- **Feature**: 001-ring-mcp-bridge
+- **Boundary Type**: before-implement
+- **Current Boundary**: tasks
+- **Requested Boundary**: before-implement
+- **Enforcement Action**: authorized
+- **Launch Mode**: (none)
+- **Agent Response Snippet**: (none)
+- **Reason**: Persisted authorization matched the requested boundary.
