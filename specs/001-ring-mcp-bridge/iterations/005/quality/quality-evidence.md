@@ -10,11 +10,43 @@
 
 | Gate | Requirement | Evidence Source | Status | Exception |
 | --- | --- | --- | --- | --- |
-| `dead-field` | mechanical quality bar, unused-state hygiene | `specs/001-ring-mcp-bridge/iterations/005/quality/mechanical-findings.json` | `planned` | `—` |
-| `anti-pattern` | mechanical quality bar, deterministic anti-pattern scan | `specs/001-ring-mcp-bridge/iterations/005/quality/mechanical-findings.json` | `planned` | `—` |
-| `test-integrity` | mechanical quality bar, assertion-driven tests | `specs/001-ring-mcp-bridge/iterations/005/quality/mechanical-findings.json` | `planned` | `—` |
-| `stack-tooling-evidence` | stack tooling evidence | `specs/001-ring-mcp-bridge/iterations/005/quality/quality-evidence.md` | `planned` | `—` |
-| `quality-lens-review` | quality-lens review | `specs/001-ring-mcp-bridge/iterations/005/quality/quality-evidence.md` | `planned` | `—` |
+| `dead-field` | mechanical quality bar, unused-state hygiene | `specs/001-ring-mcp-bridge/iterations/005/quality/mechanical-findings.json` | 96 signals explained, independent check pending | `—` |
+| `anti-pattern` | mechanical quality bar, deterministic anti-pattern scan | `specs/001-ring-mcp-bridge/iterations/005/quality/mechanical-findings.json` | No findings reported | `—` |
+| `test-integrity` | mechanical quality bar, assertion-driven tests | `specs/001-ring-mcp-bridge/iterations/005/quality/mechanical-findings.json` | No findings reported | `—` |
+| `stack-tooling-evidence` | stack tooling evidence | `specs/001-ring-mcp-bridge/iterations/005/quality/quality-evidence.md` | SQL Server and SQLite passed locally on 28 December | `—` |
+| `quality-lens-review` | quality-lens review | `specs/001-ring-mcp-bridge/iterations/005/quality/quality-evidence.md` | Open, see RV | `—` |
+
+## For the reviewer
+
+This is the second RV checkpoint. The product change since the plan runs from `4e7a93a` to the reviewed commit.
+
+**Checks that RV requires**
+
+1. The D01 controls fail on the unfixed revision `34510cd`: `npx vitest run bridge/test/scenarios/paired-doorbell-recovery.test.ts`. There the seven failures carry `it.fails`, so replace it with `it` to see them. First copy today's `bridge/test/support/drive-clock.ts` there, because of [DRIFT-005-04](../drift-log.md).
+2. Reproduce V03: `npx vitest run bridge/test/scenarios`.
+3. Inspect the I01 boundaries, K17 first.
+4. Compare high and critical dependency findings with `package-lock.json`.
+5. Name the exact tree reviewed.
+
+**Files, riskiest first**
+
+1. `bridge/src/connector/managers/ingest/` and `bridge/src/connector/engines/recording-match/`: which recording is which press
+2. `bridge/src/connector/access/outbox-store/`: identity, batches and progress in one transaction
+3. `bridge/src/core/managers/event/`: late events, summaries and kept pushes
+4. `bridge/src/core/managers/media/media-handoff.ts`, `bridge/src/core/access/media/` and `bridge/src/host/partner-webhook.ts`: who gets which photo
+5. `bridge/src/connector/access/ring-partner/`: discards, history pages and photo sizes
+6. `bridge/src/core/clients/connector-link/` and `bridge/src/connector/clients/core-link/`: older versions
+7. `bridge/src/core/clients/web/` and migrations 0027 to 0029
+
+**Known and deferred.** Six defects in released code go to the next iteration: `cfa2c62b`, `a81967df`, `ca9a6025`, `b3011cfd`, `af31cfe4` and `77544bc8`. The [hardening gate](hardening-gate.md#existing-defects-outside-this-iteration) describes them. V02 has unknown field results, listed below.
+
+## Full local matrix
+
+Run on 28 December 2026 with SQLite, SQL Server 2022 Developer CU14, Azurite 3.37.0, OpenSSL and the published schemas of `77cf043`. All 155 test files passed: 2276 tests passed, 17 were skipped and the two known defects of H01 failed as expected. Coverage is 95.47% of lines and 88.52% of branches. The 156 browser checks of the owner pages passed. CI has not run on this branch, because it starts only for a pull request or on `main`.
+
+**Dependencies.** `npm audit` on 28 December 2026 reports nothing high or critical. Production has 2 low findings (`hono`, `koa`). The development tools have 15 moderate ones.
+
+**Mechanical scan.** It reports 96 fields as unused, all under one rule. The [iteration 004 triage](../../004/quality/field-triage.md) explains 95 of them. The new one is `variant` in `media-request.ts`. The home reads it in `event-media.ts` and `still-size.ts` to choose the photo's size.
 
 ## D01 — Failing results before the fix
 
@@ -148,10 +180,13 @@ Each older version's own home code ran against the new core in a temporary copy,
 | Home | Core | Reads, delivery, media, link | Controls |
 | --- | --- | --- | --- |
 | `77cf043`, the release of 2 December | new | 21 pass, 3 skipped | All 13 control tests stop because this home offers no controls. The control tools are not listed and a call gets "Tool prepare_action not found". |
-| `4e7a93a`, the start of this iteration | new | pass | pass |
+| `4e7a93a`, the start of this iteration | new | pass, with photos of 1280 by 720 only | pass |
 | new | `4e7a93a` | pass, with the two differences below | pass |
+| new, controls off | `77cf043` | pass after a fix, with the two differences below | not offered |
 
-The larger photo is a new capability too. A `4e7a93a` home never gets that request, and the service receives the agents' photo of 1280 by 720.
+The larger photo and the camera's proportions need a new home. A `4e7a93a` home always asks Ring for 1280 by 720, so the seven tests in `still-images` that expect other sizes fail with it. It never gets a request for the larger photo, and the service receives the agents' photo.
+
+**Defect found and fixed.** The first run of the last pairing failed: a home with official camera access could not connect to the deployed core. [DRIFT-005-07](../drift-log.md) describes the cause. A home with controls turned on still cannot use that core, which is a limit of iteration 004. Turn the controls off before going back to it.
 
 A new home with an older core differs in two intended ways. It no longer sends a press again when Ring repeats it. An older core also does not show the estimated time of a recovered press as a separate field. The [link contract](../../../contracts/connector-link.md) states the second one.
 
@@ -169,7 +204,7 @@ Read on 28 December 2026 from the owner's private pilot journal, its webhook log
 | HIGH within 10 seconds, goal p95 of 5 seconds | HTTP acceptance only: 3 presses in November, at 1,250, 1,096 and 913 ms. Three samples cannot give a p95, and acceptance is not receipt. | **Unknown** |
 | MEDIUM within 30 seconds | HTTP acceptance only: 49 person detections in November, p95 1,978 ms and maximum 2,232 ms. | **Unknown** at the client |
 | Bridge processing p95 within 0.5 seconds, checked on every change | `event-path.test.ts` measures 5.5 ms over 24 simulated presses and fails above 500 ms. | **Pass locally** |
-| The same in the field | Not isolated. From receipt at home to the client's HTTP 200, two events took about 3,086 and 1,068 ms (derived). Both include the internet hops and the client's own answer. | **Unknown** |
+| The same in the field | Not isolated. From receipt at home to the client's HTTP 200, three events took about 3,086, 1,068 and 510 ms (derived). All include the internet hops and the client's own answer. | **Unknown** |
 | Seven days without a Ring sign-in | 7 to 14 December, confirmed by the owner, with 10,077 health samples and no lost session. | **Pass** (SC-003) |
 | Clocks compared at the end of the soak | No simultaneous reading was kept. On 13 December the home host was between 269 ms behind and 424 ms ahead of the core's HTTP date. | **Unknown**, and it can no longer be measured for that date |
 | Alert SMS within 15 minutes | 12 minutes 24 seconds after the stop on 19 November. | **Pass** for SMS (SC-010) |
@@ -190,4 +225,4 @@ SC-001 stays unaccepted until the first two are done, and the email part of FR-0
 
 ## Evidence still required
 
-The [verification matrix](../plan.md#traceability-summary) defines the required controls, separate reader evidence and field limits. The [004 observations](../../004/quality/quality-evidence.md) include a failed recovery test and incomplete timing evidence. The empty findings inventory is an initial scaffold. The review timestamp above is the scaffold timestamp, and independent review is outstanding.
+The [verification matrix](../plan.md#traceability-summary) defines the required controls, separate reader evidence and field limits. The [004 observations](../../004/quality/quality-evidence.md) include a failed recovery test and incomplete timing evidence. The review timestamp above is the scaffold timestamp, and independent review is outstanding.

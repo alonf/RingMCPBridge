@@ -204,6 +204,51 @@
         "kind": "project-config",
         "source": ".specrew/verification-plan.json"
       }
+    },
+    {
+      "command_id": "recovery-and-photos",
+      "executable": "node",
+      "arguments": [
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "bridge/test/scenarios",
+        "bridge/test/link/link-contract.test.ts",
+        "bridge/test/infra/alert-query.test.ts",
+        "bridge/src/connector/engines",
+        "bridge/src/connector/managers/ingest",
+        "bridge/src/connector/access/outbox-store",
+        "bridge/src/connector/access/ring-partner",
+        "bridge/src/connector/clients/core-link",
+        "bridge/src/core/managers/event",
+        "bridge/src/core/access/media",
+        "bridge/src/core/clients/connector-link",
+        "bridge/src/core/clients/delivery",
+        "bridge/test/core-access/settings-store.test.ts",
+        "bridge/test/host/paired-camera.test.ts",
+        "bridge/test/host/admin-page.test.ts"
+      ],
+      "timeout_seconds": 600,
+      "label": "Run the recovery, still-image, alert, link and mixed-version checks of iteration 005",
+      "env_refs": [
+        "PATH",
+        "PATHEXT",
+        "SYSTEMROOT",
+        "COMSPEC",
+        "TEMP",
+        "TMP",
+        "TMPDIR",
+        "HOME",
+        "USERPROFILE",
+        "APPDATA",
+        "LOCALAPPDATA",
+        "PROGRAMFILES",
+        "PROGRAMFILES(X86)",
+        "PROGRAMDATA"
+      ],
+      "provenance": {
+        "kind": "project-config",
+        "source": ".specrew/verification-plan.json"
+      }
     }
   ],
   "plan_id": "verification.ring-mcp-bridge.v1",

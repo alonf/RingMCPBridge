@@ -158,4 +158,6 @@ H01 tests overlapping alerts and the audit, and records these defects as failed 
 
 ## Notes
 
-The computed verdict reflects coverage of the five concerns at planning time only. Codex signed off the design controls and has not approved any code. The three follow-up checks ran outside the Specrew review rounds, so Specrew's own record shows only round 1 with its findings. The owner's approval is still required before implementation. All five runtime checks remain outstanding. No exception or implementation authorization is claimed.
+The computed verdict reflects coverage of the five concerns at planning time only. Codex signed off the design controls and has not approved any code. The three follow-up checks ran outside the Specrew review rounds, so Specrew's own record shows only round 1 with its findings. The owner approved `before-implement` on 28 December 2026.
+
+The Implementer has since recorded local runtime results for all five concerns in the [quality evidence](quality-evidence.md): V03 for recovery and retries, I01 for photos and H01 for operation. The table keeps `pending-post-implementation` until the Reviewer has checked them. No exception is claimed.
