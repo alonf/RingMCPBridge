@@ -21,7 +21,10 @@ import {
   CORE_MIGRATIONS,
   runMigrations,
 } from "../../src/utilities/query-layer/index.ts";
-import type { QueryLayer } from "../../src/utilities/query-layer/index.ts";
+import type {
+  QueryLayer,
+  SqlSession,
+} from "../../src/utilities/query-layer/index.ts";
 import { describeStoreMatrix, requireSqlServerInCi } from "../support/index.ts";
 
 const START = Date.UTC(2026, 10, 17, 9, 0, 0);
@@ -248,6 +251,48 @@ describeStoreMatrix("the Event Log and the Audit", (store) => {
     expect(await close("marker-1")).toEqual([]);
     expect(await close("marker-2")).toMatchObject([
       { ownership: "shared", total: 1, rank_value: 0, seq_from: 2, seq_to: 2 },
+    ]);
+  });
+
+  it("places a late event by its household's ownership, and keeps a push with it", async () => {
+    const test = await setUp();
+    const inTransaction = <T>(work: (sql: SqlSession) => Promise<T>) =>
+      test.layer.transaction(work, never());
+    for (const [id, location, unplaced] of [
+      ["any-owned", "loc-1", "any"],
+      ["owned-only", "loc-1", "owned_only"],
+      ["any-shared", "loc-2", "any"],
+      ["not-shared", "loc-2", "owned_only"],
+    ] as const) {
+      await test.ingest(event(id, { late: true, location_id: location }));
+      await inTransaction((sql) =>
+        test.log.markForRecovery(
+          sql,
+          id,
+          { ownership: undefined, unplaced, batchId: undefined },
+          never(),
+        ),
+      );
+    }
+    const closed = await inTransaction(async (sql) => {
+      await test.log.placeForRecovery(sql, "loc-1", "owned", never());
+      await test.log.placeForRecovery(sql, "loc-2", "shared", never());
+      await test.log.keepPush(sql, "any-shared", "shared", never());
+      return test.log.finishRecovery(sql, "marker", never());
+    });
+    expect(
+      closed.map(({ ownership, total }) => [ownership, total]).sort(),
+    ).toEqual([
+      ["owned", 2],
+      ["shared", 1],
+    ]);
+    expect(
+      await inTransaction((sql) => test.log.unplacedLocations(sql, never())),
+    ).toEqual([]);
+    expect(
+      await inTransaction((sql) => test.log.pendingPushes(sql, never())),
+    ).toMatchObject([
+      { event: { event_id: "any-shared" }, ownership: "shared" },
     ]);
   });
 

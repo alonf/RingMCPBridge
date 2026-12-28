@@ -205,6 +205,30 @@ it("marks an estimated time with its recording, and shows nothing of the home's 
   expect(JSON.stringify(reply)).not.toContain("internal");
 });
 
+it.each([
+  ["the log's limit", 1_500, {}],
+  ["the page's limit", 900, { ringKind: "a".repeat(24_000) }],
+])(
+  "still says that a time is estimated when a long summary is cut to %s",
+  async (_title, length, { ringKind }: { ringKind?: string }) => {
+    const t = await harness();
+    const recording = {
+      started_at: "2026-11-07T08:59:56Z",
+      ended_at: "2026-11-07T09:00:25Z",
+    };
+    const summary = `The doorbell ${"x".repeat(length)} was pressed. (time estimated)`;
+    await store(t, "estimated", {
+      kind: "ring.other",
+      summary,
+      data: { recording, ...(ringKind && { ring_kind: ringKind }) },
+    });
+    const reply = await t.inquiry.getEvents({}, AGENT_A, never);
+    const [event] = reply.data.events;
+    expect(event?.summary.length).toBeLessThan(summary.length);
+    expect(event?.summary).toMatch(/^The doorbell x+…? \(time estimated\)$/);
+  },
+);
+
 it("reports motion inside the requested window and household, with unknown occupancy when empty", async () => {
   const other = { ...HOME, location_id: "other", ownership: "shared" as const };
   const t = await harness([HOME, other]);

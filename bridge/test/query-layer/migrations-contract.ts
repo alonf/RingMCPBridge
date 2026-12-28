@@ -258,6 +258,7 @@ const EXPECTED_TABLES: Readonly<
   pending_push: [
     ["event_id", true],
     ["created_at", true],
+    ["ownership", false],
   ],
   audit_chain: [
     ["chain", true],

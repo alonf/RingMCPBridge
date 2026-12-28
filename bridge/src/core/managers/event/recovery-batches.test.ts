@@ -3,6 +3,7 @@
 // restart.
 import { randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it } from "vitest";
+import type { EventRule } from "../../../utilities/config/index.ts";
 import { eventPathParts } from "../../../../test/support/index.ts";
 import { StateStore } from "../../access/state/index.ts";
 import { FakeClock } from "../../../utilities/clock/index.ts";
@@ -36,7 +37,7 @@ afterEach(async () => {
   for (const stop of stops.splice(0).reverse()) await stop();
 });
 
-async function setUp() {
+async function setUp(eventRules: readonly EventRule[] = []) {
   const clock = new FakeClock(START);
   const layer = openSqliteQueryLayer(":memory:", { clock });
   await runMigrations(layer, CORE_MIGRATIONS, { clock }, never);
@@ -57,6 +58,7 @@ async function setUp() {
     clock,
     homeOfflineAfterMs: DAY_MS,
     reportFailure: () => undefined,
+    eventRules,
     ...parts,
   });
   stops.push(async () => {
@@ -65,34 +67,39 @@ async function setUp() {
   });
   await manager.homeSessionOpened(SESSION, never);
   let version = 0;
+  const households = (
+    ownership: "owned" | "shared",
+    locations: readonly string[],
+  ) => {
+    version += 1;
+    return manager.inventory(
+      {
+        message_id: randomUUID(),
+        snapshot_version: version,
+        session_id: SESSION.session_id,
+        locations: locations.map((id) => ({
+          location_id: id,
+          name: "Home",
+          time_zone: "UTC",
+          ownership,
+          as_of: clock.now(),
+          state_version: version,
+        })),
+        devices: [],
+      },
+      SESSION,
+      never,
+    );
+  };
   const test = {
     clock,
     events,
     stored,
     due,
     manager,
-    /** The home's inventory, with these households. */
-    inventory: (...locations: string[]) => {
-      version += 1;
-      return manager.inventory(
-        {
-          message_id: randomUUID(),
-          snapshot_version: version,
-          session_id: SESSION.session_id,
-          locations: locations.map((id) => ({
-            location_id: id,
-            name: "Home",
-            time_zone: "UTC",
-            ownership: "owned" as const,
-            as_of: clock.now(),
-            state_version: version,
-          })),
-          devices: [],
-        },
-        SESSION,
-        never,
-      );
-    },
+    households,
+    /** The home's inventory, with these households, all owned. */
+    inventory: (...locations: string[]) => households("owned", locations),
     send: (id: string, changes: Partial<IncomingEvent> = {}) =>
       manager.event(
         {
@@ -181,6 +188,42 @@ describe("a marker", () => {
   });
 });
 
+describe("a late event from a household that turns out to be shared", () => {
+  const flood = (batch: string) => ({
+    kind: "flood",
+    device_type: "flood" as const,
+    ...inBatch(batch),
+  });
+
+  it("gives no summary when a shared household only stores its kind (FR-036)", async () => {
+    const test = await setUp();
+    const batch = randomUUID();
+    await test.send("before-inventory", flood(batch));
+    await test.households("shared", ["loc-1"]);
+    await test.close(batch);
+    expect(await test.summaries()).toEqual([]);
+  });
+
+  it("gives one when a rule asks for it, and always when the household is owned", async () => {
+    const rule: EventRule = {
+      location_id: "loc-1",
+      sensor_type: "flood",
+      action: "push",
+    };
+    for (const [ownership, rules] of [
+      ["shared", [rule]],
+      ["owned", []],
+    ] as const) {
+      const test = await setUp(rules);
+      const batch = randomUUID();
+      await test.send("before-inventory", flood(batch));
+      await test.households(ownership, ["loc-1"]);
+      await test.close(batch);
+      expect(await test.summaries()).toEqual([1]);
+    }
+  });
+});
+
 describe("a delayed callback", () => {
   it("is late although it just arrived, and a batch ID alone is not (K9)", async () => {
     const test = await setUp();
@@ -230,6 +273,16 @@ describe("a recovery summary's push (K12)", () => {
     await test.manager.maintenance(never);
     await test.events.drain();
     expect(test.due).toHaveLength(1);
+  });
+
+  it("keeps the ownership it was made under when the household becomes shared", async () => {
+    const { test, summary } = await withSummary();
+    expect(summary.shared).toBe(false);
+    await test.households("shared", ["loc-1"]);
+    await test.manager.maintenance(never);
+    await test.events.drain();
+    // Delivery sends nothing from a shared household that was owned when the event was stored.
+    expect(test.due).toMatchObject([{ shared: false }]);
   });
 
   it("is given up after a day, and the summary stays readable", async () => {
