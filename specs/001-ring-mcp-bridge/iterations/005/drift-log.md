@@ -89,7 +89,7 @@
 
 - **Observed**: Codex reported 10 new findings on `d43c21e` and three incomplete corrections. The blocking one stored a third event for two presses, when Ring listed the second of two overlapping recordings only in a later scan. The correction of `477bd33c` and its test had covered one scan that lists both.
 - **Requirement citation**: FR-016, FR-018, FR-036, FR-042, SC-002.
-- **Resolution**: All 13 are fixed, each after a failing test. The [evidence](quality/quality-evidence.md#third-review-of-28-december) lists them. The home now decides from all callbacks and recordings around a time, and gives nothing a fixed partner. When it cannot tell two recordings apart, it publishes neither and reports it. The owner approved 77 points and a fourth review on 28 December 2026.
+- **Resolution**: All 13 are fixed. Each has a test that failed first, except `52ea1db4`, which asked for a test and showed no defect. The [evidence](quality/quality-evidence.md#third-review-of-28-december) lists them. The home now decides from all callbacks and recordings around a time, and gives nothing a fixed partner. When it cannot tell two recordings apart, it publishes neither and reports it. The owner approved 77 points and a fourth review on 28 December 2026.
 - **Class closure**: `recording-journal-orders.test.ts` and `recording-journal-orders-more.test.ts` run small sets of presses, callbacks and recordings in every order, with a restart at each step. They fail when a press gets two events, or is lost without a report.
 
 <!--

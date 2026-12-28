@@ -29,7 +29,8 @@ The third checkpoint read `d43c21e`. The [corrections after it](#third-review-of
 3. Do paired-camera photos and clips still work for events recorded before this change, and after it?
 4. Is each of the 13 corrections complete, and does its test fail without it?
 5. Do the test results support what this file says? Check above all [what the SQL Server runs cover](#what-the-sql-server-runs-cover).
-6. Is the description of [going back to the released version](#going-back-to-the-released-version) complete? Running with the released version is not the same as a reversible migration.
+6. Ring does not say how an unpaired camera's history ends. Is it right to take three empty pages in a row as the end? A press behind them would be missed without a report. The other choice reports a quiet camera as incomplete for ever.
+7. Is the description of [going back to the released version](#going-back-to-the-released-version) complete? Running with the released version is not the same as a reversible migration.
 
 **Checks that RV requires**
 
@@ -307,7 +308,7 @@ Working with the released version is not the same as being able to undo the upgr
 | After going back to `77cf043` | Result |
 | --- | --- |
 | Core | It runs on the new schema. Its 608 core, store and host tests passed on it with SQLite. It ignores the new tables and columns. |
-| Home outbox | Opened by the new, the released and again the new version. Waiting events were kept and offered for sending. |
+| Home outbox | Opened by the new, the released and again the new version. Waiting events were kept and offered for sending. Repeated at `14d01cb`: the record of known recordings also survived, so a new read stored no second event. |
 | Photos and clips | The released home does not find them for official-camera events that the new version recorded. After a new upgrade it finds them again. |
 | Repeated callbacks | The released home makes its event IDs by the old rule. If Ring repeats a callback across the change, for up to about 73 minutes, the same press can be stored twice. After a new upgrade that account link keeps the old rule. |
 | Recovery | Presses on a paired camera whose callback was lost are missed again, as before. |
@@ -325,10 +326,10 @@ Codex reviewed `d43c21e` in run `run-20261228-191004507-c5cb5218`. Its seven com
 | `1160b79c` | blocking | Two presses became three when Ring listed the second of two overlapping recordings only in a later read | The home decides from all callbacks and recordings around a time, whatever their order. If it cannot tell which of two recordings misses its press, it publishes neither and reports it. | `recording-journal-orders.test.ts` and `recording-journal-orders-more.test.ts` | no |
 | `b88f4dea` | major | The first read after the upgrade could repeat a press that is about 24 hours old | Kept callbacks are compared from the start of the earliest recording read. | `recovery.test.ts`: "does not send a press again when only its recording's end is within the 24 hours" | no |
 | `9f822330` | major | A restart before the batch ended lost the notice about unclear recordings | The notice is written in the transaction that records them as unclear. | `recording-journal.test.ts` and the order tests, which restart at each step | no |
-| `8e26348b` | major | A batch could close before the core had saved the new household, so its summary came late | When the core learns of the household after the marker, it closes those events and sends the summary at once. | `recovery-batches.test.ts`: "gives a household its own summary at once when the inventory comes after the marker" | the marker rule, yes |
+| `8e26348b` | major | A batch could close before the core had saved the new household, so its summary came late | When the core learns of the household after the marker, it closes the events that the marker would have closed, with or without a batch ID, and sends the summary at once. | `recovery-batches.test.ts`: "gives a household its own summary at once when the inventory comes after the marker" and "does the same for the events without a batch and those that lost their marker" | the marker rule, yes |
 | `d28f2c0a` | major | `get_motion` gave the start of a recovered recording as the exact time of the motion | The entry says that its time is estimated and gives the recording. The window finds a recording that overlaps it. The summary says "may have been detected" when nothing is certain. | `event-log-and-audit.test.ts`: "finds a motion whose recording overlaps the window, and says that its time is estimated". `events-read.test.ts`: "says that motion … detected when only its recording is known" | no |
 | `b2001ac8` | major | A camera that lists another component before its lens got a photo in the wrong proportions | The first component that is a lens counts. | `still-images`, camera `layered` | no |
-| `6b469a84` | major | One unpaired camera that failed discarded what the others returned | Each camera is read on its own and keeps the pages already read. The read fails only when no camera gave anything. | `ring-api-adapter.test.ts`: "keeps what the other cameras gave when one fails, and names that one" and "keeps the pages it read before a camera failed" | yes |
+| `6b469a84` | major | One unpaired camera that failed discarded what the others returned | Each camera is read on its own and keeps the pages already read. The read fails only when no camera gave anything. | `ring-api-adapter.test.ts`: "keeps what the other cameras gave when one fails, and names that one" and "keeps the pages it read before a camera failed". `ingest.test.ts` checks that the failed camera is read again: "tries again when one camera could not be read, …" | yes |
 | `460be75e` | major | An empty page with a next page counted as the end, for unpaired cameras | The read goes on through empty pages. Three in a row, or a page that names itself, are the end. | `ring-api-adapter.test.ts`: "finds a press behind an empty page" | yes |
 | `a740074d` | minor | A service that shared a small photo with itself also got it inline | A service always gets only the link. | `still-images`: "reaches a service that shares with itself by link only, however small it is" | no |
 | `52ea1db4` | minor | The upgrade test started from schema 5 instead of the deployed 18 | A second test starts from schema 18 with a row in every table. It found no defect. | `migrations-contract.ts`: "upgrade the last release's schema, and keep a row in every table as it was" | yes |
@@ -340,9 +341,11 @@ Codex reviewed `d43c21e` in run `run-20261228-191004507-c5cb5218`. Its seven com
 
 **An assumption about Ring.** Ring does not say how the history of an unpaired camera ends. The limit of three empty pages is the Implementer's choice. A press behind three empty pages in a row would be missed without a report.
 
-**Full matrix at `32a6e93`, 28 December 2026.** All 157 test files passed: 2354 tests passed, 17 were skipped and the two known defects of H01 failed as expected. No test timed out. Coverage is 95.62% of lines and 88.80% of branches. SQL Server kept its data in memory, and the run was split into three parallel parts whose coverage was merged. A later commit corrects one type error in a test file, whose 133 tests then passed. The 156 browser checks, types, lint, format, module boundaries, schemas and the secret scan pass with it.
+**A last check before the review found two more gaps**, both fixed in `14d01cb`. The first correction of `8e26348b` missed events without a batch ID. The search in `get_motion` had no lower limit that an index could use.
 
-**With the released version.** The released home with the new core passed all 21 tests. The new home with the released core passed 37 and showed only the two intended differences listed under H01. `still-images` with the released home fails the same seven tests as before, and also for the new camera `layered`, because that home always asks for 1280 by 720.
+**Full matrix at `14d01cb`, 28 December 2026.** All 157 test files passed: 2356 tests passed, 17 were skipped and the two known defects of H01 failed as expected. No test timed out. Coverage is 95.63% of lines and 88.81% of branches. SQL Server kept its data in memory, and the run was split into three parallel parts whose coverage was merged. The 156 browser checks passed before these last two fixes, which do not touch the pages. Types, lint, format, module boundaries, schemas and the secret scan pass.
+
+**With the released version.** The released home with the new core passed all 21 tests. The new home with the released core passed 37 and showed only the two intended differences listed under H01. A first run beside many other tests also had one timeout, and that test passed alone four times. `still-images` with the released home fails the same seven tests as before, and also for the new camera `layered`, because that home always asks for 1280 by 720.
 
 ## Evidence still required
 

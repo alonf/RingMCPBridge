@@ -162,7 +162,7 @@ Codex reviewed the finished code at `55b7607` and reported 14 new findings. It f
 
 ### Third checkpoint
 
-Codex reviewed `d43c21e` and reported 10 new findings and three incomplete corrections. One of them stored a press twice, under K1: Ring listed the second of two overlapping recordings only in a later read. All 13 are fixed, each after a failing test, and the [quality evidence](quality-evidence.md#third-review-of-28-december) lists them. The five older defects stay deferred. Codex has not checked these corrections yet. The owner approved a fourth review.
+Codex reviewed `d43c21e` and reported 10 new findings and three incomplete corrections. One of them stored a press twice, under K1: Ring listed the second of two overlapping recordings only in a later read. All 13 are fixed. Each has a test that failed first, except `52ea1db4`, which asked for a test and showed no defect. The [quality evidence](quality-evidence.md#third-review-of-28-december) lists them. The five older defects stay deferred. Codex has not checked these corrections yet. The owner approved a fourth review.
 
 ## Notes
 
