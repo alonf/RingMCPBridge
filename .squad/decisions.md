@@ -708,3 +708,49 @@ Alon, 2026-12-28, in the Claude session. The questions were numbered 1 to 5 and 
 > I'd like to have it, since it will solve the KnownFaces issue, so if we can; I ratther have it done
 
 The answers approve no lifecycle boundary.
+
+## 2026-12-27T23:55:20Z — Boundary enforcement: plan
+
+- **Feature**: 001-ring-mcp-bridge
+- **Boundary Type**: plan
+- **Current Boundary**: clarify
+- **Requested Boundary**: plan
+- **Enforcement Action**: blocked
+- **Launch Mode**: (none)
+- **Agent Response Snippet**: (none)
+- **Reason**: No persisted authorization matched clarify -> plan.
+
+## 2026-12-27T23:55:20Z — Boundary enforcement: plan
+
+- **Feature**: 001-ring-mcp-bridge
+- **Boundary Type**: plan
+- **Current Boundary**: iteration-closeout
+- **Requested Boundary**: plan
+- **Enforcement Action**: blocked
+- **Launch Mode**: (none)
+- **Agent Response Snippet**: (none)
+- **Reason**: No persisted authorization matched iteration-closeout -> plan.
+
+## 2026-12-27T23:56:25Z — Boundary sync warning: plan
+
+- **Boundary Type**: plan
+- **Latest Recorded Boundary**: iteration-closeout
+- **Recorded At**: 2026-12-27T23:56:25Z
+- **Warning**: Expected next boundary 'feature-closeout' but received 'plan'.
+
+## 2026-12-27T23:56:49Z — Boundary sync: plan
+
+- **Boundary Type**: plan
+- **Feature Ref**: 001-ring-mcp-bridge
+- **Iteration Number**: 005
+- **Task ID**: (none)
+- **Auth Commit Hash**: e95d2eca41aa261d4b302dc2bff3c6cce837f540
+- **Recorded At**: 2026-12-27T23:56:25Z
+
+## Iteration 005 growth decision
+
+Alon, 2026-12-28, in the Claude session, answering whether to move the image work to iteration 006 or extend 005 if recovery needs more than its 22 points:
+
+> extend iteration 005
+
+The new point total goes to the owner before the iteration exceeds 42.

@@ -27,7 +27,7 @@ The [16 December test](../004/quality/quality-evidence.md) recovered six LOW row
 
 **Capacity** — Recovery has first claim on 22 points. Reserve 5 for operational resilience, 3 for V02 and 6 for recovery review and rework. On 28 December 2026 the owner chose to use the remaining 6 for [still-image quality](design-analysis.md#conditional-still-image-amendment): 1 for P02, 4 for I01 and 1 more for RV. The plan has no spare points.
 
-**Order** — I01 starts only after V03 passes locally. If recovery needs more points, stop and ask the owner whether to move the image work to iteration 006 or change the scope. Never cut recovery, resilience or review to keep it. Draft PR #2 is an input to I01. It is not merged as is.
+**Order** — I01 starts only after V03 passes locally. If recovery needs more points, the owner chose on 28 December 2026 to extend iteration 005 and keep the image work in it. Report the new total to the owner before going above 42. Never cut recovery, resilience or review to make room. Draft PR #2 is an input to I01. It is not merged as is.
 
 ## Tasks
 
@@ -43,7 +43,7 @@ The [16 December test](../004/quality/quality-evidence.md) recovered six LOW row
 | H01 | Verify lease, timer, audit, alert and mixed-version controls under fault injection | FR-012, FR-035, FR-042, FR-043, FR-044, FR-045, FR-046 | US2, US6 | 5 | Implementer | bridge/test/** | planned | Claude | — | — |
 | V02 | Reconcile eligible events, client receipts, processing, email and clock evidence | FR-010, FR-014, FR-042, FR-043, SC-001, SC-003, SC-010 | US2, US6 | 3 | Implementer | specs/001-ring-mcp-bridge/iterations/005/quality/** | planned | Claude | — | — |
 | RV | Independently review hardening, fixture sensitivity, still-image boundaries and final evidence | FR-011, FR-013, FR-016, FR-020, FR-034, FR-035, FR-042, SC-002 | US2, US3, US6 | 4 | Reviewer | specs/001-ring-mcp-bridge/iterations/005/quality/** | planned | Codex | — | — |
-| RW | Resolve findings and rerun affected cases for fresh review | FR-008, FR-011, FR-013, FR-042, SC-002 | US2 | 3 | Implementer | bridge/src/**, bridge/test/** | planned | Claude | — | — |
+| RW | Resolve findings and rerun affected cases for fresh review | FR-008, FR-011, FR-013, FR-016, FR-018, FR-020, FR-042, SC-002 | US2, US3 | 3 | Implementer | bridge/src/**, bridge/test/** | planned | Claude | — | — |
 
 ## Effort Model
 
@@ -124,7 +124,7 @@ The constitution is an unfilled template. Preserve the existing authorization, d
 
 - **Roles.** Claude implements iteration 005 and Codex reviews it independently. This replaces the earlier assignment, after the project moved from Codex to Claude.
 - **Paired camera.** The regression must reproduce the failure on an officially paired doorbell.
-- **Image quality.** Include it if it can be done, with a stated preference for having it done in this iteration. Recovery keeps its priority.
+- **Image quality.** Include it if it can be done, with a stated preference for having it done in this iteration. Recovery keeps its priority. If recovery grows, extend iteration 005.
 
 These answers allocate scope. The plan verdict is a separate step. The [design analysis](design-analysis.md) keeps its wording from 27 December, when the six points were still open.
 

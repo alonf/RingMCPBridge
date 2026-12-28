@@ -1,86 +1,82 @@
-# Ring MCP Bridge tasks for iteration 004
+# Ring MCP Bridge tasks for iteration 005
 
-The [approved plan](iterations/004/plan.md) assigns 42 points to 13 work items. The checklist uses the plan IDs as the execution ledger keys. The [003 checklist](tasks-iteration-003.md) preserves its task numbers and results. Use the [spec](spec.md), [control contracts](contracts/mcp-tools.md), [data model](data-model.md) and [design decisions](iterations/004/design-analysis.md) when writing tests.
+The [approved plan](iterations/005/plan.md) assigns 42 points to 11 work items. The checklist uses the plan IDs as the execution ledger keys. The [004 checklist](tasks-iteration-004.md) preserves its results, including the V02 and V03 items that 004 left open. The IDs V02 and V03 below are the 005 items. Use the [spec](spec.md), [connector link](contracts/connector-link.md), [tool contract](contracts/mcp-tools.md), [data model](data-model.md) and [design decisions](iterations/005/design-analysis.md) when writing tests. Claude implements and Codex reviews.
 
-## Hardening and discovery
+## Hardening review
 
-- [ ] RV [assigned_to: Reviewer] [effort: 3] Before product code, review the actual concern rows in `iterations/004/quality/hardening-gate.md` against the control, PIN, restart and audit risks. Replace planning placeholders with concrete controls and resolve the retry and operations classifications. Capture independent review and the owner's required before-implement verdict. At release review, reconcile high/critical dependencies with the production lockfile, review the final change set and regressions, and cite the exact reviewed tree. Keep RV open between these milestones. (Trace: FR-024, FR-028, FR-035, FR-046)
+- [ ] RV [assigned_to: Reviewer] [effort: 4] Two checkpoints, both by Codex. Before product code, review the five concern rows in `iterations/005/quality/hardening-gate.md` against the recovery, identity, permission and still-image risks, and name any missing control. At release review, confirm that the D01 controls fail on the unfixed revision, reproduce the V03 results, inspect the I01 boundaries, reconcile high and critical dependency findings with `package-lock.json`, and cite the exact reviewed tree. Keep RV open between the checkpoints. (Trace: FR-011, FR-013, FR-016, FR-020, FR-034, FR-035, FR-042, SC-002)
 
-- [x] D01 [US5] [assigned_to: Implementer] [effort: 1] Exercise fresh same-owner sign-in, typed and spoken protected input with synthetic credentials in `bridge/dev/`. Inspect the model input, MCP arguments, logs and transcript for exposure. Record supported, unsupported or inconclusive with evidence in `iterations/004/quality/quality-evidence.md`. If the client cannot prove separation, keep the private page as the supported path and hands-free Disarm pending. (Trace: FR-027, FR-028)
+## User Story 2 - Missed doorbell recovery
 
-- [x] D02 [US2] [US3] [assigned_to: Implementer] [effort: 2] In `bridge/test/` compare sensor-heavy LOW opt-in latency and cost, inventory valid upstream media destinations from scrubbed evidence, and measure owner playback/seeks versus receiver quota. Record the three findings independently against the conditions in `iteration-004-seed.md`. Bring any proposed policy or implementation change back for estimation. (Trace: FR-008, FR-014, FR-018, FR-026, SC-001, SC-011)
+Goal: a press missed while the core or the home link was down appears exactly once, as HIGH and late, for every reader. Independent test: the V03 scenario passes with simulated Ring interfaces, a controlled clock and two readers, while both D01 controls fail on the unfixed code.
 
-## Household controls and administration
+- [ ] P01 [US2] [assigned_to: Spec Steward] [effort: 2] In `specs/001-ring-mcp-bridge/contracts/connector-link.md`, `contracts/mcp-tools.md`, `contracts/events.schema.json`, `data-model.md` and `schemas/event.schema.json`, specify an exact trigger time versus an estimated one with its recording interval, a later correction under the original event ID, and membership of a recovery batch. All fields are additive. State what a client that ignores the new fields shows, and what the core does with a connector on the previous link version. Validate example events for the exact, estimated and corrected cases with `npm run schemas:check`. (Trace: FR-008, FR-009, FR-011, FR-013, FR-046, FR-047)
 
-- [x] C01 [US4] [US8] [assigned_to: Implementer] [effort: 7] Build the authenticated prepare/confirm flow in `bridge/src/core/clients/mcp-endpoint/`, the core Control manager and `bridge/src/connector/clients/core-link/`. Use a fake Ring adapter to exercise Arm Home/Away, capable and incapable lights, optional auto-off surviving restart, and an old connector without the advertised capability. Reject shared-home, revoked, disabled, expired, foreign or reused requests and lease loss. Race confirmations and count adapter calls. Preserve a timeout at 60 seconds and correlate late replies. Publish the additive control input/output schemas in `specs/001-ring-mcp-bridge/contracts/` and validate example requests and responses, including earlier interactive calls, `execution`, the private confirmation link and notice outcomes. The first milestone is one owned-home Arm from MCP to the simulated adapter and audit. (Trace: FR-022, FR-023, FR-024, FR-025, FR-026, FR-036, FR-046, FR-047, SC-004)
+- [ ] D01 [US2] [assigned_to: Implementer] [effort: 4] Add `bridge/test/scenarios/paired-doorbell-recovery.test.ts` with disposable SQLite stores, simulated Ring interfaces, a fake clock and two readers with saved cursors. Configure the doorbell as an officially paired camera. Stop only the core, press at 09:03:44 UTC, withhold the signed callback, advance beyond two minutes and restore. Repeat with a dropped home link. Commit the failing results first: the press is absent and the six LOW events give a LOW summary. Add a second failing control in which inserting history and the late callback separately yields a duplicate. Keep an unpaired doorbell as a separate passing control. Cover history that appears only after the first scan and a history entry with `event_id` but no `ding_id_str`. (Trace: FR-008, FR-011, FR-013, FR-042, SC-002)
 
-- [x] C02 [US4] [assigned_to: Implementer] [effort: 2] Extend the C01 path and `bridge/src/core/clients/delivery/` for explicit automatic arming. With a fake connector, test signed-in read-only and media-only clients, shared-home and unauthenticated denials, a preview that sends nothing, rate limiting at execution and Ring's exit delay. For read, media and control clients, try interactive and automatic Arm Home. Reject agent-only confirmation and an approval bound to a different household or source mode. Change the mode before confirm and again in a separate case after core approval but before home dispatch. Cover stale state, refusal, expiry, same-owner private-page approval and a verifiable owner response from a supporting client. Count zero automatic sends for Away to Home, one confirmed send, and one automatic send from Disarmed. Fail each notice independently, assert a single command, and report all three results under its ID. Include advance-notice failure in the owner outcome message. (Trace: FR-023, FR-024, FR-030, FR-035, SC-004)
+- [ ] R01 [US2] [US8] [assigned_to: Implementer] [effort: 4] Add a forward migration in `bridge/src/connector/access/outbox-store/outbox-migrations.ts` and extend `outbox-store.ts` to keep source observations, the stable bridge event ID and scan progress, scoped by account, grant period, household, device, lens, kind and source ID. Write the association, the outbox entry and the progress in one transaction, with a unique constraint on each source ID. Test rollback at every write, reopening after a crash, migration and downgrade on a populated copy, pending rows, and expiry with the associated evidence. Keep raw Ring identifiers out of logs. (Trace: FR-008, FR-034, FR-036, FR-042, FR-045)
 
-- [x] C03 [US5] [assigned_to: Implementer] [effort: 5] Use `bridge/src/core/clients/web/`, the core Control manager and the command store to bind a two-minute approval to one owner, client and action. Test off by default, disabled locally, fresh owner sign-in, revocation at execution, correct/wrong PIN, concurrent submissions and restart cancellation. Five failures raise HIGH, lock for 15 minutes across restart, then permit five fresh tries. Use fake time and credentials. Verify that forged private-page submissions cannot approve a request or change the PIN. Confirm that only a salted slow PIN verifier with a recorded work factor persists and that logs and MCP traffic omit the PIN. (Trace: FR-027, FR-028, FR-041, FR-045, SC-004)
+- [ ] R02 [US2] [assigned_to: Implementer] [effort: 5] Separate a metadata-only official history read from the media download in `bridge/src/connector/access/ring-partner/event-media.ts`. In `bridge/src/connector/managers/ingest/ingest.ts`, use it as the second source for paired cameras on reconnect, through the shared limiter, for up to 24 hours, with a bounded overlap and retries for late history. Match a callback to a recording by camera, kind and interval, and leave ambiguous matches unresolved and reported. Never move progress past a missing page. In `bridge/src/core/managers/event/`, attach a late callback to the original event without a second event, alert or batch member. Finish every batch, including one found by a later scan, with one `catchup_done`. Recheck pairing, grants and shared-home rules before publishing. Live delivery never waits for a scan. (Trace: FR-009, FR-010, FR-011, FR-012, FR-013, FR-014, FR-042, FR-046, FR-047)
 
-- [x] U01 [US5] [US6] [assigned_to: Implementer] [effort: 4] Extend `bridge/src/core/clients/web/` and `bridge/src/core/managers/admin/` using the agreed household layout. Show effective rights per connection, shared homes as read-only, PIN setup/change and audit search with server paging. Test revoke-one/all and risky edits with fresh sign-in and typed confirmation, keyboard and theme behavior across phone/unfolded/desktop sizes, and preserving in-progress edits on unfold. Disable unavailable Disarm with its reason. (Trace: FR-031, FR-036, FR-039, FR-040, FR-041)
+- [ ] V03 [US2] [US8] [assigned_to: Implementer] [effort: 7] Make the D01 scenario pass on the integrated bridge in hybrid and all-in-one form, and extend it in `bridge/test/scenarios/` and `bridge/test/link/`. Both readers page to the end and find the same HIGH late press once. The HIGH `bridge.events_recovered` summary has count 1 alone and 7 with the six LOW events, with matching IDs, household, sequence and time bounds. Test the buffered, absent and delayed callback, the estimated time and its correction, overlapping recordings, two presses in one recording, reordered pages, revoked grants, another lens, a lost acknowledgement, repeated scans, and a restart at each write. Require an explicit incomplete-coverage result where the evidence cannot decide. Record counts per reader in `iterations/005/quality/quality-evidence.md`. A local pass does not accept the failed field test. (Trace: FR-008, FR-009, FR-011, FR-013, FR-036, FR-042, SC-002)
 
-- [x] A01 [US4] [US6] [assigned_to: Implementer] [effort: 6] Extend `bridge/src/core/access/audit/` and `infra/` to attribute control, confirmation, security and configuration entries and ship the hybrid write-once copy. Test chain and retention by class, duplicates after an interrupted copy, an accepted notice versus actual receipt, late command results, and Ring-session loss, chain mismatch and copy lag over one hour. Verify local-mode audit and its cloud-copy exclusion. Simulate failures before any approved operational test. (Trace: FR-035, FR-043, SC-009)
+- [ ] H01 [US2] [US6] [assigned_to: Implementer] [effort: 5] Exercise the operational controls deferred from 004 with injected faults, extending `bridge/test/core-access/`, `bridge/test/host/`, `bridge/test/infra/` and `bridge/test/link/`. Cover lease loss, timers after a restart, an audit-chain mismatch, a copy more than one hour behind, and the previous connector version against the new core. A lost lease must block controls. Reads, delivery and media keep working with the previous connector, and unsupported controls are refused before dispatch. Record each result against `operational-resilience-concerns`. (Trace: FR-012, FR-035, FR-042, FR-043, FR-044, FR-045, FR-046)
 
-## Field evidence and carried regressions
+- [ ] V02 [US2] [US6] [assigned_to: Implementer] [effort: 3] In `iterations/005/quality/quality-evidence.md`, match at least ten real event IDs from retained records to independent client receipts, under the conditions in `iteration-004-seed.md`. Report HIGH within 10 seconds (p95 goal 5), MEDIUM within 30 seconds and bridge p95 within 0.5 seconds separately. Reconcile the seven days without a Ring sign-in, the clock comparison, and actual email and SMS receipt within 15 minutes. Separate a missing receipt from a slow one and exclude outage samples. Leave absent evidence unknown and list any new observation that needs the owner's authorization. (Trace: FR-010, FR-014, FR-042, FR-043, SC-001, SC-003, SC-010)
 
-- [ ] V02 [US2] [US6] [assigned_to: Implementer] [effort: 2] Enter observations in `iterations/004/quality/quality-evidence.md` using `iteration-004-seed.md`. Capture ten real events, HIGH within 10 seconds (p95 goal 5), MEDIUM within 30 seconds, and bridge p95 against 0.5 seconds. Verify Azure evaluation and actual email and SMS receipt against 15 minutes. Corroborate seven uninterrupted days without manual login and the original clock check. Reconcile the closed November bill with currency, days in service and the $30 ceiling. Report missing evidence separately. (Trace: FR-009, FR-042, FR-043, SC-001, SC-003, SC-010, SC-011)
+## User Story 3 - Image quality for approved services
 
-- [ ] V03 [US2] [assigned_to: Implementer] [effort: 1] At the owner's scheduled restart, compare each real client's recovered IDs with the retained event log. Record each saved cursor, observation window and counts of missing and duplicate IDs in `iterations/004/quality/quality-evidence.md`, using redacted identifiers. Report ChatGPT and Claude separately and leave any unobserved result open. (Trace: FR-011, FR-042, SC-002)
+Goal: an approved service such as KnownFaces receives event stills in the camera's own proportions and with more detail, while agents keep the 1280-pixel limit. Independent test: synthetic images show the size, proportions and access boundaries without a real photo or a Ring call.
 
-- [X] V04 [US2] [US3] [assigned_to: Implementer] [effort: 2] Add regression coverage in `bridge/test/`: fill all 64 stream slots across clients, reject the next stream with HTTP 429, disconnect and admit another. Deliver recorded media plus keyframes at exactly 32 MiB, then reject a combined size one byte over. Assert results through the published interfaces. (Trace: FR-010, FR-018, FR-020)
+- [ ] P02 [US3] [assigned_to: Spec Steward] [effort: 1] Amend User Story 3 and FR-016 in `specs/001-ring-mcp-bridge/spec.md`, the media section of `contracts/mcp-tools.md` and the frame rule in `data-model.md`. Agents receive at most 1280 pixels on the longest edge. A larger still goes only to a service the owner approved for that camera (FR-020), through an item grant (FR-018). Both keep the camera's proportions. Log the amendment in `iterations/005/drift-log.md` with the owner's decisions of 27 and 28 December 2026. (Trace: FR-016, FR-018, FR-020, FR-047)
 
-- [X] V05 [US2] [US3] [US6] [assigned_to: Implementer] [effort: 2] In `bridge/test/`, reproduce persistent device-label lookup failure during delivery, a battery-cap-only edit missing from owner audit, and a valid camera-permission form larger than 4 KiB. For each, record the observed output, affected requirement and disposition in `iterations/004/quality/quality-evidence.md`. Route verified defects to RW. (Trace: FR-010, FR-020, FR-035, FR-039)
+- [ ] I01 [US3] [assigned_to: Implementer] [effort: 4] Adapt draft PR #2 (`c0b00f6`) in `bridge/src/connector/access/ring-partner/snapshot.ts` and `event-media.ts`, and carry separate agent and service variants through `bridge/src/core/managers/media/` and `bridge/src/core/access/media/`. Take the ratio from the selected lens only, respect a lower resolution hint, and after HTTP 400 retry once at a smaller size in the same proportions. Verify with synthetic circles, grids and fine lines for square, 16:9, 4:3 and unknown ratios, decoded at the receiver. Test an unapproved service, another camera, a revoked grant, the byte limit, and that a cached service image never reaches an agent. Start only after V03 passes locally. (Trace: FR-016, FR-018, FR-020, FR-021)
 
-## Rework and release review
+## Rework
 
-- [X] RW [assigned_to: Implementer] [effort: 5] For each accepted finding, commit the failing regression before its fix, rerun affected and full checks and obtain independent review of the changed tree. Link findings and reruns in `iterations/004/quality/quality-evidence.md`. Return work beyond the five-point reserve to the owner before changing scope. (Trace: FR-024, FR-028, FR-035, FR-046)
+- [ ] RW [US2] [US3] [assigned_to: Implementer] [effort: 3] For each accepted Codex finding, commit the failing regression before its fix in `bridge/test/`, rerun the affected and full checks, and return the changed tree to RV. Link findings and reruns in `iterations/005/quality/quality-evidence.md`. If the findings need more than three points, report the new total to the owner first. (Trace: FR-008, FR-011, FR-013, FR-016, FR-018, FR-020, FR-042, SC-002)
 
 ## Dependencies and acceptance
 
-1. RV has two checkpoints. Complete independent hardening review and cross the before-implement boundary before coding. D01 and D02 collect feasibility and measurement evidence. Protected in-call input may remain unavailable without blocking the private page.
-2. C01 establishes the command identity, storage and connector interface used by C02 and C03. Serialize edits to shared control paths. U01 may use synthetic rows while A01 builds the audit copy, provided their file ownership stays disjoint. Connect both to real manager interfaces for integration acceptance.
-3. V02 field observations can proceed independently of implementation. V03 requires the owner's restart window. V04 and V05 can use isolated fixtures. Record field waiting time separately from actual effort.
-4. RW uses the reserved five points. Bring fixes back through RV. Freeze scope before the final round. The Azure-first rollout checkpoint, a deployment decision, and owner-present authorization for each real alarm or light test remain separate. Automated tests use fakes.
+1. The first RV checkpoint and the owner's before-implement approval come before any product code.
+2. P01, then D01, R01, R02 and V03 in that order. The failing D01 results are committed before R01 changes any product file.
+3. P01 and P02 edit the same contract files, so they run one after the other. I01 needs both P02 and V03.
+4. H01 may run alongside D01 and R01, because it only adds tests under other folders. V02 reads existing records and may run at any time. V03, H01, V02 and RW take turns writing the quality evidence file.
+5. On 28 December 2026 the owner decided that if recovery outgrows its 22 points, iteration 005 is extended and the image work stays in it. Going above 42 points means reporting the new total to the owner first. Recovery, resilience and review are never cut to make room.
+6. All tests use simulated Ring interfaces and synthetic images. A pull request, merge, deployment, live Ring call, outage, device action or real photo needs the owner's separate authorization.
+7. The smallest useful delivery is P01, D01, R01, R02 and V03, followed by review.
+
+Two results stay open after local tests pass. The failed outage test (SC-002) needs a deployment and a retest with a real press. Whether Ring returns undistorted, more detailed stills, and whether recognition improves, needs a deployment and a live check.
 
 ## Bidirectional traceability
 
-Traceability check passed for all 13 plan IDs, 42 points and 60 links to 33 requirements and success criteria. Owners, story labels and estimates match the plan. Each checkbox maps its plan ID to requirements. The table reverses that mapping across the iteration scope.
+Traceability check passed for all 11 plan IDs, 42 points and 70 links to 24 requirements and success criteria. Requirements, owners and estimates match the plan. The table reverses the mapping for the iteration scope.
 
 | Requirement or criterion | Tasks |
 | --- | --- |
-| FR-008 | D02 |
-| FR-009 | V02 |
-| FR-010 | V04, V05 |
-| FR-011 | V03 |
-| FR-014 | D02 |
-| FR-018 | D02, V04 |
-| FR-020 | V04, V05 |
-| FR-022 | C01 |
-| FR-023 | C01, C02 |
-| FR-024 | RV, C01, C02, RW |
-| FR-025 | C01 |
-| FR-026 | D02, C01 |
-| FR-027 | D01, C03 |
-| FR-028 | RV, D01, C03, RW |
-| FR-030 | C02 |
-| FR-031 | U01 |
-| FR-035 | RV, C02, A01, V05, RW |
-| FR-036 | C01, U01 |
-| FR-039 | U01, V05 |
-| FR-040 | U01 |
-| FR-041 | C03, U01 |
-| FR-042 | V02, V03 |
-| FR-043 | A01, V02 |
-| FR-045 | C03 |
-| FR-046 | RV, C01, RW |
-| FR-047 | C01 |
-| SC-001 | D02, V02 |
-| SC-002 | V03 |
+| FR-008 | P01, D01, R01, V03, RW |
+| FR-009 | P01, R02, V03 |
+| FR-010 | R02, V02 |
+| FR-011 | RV, P01, D01, R02, V03, RW |
+| FR-012 | R02, H01 |
+| FR-013 | RV, P01, D01, R02, V03, RW |
+| FR-014 | R02, V02 |
+| FR-016 | RV, P02, I01, RW |
+| FR-018 | P02, I01, RW |
+| FR-020 | RV, P02, I01, RW |
+| FR-021 | I01 |
+| FR-034 | RV, R01 |
+| FR-035 | RV, H01 |
+| FR-036 | R01, V03 |
+| FR-042 | RV, D01, R01, R02, V03, H01, V02, RW |
+| FR-043 | H01, V02 |
+| FR-044 | H01 |
+| FR-045 | R01, H01 |
+| FR-046 | P01, R02, H01 |
+| FR-047 | P01, R02, P02 |
+| SC-001 | V02 |
+| SC-002 | RV, D01, V03, RW |
 | SC-003 | V02 |
-| SC-004 | C01, C02, C03 |
-| SC-009 | A01 |
 | SC-010 | V02 |
-| SC-011 | D02, V02 |
 
-Coverage here means planned verification. FR-045 covers local Disarm exclusion and gated controls. Full self-hosted onboarding and the broader shared-home field trial are proposed for 005. D02 measures the three inherited review questions before any production change. A field check remains open until its original pass condition is observed.
+Coverage here means planned verification. A field check stays open until its original pass condition is observed.
