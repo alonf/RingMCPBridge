@@ -20,9 +20,9 @@
 //   `health.history_incomplete`, and its progress stays where it was (K4). Each unpaired camera is a
 //   source of its own, so one that keeps failing does not hide another.
 // - **A gap of more than 24 hours** is not read in full. The household gets the same event, written
-//   together with the progress that leaves the gap behind. A read goes up to an hour further back
-//   when the last one came that far, so a few failed tries lose nothing. That counts from the first
-//   try, also when it failed.
+//   together with the progress that leaves the gap behind. A read starts a little before the end of
+//   the last complete one, up to an hour further back than that, so a few failed tries lose nothing.
+//   The time counts from the first try, also when it failed.
 import { createHash } from "node:crypto";
 import type { Clock } from "../../../utilities/clock/index.ts";
 import type { Logger } from "../../../utilities/logging/index.ts";
@@ -53,7 +53,7 @@ const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 /** How far back any history is read (FR-042). */
 export const HISTORY_WINDOW_MS = 24 * HOUR_MS;
-/** How much further back a read goes when tries failed meanwhile [P]. */
+/** How much older than the window a read may start, so that nothing falls between two reads [P]. */
 const RETRY_REACH_MS = HOUR_MS;
 /** How much of what was read already is read again, for recordings Ring listed late (K5) [P]. */
 export const HISTORY_OVERLAP_MS = 15 * MINUTE_MS;
@@ -388,18 +388,23 @@ export class Recovery {
   ): Promise<KindRead> {
     const { clock, outbox, step } = this.#parts;
     const { recordings } = outbox;
-    await step(() => recordings.startAt(link.route, kind, from, signal));
-    const previous = await recordings.scannedTo(link.route, kind, signal);
-    const last = previous ?? floor;
-    const isInReach = last < floor && last >= floor - RETRY_REACH_MS;
-    const since = isInReach ? last : Math.max(floor, last - HISTORY_OVERLAP_MS);
+    // Noted as if a read had ended there, so that this one and its retries begin at `from`.
+    const start = from + HISTORY_OVERLAP_MS;
+    await step(() => recordings.startAt(link.route, kind, start, signal));
+    const previous =
+      (await recordings.scannedTo(link.route, kind, signal)) ?? start;
+    const wanted = Math.max(link.activeSince, previous - HISTORY_OVERLAP_MS);
+    const isGap = wanted < floor - RETRY_REACH_MS;
+    const since = isGap ? floor : wanted;
     const read = await link.recordings(kind, since, signal);
+    // A read cut off by a stop is no failure of Ring's.
+    signal.throwIfAborted();
     const latest = clock.now() + CLOCK_TOLERANCE_MS;
     const past = read.recordings.filter(({ endedAt }) => endedAt <= latest);
     const isComplete =
       read.isComplete && past.length === read.recordings.length;
     const found = { ...read, recordings: past, isComplete };
-    return { kind, since, previous, found };
+    return { kind, since, previous, isGap, found };
   }
 
   // Stores what one read found. Resolves true when a recording from before the session is held.
@@ -415,11 +420,6 @@ export class Recovery {
     const recordings = found.recordings.filter(
       (recording) => recording.startedAt >= link.activeSince,
     );
-    const windowStart = startedAt - HISTORY_WINDOW_MS;
-    const isPastWindow =
-      found.isComplete &&
-      link.activeSince < windowStart &&
-      (read.previous ?? read.since) < read.since;
     // A running recording is read again when it has ended, unless it began before all that is read.
     const running = found.runningSince ?? startedAt;
     const readTo =
@@ -441,10 +441,11 @@ export class Recovery {
           kind,
           recordings,
           // An incomplete read moves nothing.
-          scannedTo: found.isComplete ? readTo : (read.previous ?? read.since),
-          gap: isPastWindow
-            ? incompleteHistoryReport(pair.locationId, this.#parts)
-            : undefined,
+          scannedTo: found.isComplete ? readTo : read.previous,
+          gap:
+            found.isComplete && read.isGap
+              ? incompleteHistoryReport(pair.locationId, this.#parts)
+              : undefined,
           unclear: () => incompleteHistoryReport(pair.locationId, this.#parts),
           holdAfter: startedAt - CALLBACK_LIVE_FOR_MS,
           hold: (recording) => this.#reference(link, typed(recording)),
@@ -592,6 +593,8 @@ interface KindWanted {
 interface KindRead {
   readonly kind: RecordingKind;
   readonly since: number;
-  readonly previous: number | undefined;
+  readonly previous: number;
+  /** What passed since the last complete read is more than this one could cover. */
+  readonly isGap: boolean;
   readonly found: RecordingRead;
 }

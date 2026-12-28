@@ -457,8 +457,8 @@ async function openRecordings(
 ): Promise<ReadonlyMap<string, OpenRecording>> {
   const open = new Map<string, OpenRecording>();
   const listed = new Set<string>();
-  for (const recording of widest(scan.recordings)) {
-    const { sourceId } = recording;
+  for (const item of widest(scan.recordings)) {
+    const { sourceId } = item;
     const key = keyOf([
       ...routeParts(scan.route),
       "history",
@@ -467,8 +467,9 @@ async function openRecordings(
     ]);
     listed.add(key);
     const seen = await observationOf(session, key, signal);
-    if (seen) await widenInterval(session, key, recording, signal);
+    if (seen) await widenInterval(session, key, item, signal);
     if (seen && !isOpen(seen)) continue;
+    const recording = seen ? widerOf(item, seen) : item;
     open.set(key, {
       recording,
       isTold: seen?.outcome === "ambiguous",
@@ -500,16 +501,23 @@ function widest(
 ): Iterable<OfficialRecording> {
   const found = new Map<string, OfficialRecording>();
   for (const recording of recordings) {
-    const { sourceId, startedAt, endedAt, lens } = recording;
+    const { sourceId } = recording;
     const other = found.get(sourceId) ?? recording;
-    found.set(sourceId, {
-      sourceId,
-      startedAt: Math.min(startedAt, other.startedAt),
-      endedAt: Math.max(endedAt, other.endedAt),
-      lens: lens ?? other.lens,
-    });
+    found.set(sourceId, widerOf(recording, other));
   }
   return found.values();
+}
+
+function widerOf(
+  recording: OfficialRecording,
+  other: Omit<OfficialRecording, "sourceId">,
+): OfficialRecording {
+  return {
+    sourceId: recording.sourceId,
+    startedAt: Math.min(recording.startedAt, other.startedAt),
+    endedAt: Math.max(recording.endedAt, other.endedAt),
+    lens: recording.lens ?? other.lens,
+  };
 }
 
 async function heldRecordings(
@@ -629,7 +637,7 @@ async function insertObservation(
          (source_key, source, route_key, kind, lens, started_at, ended_at, outcome, event_id, sub_type, expires_at)
        VALUES (@sourceKey, @source, @routeKey, @kind, @lens, @startedAt, @endedAt, @outcome, @eventId, @subType, @expiresAt)
        ON CONFLICT (source_key) DO UPDATE
-         SET outcome = excluded.outcome, event_id = excluded.event_id, sub_type = excluded.sub_type
+         SET outcome = excluded.outcome, event_id = excluded.event_id, sub_type = COALESCE(excluded.sub_type, sub_type)
          WHERE outcome IN ('ambiguous', 'held')`,
       {
         ...fields,
