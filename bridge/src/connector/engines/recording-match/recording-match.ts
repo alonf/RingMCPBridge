@@ -48,6 +48,45 @@ function covers(recording: RecordingSpan, trigger: Trigger): boolean {
   );
 }
 
+/** How many of the callbacks can have a recording of their own at the same time. */
+function placeable(
+  triggers: readonly Trigger[],
+  recordings: readonly RecordingSpan[],
+): number {
+  const holders = new Map<string, Trigger>();
+  const place = (trigger: Trigger, tried: Set<string>): boolean =>
+    recordings.some((recording) => {
+      if (tried.has(recording.key) || !covers(recording, trigger)) return false;
+      tried.add(recording.key);
+      const holder = holders.get(recording.key);
+      if (holder && !place(holder, tried)) return false;
+      holders.set(recording.key, trigger);
+      return true;
+    });
+  return triggers.filter((trigger) => place(trigger, new Set())).length;
+}
+
+/**
+ * The published recordings a new callback may belong to. Each recording stands for one press only.
+ * `waiting` are the callbacks that fitted several of these recordings and were assigned to none:
+ * each still needs one. No recording is left when the callback is a further press.
+ */
+export function recordingsFor(
+  callback: Trigger,
+  recordings: readonly RecordingSpan[],
+  waiting: readonly Trigger[],
+): readonly string[] {
+  const before = placeable(waiting, recordings);
+  const takesNoOther = ({ key }: RecordingSpan) => {
+    const others = recordings.filter((other) => other.key !== key);
+    return placeable(waiting, others) === before;
+  };
+  return recordings
+    .filter((recording) => covers(recording, callback))
+    .filter(takesNoOther)
+    .map(({ key }) => key);
+}
+
 export function matchRecordings(
   recordings: readonly RecordingSpan[],
   triggers: readonly Trigger[],

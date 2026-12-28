@@ -12,6 +12,9 @@
 //   event's row is written, so an event in the outbox always has its private reference.
 // - **A published event never changes.** A later callback or a revised recording updates only the
 //   observation.
+// - **A recording published from history stands for one press.** A callback that fits several of
+//   them is assigned to none, but it still takes one. When none is left for a callback, it is a
+//   further press and becomes an event.
 import { createHash } from "node:crypto";
 import type {
   QueryLayer,
@@ -19,7 +22,10 @@ import type {
   SqlSession,
   SqlStatement,
 } from "../../../utilities/query-layer/index.ts";
-import { matchRecordings } from "../../engines/recording-match/index.ts";
+import {
+  matchRecordings,
+  recordingsFor,
+} from "../../engines/recording-match/index.ts";
 import {
   insertEvent,
   isWaiting,
@@ -63,7 +69,7 @@ export interface CallbackObservation {
  * - `written`: a press or motion the home did not have, now in the outbox;
  * - `known`: the same callback again;
  * - `matched`: a recording already published from history, so nothing is sent;
- * - `ambiguous`: it fits several recordings already published, so nothing is sent.
+ * - `ambiguous`: it is one of several recordings already published, so nothing is sent.
  */
 export type CallbackOutcome = "written" | "known" | "matched" | "ambiguous";
 
@@ -176,12 +182,18 @@ export class RecordingJournal {
       if (await observationOf(session, observation.sourceKey, signal)) {
         return "known";
       }
-      const [found, ...others] = await unansweredRecordings(
+      const { recordings, waiting } = await unanswered(
         session,
         observation,
         signal,
       );
-      if (others.length > 0) {
+      const options = recordingsFor(
+        { key: observation.sourceKey, at, lens },
+        recordings,
+        waiting,
+      );
+      const found = recordings.find((r) => r.key === options[0]);
+      if (options.length > 1) {
         await insertObservation(
           session,
           { ...observation, outcome: "ambiguous", eventId: undefined },
@@ -236,7 +248,7 @@ export class RecordingJournal {
           key,
           ...recording,
         })),
-        triggers.map((t) => ({ key: t.sourceKey, at: t.startedAt, ...t })),
+        triggers,
       );
       const save = (
         key: string,
@@ -402,28 +414,40 @@ async function observationOf(
   return row === undefined ? undefined : observationIn(row);
 }
 
-// Recordings published from history that cover the callback and have no callback of their own.
-async function unansweredRecordings(
+// The recordings published from history without a callback of their own, and the callbacks that
+// fitted several of them.
+async function unanswered(
   session: SqlSession,
-  callback: Pick<NewObservation, "routeKey" | "kind" | "startedAt" | "lens">,
+  scope: Pick<NewObservation, "routeKey" | "kind">,
   signal: AbortSignal,
-): Promise<readonly Observation[]> {
-  const { routeKey, kind, startedAt, lens } = callback;
-  const rows = await session.all(
+) {
+  const { routeKey, kind } = scope;
+  const recordings = await session.all(
     statement(
       `SELECT ${COLUMNS} FROM source_observation AS recording
        WHERE route_key = @routeKey AND kind = @kind AND outcome = 'published'
-         AND started_at <= @at AND ended_at >= @at
-         AND (lens IS NULL OR @lens IS NULL OR lens = @lens)
          AND NOT EXISTS (SELECT 1 FROM source_observation AS answer
            WHERE answer.route_key = @routeKey AND answer.kind = @kind
              AND answer.recording_key = recording.source_key)
        ORDER BY started_at`,
-      { routeKey, kind, at: startedAt, lens: lens ?? null },
+      { routeKey, kind },
     ),
     signal,
   );
-  return rows.map(observationIn);
+  const waiting = await session.all(
+    statement(
+      `SELECT ${COLUMNS} FROM source_observation
+       WHERE route_key = @routeKey AND kind = @kind AND outcome = 'ambiguous'
+         AND source = 'callback'
+       ORDER BY started_at`,
+      { routeKey, kind },
+    ),
+    signal,
+  );
+  return {
+    recordings: recordings.map(spanIn),
+    waiting: waiting.map(triggerIn),
+  };
 }
 
 // Callbacks that became an event and belong to no recording yet.
@@ -431,7 +455,7 @@ async function freeCallbacks(
   session: SqlSession,
   scope: Pick<NewObservation, "routeKey" | "kind">,
   signal: AbortSignal,
-): Promise<readonly Observation[]> {
+) {
   const rows = await session.all(
     statement(
       `SELECT ${COLUMNS} FROM source_observation
@@ -440,7 +464,7 @@ async function freeCallbacks(
     ),
     signal,
   );
-  return rows.map(observationIn);
+  return rows.map(triggerIn);
 }
 
 // Only an ambiguous recording is ever saved again, once a later callback explains it.
@@ -528,6 +552,17 @@ function observationIn(row: SqlRow): Observation {
     eventId: textIn(row.event_id),
     recordingKey: textIn(row.recording_key),
   };
+}
+
+// The same as the matching engine reads it.
+function spanIn(row: SqlRow) {
+  const observation = observationIn(row);
+  return { ...observation, key: observation.sourceKey };
+}
+
+function triggerIn(row: SqlRow) {
+  const span = spanIn(row);
+  return { ...span, at: span.startedAt };
 }
 
 function isOutcome(value: unknown): value is Outcome {

@@ -2,7 +2,7 @@
 // recordings in Ring's official history. Its only entry point (CD4). Pure; the Outbox Store calls
 // it inside the transaction that records the result.
 
-export { matchRecordings } from "./recording-match.ts";
+export { matchRecordings, recordingsFor } from "./recording-match.ts";
 export type {
   RecordingMatches,
   RecordingSpan,

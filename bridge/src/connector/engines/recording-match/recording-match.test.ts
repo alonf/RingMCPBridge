@@ -1,7 +1,7 @@
 // The Recording Match engine (iteration 005, R01; K1, K18): Ring's own rule, and what it does when
 // recordings overlap.
 import { describe, expect, it } from "vitest";
-import { matchRecordings } from "./index.ts";
+import { matchRecordings, recordingsFor } from "./index.ts";
 import type { RecordingSpan, Trigger } from "./index.ts";
 
 function span(
@@ -24,6 +24,29 @@ function result(
   const { matched, ...rest } = matchRecordings(recordings, triggers);
   return { matched: Object.fromEntries(matched), ...rest };
 }
+
+describe("recordingsFor", () => {
+  const recordings = [span("a", 100, 130), span("b", 120, 150)];
+
+  it.each([
+    ["both, when nothing waits", 125, [], ["a", "b"]],
+    ["both, when another still finds one", 125, [122], ["a", "b"]],
+    ["none, when the others need both", 125, [122, 123], []],
+    ["the one that no other needs", 105, [122], ["a"]],
+    ["none outside the recordings", 99, [], []],
+    [
+      "the one it falls into, beside a callback with no recording",
+      105,
+      [500],
+      ["a"],
+    ],
+  ])("gives %s", (_title, at, waiting, expected) => {
+    const others = waiting.map((w) => press(String(w), w));
+    expect(recordingsFor(press("new", at), recordings, others)).toEqual(
+      expected,
+    );
+  });
+});
 
 describe("matchRecordings", () => {
   it.each([

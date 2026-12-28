@@ -3,8 +3,10 @@
 //
 // - **Every page.** The read follows `links.next` on the same host and path until Ring gives none,
 //   or until the pages are past the time asked. A page can be empty and still have a next one.
-// - **One bad row** never fails a page. The read reports it, so that nobody takes the read for a
-//   complete one.
+// - **Order.** Ring documents its rows as newest first. The read stops early only after two pages
+//   have shown that order between them, and never once a page broke it.
+// - **One bad row** never fails a page, and neither does a recording that ends before it starts.
+//   The read reports it, so that nobody takes the read for a complete one.
 // - Ring lists a recording once it has ended. A row without an end is still running.
 import { z } from "zod";
 import type { RecordingCallback } from "./camera-callback.ts";
@@ -92,18 +94,23 @@ export async function readRecordings(
   const { api, deviceId, kind, since } = history;
   const rows: HistoryRow[] = [];
   let unreadable = 0;
+  let order: PageOrder = {};
   let next: URL | undefined = new URL(
     `${api}/history/devices/${encodeURIComponent(deviceId)}/events?event_types=${kind}`,
   );
   for (let page = 0; next && page < MAX_PAGES; page += 1) {
     const answer = await readPage(next, request);
     const parsed = answer.data.map((row) => historyRow.safeParse(row));
-    const readable = parsed.flatMap((row) => (row.success ? [row.data] : []));
+    const readable = parsed.flatMap((row) =>
+      row.success && !isReversed(row.data) ? [row.data] : [],
+    );
     unreadable += parsed.length - readable.length;
     rows.push(...readable);
-    next = isPast(readable, since)
-      ? undefined
-      : nextPage(next, answer.links?.next);
+    order = orderAfter(order, readable);
+    next =
+      order.isShown && isPast(readable, since)
+        ? undefined
+        : nextPage(next, answer.links?.next);
   }
   const ours = rows.filter(
     ({ attributes, relationships }) =>
@@ -152,15 +159,41 @@ function nextPage(
   return next;
 }
 
-// Whether the pages after this one are older than the time asked. Only a page that runs from new
-// to old can say so.
-function isPast(rows: readonly HistoryRow[], since: number): boolean {
+/** Whether the pages so far run from new to old: not known until two pages had rows. */
+interface PageOrder {
+  readonly isShown?: boolean;
+  /** The start of the last row so far. */
+  readonly oldest?: number | undefined;
+}
+
+function orderAfter(
+  { isShown, oldest }: PageOrder,
+  rows: readonly HistoryRow[],
+): PageOrder {
+  if (rows.length === 0) return { isShown, oldest };
   const starts = rows.map(({ attributes }) => attributes.start);
   const isNewestFirst = starts.every(
-    (start, n) => n === 0 || start <= (starts[n - 1] ?? start),
+    (start, n) => start <= (starts[n - 1] ?? oldest ?? start),
   );
-  const last = rows.at(-1)?.attributes;
-  return isNewestFirst && last?.end != null && last.end < since;
+  return {
+    isShown:
+      isNewestFirst &&
+      isShown !== false &&
+      (oldest === undefined ? isShown : true),
+    oldest: starts.at(-1),
+  };
+}
+
+// Whether the whole page is older than the time asked. In a known order, the later ones are too.
+function isPast(rows: readonly HistoryRow[], since: number): boolean {
+  return (
+    rows.length > 0 &&
+    rows.every(({ attributes: { end } }) => end != null && end < since)
+  );
+}
+
+function isReversed({ attributes: { start, end } }: HistoryRow): boolean {
+  return end != null && end < start;
 }
 
 function recordingIn(row: HistoryRow, since: number): RecordingRow[] {
