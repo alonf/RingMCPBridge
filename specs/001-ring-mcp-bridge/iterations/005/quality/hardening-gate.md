@@ -5,11 +5,11 @@
 **Feature Ref**: `specs/001-ring-mcp-bridge/spec.md`
 **Iteration Ref**: `specs/001-ring-mcp-bridge/iterations/005`
 **Requested Review Class**: `strongest-available`
-**Effective Review Class**: `(pending hardening review)`
+**Effective Review Class**: `independent host, default model of codex-cli 0.180.0, class not attested`
 **Overall Verdict**: `ready`
 **Approval Ref**: `—`
-**Reviewed By**: Codex, first checkpoint in progress, not signed off
-**Reviewed At**: 2026-12-27T13:18:49Z
+**Reviewed By**: Codex, first checkpoint signed off. Round 1 reviewed `f5c9568`, and three read-only checks covered the corrections
+**Reviewed At**: 2026-12-28T01:59:04Z
 
 <!--
   Concern Review schema (validator-enforced):
@@ -62,11 +62,11 @@ The five rows above summarize these. Each hazard was read from the code at `42ac
 | K11 | A history motion row may lack the person subtype that sets priority and household rules. | Recover paired motion as well as presses. Use the subtype when Ring gives it. Otherwise store plain motion and never claim a person. If a rule would drop either plain motion or a person there, drop the event and count it, so a missing subtype never bypasses a rule. | P01, R02 | A person recording without a subtype gives plain motion. With a subtype it keeps its priority. With a rule that hides people, neither is stored. |
 | K12 | The core saves the recovery summary first and pushes it afterwards. A restart between the two loses the push, because the repeated marker is already recorded as done. | Save the pending push in the same transaction as the summary. Clear it only when each subscription has accepted it or finally failed, not when it is handed to the queue. Finish it after a restart under the same event ID. | R02 | Stop the core after the save, and again after the hand-over but before the webhook answers. Expect the push to arrive under one event ID. |
 | K13 | On reconnect the home sends waiting events before its inventory. A late event from a household the core does not know yet is stored but never joins a summary. | Establish the household before accepting its late events, or hold them until it is known. | R02 | A new household has a press waiting at reconnect. Expect it in one summary. |
-| K14 | New events wait behind an unacknowledged recovery marker, and nothing sends them when the acknowledgement arrives. A live press can wait for the next 10-second tick. The first resend can also slip from 10 to 20 seconds. | Order recovery members against their own marker only. Keep part of the 50-event send window for live events [P: 10]. Send waiting work as soon as an acknowledgement arrives. Time the first resend from the actual write. | R02 | Lose the marker's acknowledgement, then press. Repeat with 50 unacknowledged recovery events. Expect the live push within the SC-001 limit. |
+| K14 | New events wait behind an unacknowledged recovery marker, and nothing sends them when the acknowledgement arrives. A live press can wait for the next 10-second tick. The first resend can also slip from 10 to 20 seconds. | Order recovery members against their own marker only. Allow at most 40 unacknowledged recovery events, so that 10 of the 50 send slots are always free for live events [P]. A full window left by the previous version is cleared when a new session marks all events unsent. Send waiting work as soon as an acknowledgement arrives. Time the first resend from the actual write. | R02 | Lose the marker's acknowledgement, then press. Repeat with 100 waiting recovery events, of which 40 are sent and unacknowledged, and after an upgrade that left 50 in flight. Expect the live push within the SC-001 limit. |
 | K15 | Calls to Ring's official API do not pass through the shared limiter that FR-026 requires. A history scan would add load outside it. | Send official history, household and media calls through the shared limiter. Work for a live callback goes to the front of the queue. If it cannot finish within 4 seconds [P], answer 503 so that Ring retries, because Ring stops waiting after 5 seconds. Background reads run in short, limited steps. | R02 | Two callbacks arrive during a scan. Expect no overlap beyond the limit and no delayed alert. |
 | K16 | For an unpaired camera, a history entry with only `event_id` is dropped, and one that appears after the scan is skipped for good. | Accept both ID fields. Use the same overlap and follow-up scans as K5. Never call a scan complete when a row could not be read. | R02 | Both cases on an unpaired camera. Expect each press once. |
 | K17 | A still larger than 1280 pixels is accepted when Ring ignores the requested size. Any registered agent with media rights can also be a receiver, so nothing separates an agent from an external service. | Let the owner mark a receiver as an external service, with "agent" as the default. Carry the still's variant through the link, the cache, the grant and the download, and check the decoded size at each delivery. Treat an oversized cached still as a service variant. | P02, I01 | Ring returns 1920 by 1080. An approved agent that opens the service's item link must not receive it at that size. |
-| K18 | Pre-roll video moves a recording's start earlier after the bridge has used it. | Update the stored interval under the same history ID. Never move a callback that is already matched, never merge two presses and never reach back before the current link. | R01, R02 | Move the start so that it covers an earlier press. Expect both presses and unchanged IDs. |
+| K18 | Pre-roll video moves a recording's start earlier after the bridge has used it. | Update the interval in the private record at home, under the same history ID. The published estimate and interval never change. Never move a callback that is already matched, never merge two presses and never reach back before the current link. | R01, R02 | Move the start so that it covers an earlier press. Expect both presses and unchanged IDs. |
 
 ### Scope chosen by the owner
 
@@ -97,7 +97,7 @@ An outage that answers 5xx or times out behaves differently. Ring then retries a
 
 ### Size
 
-The controls need more work than the 42 points first approved. The Implementer first proposed 46 and then 51. The Reviewer estimated 65 for the full scope. The owner chose the reduced scope at 53, which is the Implementer's estimate based on the Reviewer's numbers.
+The controls need more work than the 42 points first approved. The Implementer first proposed 46 and then 51. The Reviewer estimated 65 for the full scope. The owner chose the reduced scope at 53, which is the Implementer's estimate based on the Reviewer's numbers. The Reviewer then estimated 57 for that scope, with R02 at 13 instead of 9 and every other task unchanged. The Implementer accepts 57. The plan, the task list and the limit stay at 53 until the owner approves 57 with `before-implement`.
 
 | Task | First plan | Full scope | Chosen scope |
 | --- | ---: | ---: | ---: |
@@ -135,7 +135,11 @@ Codex reviewed `f5c9568` in run `run-20261228-005145139-fd4c28e4` and reported 2
 
 ### Follow-up check
 
-Codex then read the revised hazards without changing files and without using a Specrew review round. Its answer was "not ready". It asked for clearer rules on earlier callbacks, batch closing, durable delivery, live priority, missing subtypes, service identity, correction lookup and all-in-one coverage. K1, K2, K4, K6, K11, K12, K14, K15, K17 and K18 now contain those rules. The owner's scope choice removed correction lookup and all-in-one push from this iteration. Codex checks the gate again on that basis.
+Codex then read the revised hazards without changing files and without using a Specrew review round. Its answer was "not ready". It asked for clearer rules on earlier callbacks, batch closing, durable delivery, live priority, missing subtypes, service identity, correction lookup and all-in-one coverage. K1, K2, K4, K6, K11, K12, K14, K15, K17 and K18 now contain those rules. The owner's scope choice removed correction lookup and all-in-one push from this iteration.
+
+The next check closed seven of the nine gaps. Codex asked for a fixed limit on recovery events (K14), for the home to own the record of a late callback (R02), and for a decision on size. It also found four wording conflicts. The first two points and the conflicts are corrected. Codex left the timing thresholds, the batch fields and the service marking to P01 and P02, which come before the code they affect.
+
+The last check found every point resolved and answered "GATE: READY". It treats the size as settled once the owner approves 57 and the limit, plan and task list are raised before any code.
 
 ### Existing defects outside this iteration
 
@@ -154,4 +158,4 @@ H01 tests overlapping alerts and the audit, and records these defects as failed 
 
 ## Notes
 
-The computed verdict reflects coverage of the five concerns at planning time only. The displayed date records scaffold creation. Codex has reviewed the gate and has not signed it off. Its sign-off and the owner's approval are still required before implementation. All five runtime checks remain outstanding. No exception or implementation authorization is claimed.
+The computed verdict reflects coverage of the five concerns at planning time only. Codex signed off the design controls and has not approved any code. The three follow-up checks ran outside the Specrew review rounds, so Specrew's own record shows only round 1 with its findings. The owner's approval is still required before implementation. All five runtime checks remain outstanding. No exception or implementation authorization is claimed.

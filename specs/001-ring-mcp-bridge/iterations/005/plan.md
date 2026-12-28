@@ -25,7 +25,7 @@ Recover a known HIGH doorbell press across core downtime and a dropped home link
 
 The [16 December test](../004/quality/quality-evidence.md) recovered six LOW rows, sequences 13663 through 13668, and their summary 13669. The 09:03:44 UTC HIGH press was missing. The 09:27:08 UTC press was a separate successful live event. The 13:10:05 UTC callback remains uncorrelated. V03 failed SC-002 and remains unaccepted. The cause and the first availability of history metadata are unknown. The tested doorbell is an officially paired camera. For such a camera the connector takes motion and doorbell presses only from the signed callback and skips them in the community push feed and in history catch-up (`#usesCallback` in `bridge/src/connector/managers/ingest/ingest.ts`). A callback lost during core downtime therefore has no second source today. V02 has missing measurements, a separate evidence gap.
 
-**Capacity** — Recovery has first claim on 22 points. Reserve 5 for operational resilience, 3 for V02 and 6 for recovery review and rework. On 28 December 2026 the owner chose to use the remaining 6 for [still-image quality](design-analysis.md#conditional-still-image-amendment): 1 for P02, 4 for I01 and 1 more for RV. The plan has no spare points.
+**Capacity** — The plan approved first gave recovery 22 points, which the increase below replaces. Reserve 5 for operational resilience, 3 for V02 and 6 for recovery review and rework. On 28 December 2026 the owner chose to use the remaining 6 for [still-image quality](design-analysis.md#conditional-still-image-amendment): 1 for P02, 4 for I01 and 1 more for RV. The plan has no spare points.
 
 **Increase to 53** — The hardening review found more recovery work than 22 points can hold. On 28 December 2026 the owner chose the reduced scope at 53 points over the full scope at 65. The [estimate](quality/hardening-gate.md#size) gives recovery 30 points: P01 2, D01 4, R01 7, R02 9 and V03 8. Image work gets 8, and P02 and I01 cover the service boundary found in the review. The limit in `.specrew/iteration-config.yml` changed from 42 to 53.
 
@@ -61,7 +61,7 @@ The [16 December test](../004/quality/quality-evidence.md) recovered six LOW row
 
 ## Concurrency Rationale
 
-Start with P01 and D01. Preserve both failing controls before changing ingest. R01 precedes R02 because matching and scan checkpoints share the same transaction. Serialize schema and link changes. V03 exercises the integrated path after R02. P02 may be written alongside P01. I01 follows V03. H01 may prepare isolated faults in parallel with D01. V02 may inventory retained evidence independently. Coordinate writes to the evidence register. RV checks design controls before implementation and verifies V03 and RW independently afterward. No execution begins at this planning stop.
+Start with P01 and D01. Preserve both failing controls before changing ingest. R01 precedes R02 because matching and scan checkpoints share the same transaction. Serialize schema and link changes. V03 exercises the integrated path after R02. P02 follows P01, because both edit the same contract files. I01 follows V03. H01 may prepare isolated faults in parallel with D01. V02 may inventory retained evidence independently. Coordinate writes to the evidence register. RV checks design controls before implementation and verifies V03 and RW independently afterward. No execution begins at this planning stop.
 
 ## Phase Baseline
 
