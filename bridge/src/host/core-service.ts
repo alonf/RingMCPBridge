@@ -203,6 +203,7 @@ export async function startCoreService(
   await keys.start();
 
   const deliveryKey = new DeliveryKeySource({ secrets: resources.secrets });
+  const eventLog = new EventLog({ clock });
   const delivery = new Delivery({
     subscriptions: new SubscriptionsStore({ store, key: deliveryKey, clock }),
     transport:
@@ -235,13 +236,20 @@ export async function startCoreService(
             ...(device.room === undefined ? {} : { room: device.room }),
           };
     },
+    pushFinished: (eventId, signal) =>
+      store.transaction(
+        (session) => eventLog.pushFinished(session, eventId, signal),
+        signal,
+      ),
     clock,
     logger,
   });
   core.events.subscribe("event.stored", (stored) => {
     delivery.eventStored(stored);
   });
-  const eventLog = new EventLog({ clock });
+  core.events.subscribe("event.push_due", (stored) => {
+    delivery.eventStored(stored);
+  });
   const downloads = new DownloadLifetime();
   const media =
     core.media &&

@@ -203,6 +203,7 @@ export class EventManager implements EventIntake {
             signal,
           ),
       );
+      await this.#placeLateEvents(signal);
       if (inventory.session_id === session.session_id) {
         await this.#ownInventoryStored(inventory.snapshot_version, signal);
       }
@@ -474,7 +475,13 @@ export class EventManager implements EventIntake {
                 signal,
                 batch.ownership,
               );
-              if (written) result.push(written);
+              if (!written) continue;
+              await this.#options.eventLog.keepPush(
+                sql,
+                record.event_id,
+                signal,
+              );
+              result.push({ ...written, pushKept: true });
             }
             return result;
           }, signal),
@@ -482,6 +489,47 @@ export class EventManager implements EventIntake {
       for (const item of summaries)
         this.#options.events.publish("event.stored", item);
     });
+  }
+
+  // A home sends its waiting events before its inventory. The late events of a household that was
+  // not known yet join the recovery now, before the batch's marker closes it (K13).
+  async #placeLateEvents(signal: AbortSignal): Promise<void> {
+    const { eventLog, state, store } = this.#options;
+    await this.#guard(signal, "The late events could not be placed.", () =>
+      store.transaction(async (sql) => {
+        for (const id of await eventLog.unplacedLocations(sql, signal)) {
+          const location = await state.locationIn(sql, id, signal);
+          if (location)
+            await eventLog.placeForRecovery(
+              sql,
+              id,
+              location.ownership,
+              signal,
+            );
+        }
+      }, signal),
+    );
+  }
+
+  // Offers Delivery again what a restart or an unreachable database left unsent (K12).
+  async #resumePushes(signal: AbortSignal): Promise<void> {
+    const { eventLog, events, state, store } = this.#options;
+    const due = await store.transaction(async (sql) => {
+      const messages: EventStored[] = [];
+      for (const event of await eventLog.pendingPushes(sql, signal)) {
+        const id = event.location_id;
+        const location = await state.locationIn(sql, id, signal);
+        messages.push({
+          event,
+          epoch: await eventLog.epoch(sql, id, signal),
+          shared: location?.ownership === "shared",
+          action: "push",
+          pushKept: true,
+        });
+      }
+      return messages;
+    }, signal);
+    for (const message of due) events.publish("event.push_due", message);
   }
 
   async #systemEvent(
@@ -851,6 +899,7 @@ export class EventManager implements EventIntake {
         await this.#options.eventLog.purgeBefore(sql, cutoff, signal);
         await this.#options.audit.purgeEventsBefore(sql, cutoff, signal);
       }, signal);
+      await this.#resumePushes(signal);
     });
   }
 

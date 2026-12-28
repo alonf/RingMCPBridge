@@ -132,6 +132,7 @@ type Changes = Partial<{
   summary: string;
   ringKind: string;
   occurred_at: number;
+  data: Readonly<Record<string, unknown>>;
 }>;
 
 async function store(
@@ -156,6 +157,7 @@ async function store(
           ...(changes.ringKind
             ? { data: { ring_kind: changes.ringKind } }
             : {}),
+          ...(changes.data && { data: changes.data }),
           summary: changes.summary ?? `Event ${id}`,
           late: changes.late ?? false,
         },
@@ -186,6 +188,22 @@ async function rejection(work: Promise<unknown>): Promise<InquiryError> {
   }
   return error;
 }
+
+it("marks an estimated time with its recording, and shows nothing of the home's batch (P01)", async () => {
+  const t = await harness();
+  const recording = {
+    started_at: "2026-11-07T08:59:56Z",
+    ended_at: "2026-11-07T09:00:25Z",
+  };
+  const recovery = { batch_id: "internal" };
+  await store(t, "exact", { data: { recovery } });
+  await store(t, "estimated", { data: { recovery, recording } });
+  const reply = await t.inquiry.getEvents({ limit: 10 }, AGENT_A, never);
+  const [exact, estimated] = reply.data.events;
+  expect(exact).not.toHaveProperty("time_estimated");
+  expect(estimated).toMatchObject({ time_estimated: true, recording });
+  expect(JSON.stringify(reply)).not.toContain("internal");
+});
 
 it("reports motion inside the requested window and household, with unknown occupancy when empty", async () => {
   const other = { ...HOME, location_id: "other", ownership: "shared" as const };

@@ -80,6 +80,21 @@ export function armNoticeOf(event: Pick<EventRecord, "kind" | "data">) {
   return armNoticeData.safeParse(event.data).data;
 }
 
+const estimatedTime = z.object({
+  recording: z.object({
+    started_at: z.iso.datetime(),
+    ended_at: z.iso.datetime(),
+  }),
+});
+
+/**
+ * The recording's interval, for an event known only from Ring's recording history: its time is
+ * then an estimate (iteration 005, P01).
+ */
+export function estimatedRecordingOf(event: Pick<EventRecord, "data">) {
+  return estimatedTime.safeParse(event.data).data?.recording;
+}
+
 /** An event as the log holds it. */
 export interface StoredEvent extends EventRecord {
   readonly recovered?: z.infer<typeof RECOVERED_DETAIL>;
@@ -146,6 +161,16 @@ const RECOVERED_DETAIL = z.object({
   seq_to: z.int().positive(),
 });
 const DATA = z.record(z.string(), z.unknown());
+/**
+ * A batch ends within minutes. A late event stored longer ago lost its marker: the home was rolled
+ * back, or its outbox file was lost. The next marker closes it.
+ */
+const ORPHANED_AFTER_MS = 3_600_000;
+/** After a day a recovery summary is history to read, not news to push. */
+const PUSH_KEPT_MS = 86_400_000;
+/** The waiting late events a marker closes. */
+const CLOSED_BY_MARKER = `recovery_pending IS NOT NULL AND (recovery_batch IS NULL OR recovery_batch=@marker
+  OR recovery_batch IN (SELECT marker_id FROM recovery_marker) OR stored_at < @orphanedBefore)`;
 
 const SELECT_PLACE =
   "SELECT location_id, seq FROM event WHERE event_id = @event_id";
@@ -347,25 +372,124 @@ export class EventLog {
       },
       signal,
     );
-  }
-
-  async markForRecovery(
-    session: SqlSession,
-    eventId: string,
-    ownership: "owned" | "shared",
-    signal: AbortSignal,
-  ): Promise<void> {
     await session.run(
       {
-        sql: "UPDATE event SET recovery_pending=@ownership WHERE event_id=@eventId",
-        params: { eventId, ownership },
+        sql: "DELETE FROM pending_push WHERE created_at < @cutoff",
+        params: { cutoff: Math.max(cutoff, this.#clock.now() - PUSH_KEPT_MS) },
       },
       signal,
     );
   }
 
-  /** Claim the pending batch and its marker in the caller's transaction. On a retry the old
-   * marker must never consume newly arrived events. Group only events eligible for notification. */
+  /**
+   * Makes a late event wait for its batch's marker. One whose household is not known yet waits
+   * until `placeForRecovery` names the household's ownership (K13).
+   */
+  async markForRecovery(
+    session: SqlSession,
+    eventId: string,
+    recovery: {
+      readonly ownership: "owned" | "shared" | undefined;
+      readonly batchId: string | undefined;
+    },
+    signal: AbortSignal,
+  ): Promise<void> {
+    const { ownership, batchId } = recovery;
+    await session.run(
+      {
+        sql: "UPDATE event SET recovery_pending=@ownership, recovery_batch=@batchId, recovery_unplaced=@unplaced WHERE event_id=@eventId",
+        params: {
+          eventId,
+          ownership: ownership ?? null,
+          batchId: batchId ?? null,
+          unplaced: ownership === undefined ? 1 : null,
+        },
+      },
+      signal,
+    );
+  }
+
+  /** The households with late events that came before the household itself. */
+  async unplacedLocations(
+    session: SqlSession,
+    signal: AbortSignal,
+  ): Promise<readonly string[]> {
+    const rows = await session.all(
+      {
+        sql: "SELECT DISTINCT location_id FROM event WHERE recovery_unplaced IS NOT NULL",
+        params: {},
+      },
+      signal,
+    );
+    return rows.map((row) => String(row.location_id));
+  }
+
+  /** The household is known now: its late events join the recovery. */
+  async placeForRecovery(
+    session: SqlSession,
+    locationId: string,
+    ownership: "owned" | "shared",
+    signal: AbortSignal,
+  ): Promise<void> {
+    await session.run(
+      {
+        sql: "UPDATE event SET recovery_pending=@ownership, recovery_unplaced=NULL WHERE location_id=@locationId AND recovery_unplaced IS NOT NULL",
+        params: { locationId, ownership },
+      },
+      signal,
+    );
+  }
+
+  /** Keeps a stored event's push until it has finished, so a restart does not lose it (K12). */
+  async keepPush(
+    session: SqlSession,
+    eventId: string,
+    signal: AbortSignal,
+  ): Promise<void> {
+    await session.run(
+      {
+        sql: "INSERT INTO pending_push(event_id,created_at) VALUES(@eventId,@now)",
+        params: { eventId, now: this.#clock.now() },
+      },
+      signal,
+    );
+  }
+
+  async pushFinished(
+    session: SqlSession,
+    eventId: string,
+    signal: AbortSignal,
+  ): Promise<void> {
+    await session.run(
+      {
+        sql: "DELETE FROM pending_push WHERE event_id=@eventId",
+        params: { eventId },
+      },
+      signal,
+    );
+  }
+
+  /** The stored events whose push has not finished, oldest first. */
+  async pendingPushes(
+    session: SqlSession,
+    signal: AbortSignal,
+  ): Promise<readonly StoredEvent[]> {
+    const columns = EVENT_COLUMNS.map((column) => "e." + column).join(", ");
+    const rows = await session.all(
+      {
+        sql: `SELECT ${columns} FROM event AS e JOIN pending_push AS p ON p.event_id=e.event_id ORDER BY p.created_at, e.seq`,
+        params: {},
+      },
+      signal,
+    );
+    return rows.map(storedEvent);
+  }
+
+  /**
+   * Closes one batch and records its marker, in the caller's transaction. It takes the late events
+   * of this batch, those without a batch, and those whose own marker has passed or was lost. It
+   * never takes an event of a batch that is still open (K4). A repeated marker takes nothing.
+   */
   async finishRecovery(
     session: SqlSession,
     marker: string,
@@ -379,20 +503,24 @@ export class EventLog {
       signal,
     );
     if (receipt) return [];
+    const params = {
+      marker,
+      orphanedBefore: this.#clock.now() - ORPHANED_AFTER_MS,
+    };
     const rows = await session.all(
       {
         sql: `SELECT location_id, recovery_pending AS ownership, COUNT(*) AS total, MIN(occurred_at) AS oldest,
       MAX(occurred_at) AS newest, MIN(seq) AS seq_from, MAX(seq) AS seq_to,
       MAX(CASE priority WHEN 'HIGH' THEN 2 WHEN 'MEDIUM' THEN 1 ELSE 0 END) AS rank_value
-      FROM event WHERE recovery_pending IS NOT NULL GROUP BY location_id, recovery_pending`,
-        params: {},
+      FROM event WHERE ${CLOSED_BY_MARKER} GROUP BY location_id, recovery_pending`,
+        params,
       },
       signal,
     );
     await session.run(
       {
-        sql: "UPDATE event SET recovery_pending=NULL WHERE recovery_pending IS NOT NULL",
-        params: {},
+        sql: `UPDATE event SET recovery_pending=NULL WHERE ${CLOSED_BY_MARKER}`,
+        params,
       },
       signal,
     );

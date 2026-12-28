@@ -48,7 +48,7 @@ import {
   eventAction,
   type EventRule,
 } from "../../../utilities/config/index.ts";
-import type { Clock } from "../../../utilities/clock/index.ts";
+import type { Cancel, Clock } from "../../../utilities/clock/index.ts";
 import { formatUtc } from "../../../utilities/clock/index.ts";
 import type {
   LinkConnection,
@@ -154,6 +154,8 @@ interface LatestView {
 
 /** How many due messages one step sends, one at a time, before another step continues. */
 const SEND_BATCH = 100;
+/** A resend that is due already waits this long, so a link that takes nothing is not hammered. */
+const MIN_RESEND_WAIT_MS = 1_000;
 
 // A change Ring reports has no caller to cancel it; Ingest's own writes run to the end.
 const UNCANCELLED = new AbortController().signal;
@@ -202,6 +204,10 @@ export class Ingest {
   // True from a session's start until its "everything is due again" step is done: nothing is sent
   // meanwhile, so a send step queued before the session cannot overtake older unacked messages.
   #sessionStarting = false;
+  // Whether a send step waits its turn already: it covers every change until it runs.
+  #sendQueued = false;
+  #stopped = false;
+  #cancelResend: Cancel = () => undefined;
 
   constructor(options: IngestOptions) {
     this.#paired = options.pairedCameras ?? [];
@@ -227,6 +233,8 @@ export class Ingest {
   async stop(): Promise<void> {
     this.#stopWatching?.();
     this.#stopWatching = undefined;
+    this.#stopped = true;
+    this.#cancelResend();
     await this.flush();
   }
 
@@ -276,7 +284,10 @@ export class Ingest {
       });
     } catch (error) {
       this.#outboxFailed("ingest_ack_not_recorded", error);
+      return;
     }
+    // The ack may have made room in the window, or freed the marker that waited for it (K14).
+    this.#continueSending();
   }
 
   /**
@@ -362,7 +373,7 @@ export class Ingest {
       );
     });
     this.#lastRingEventAt = now;
-    this.#continueSending(UNCANCELLED);
+    this.#continueSending();
   }
 
   /**
@@ -844,10 +855,28 @@ export class Ingest {
   // own failure is logged here; anything else passes to the caller.
   async #sendDueSafely(signal: AbortSignal): Promise<void> {
     try {
-      await this.#step(() => this.#sendDue(signal));
+      await this.#step(async () => {
+        await this.#sendDue(signal);
+        await this.#timeResend(signal);
+      });
     } catch (error) {
       this.#outboxFailed("ingest_not_sent", error);
     }
+  }
+
+  // What is not acked goes again when its own wait ends. The 10 s tick alone would send it up to
+  // 10 s later (K14).
+  async #timeResend(signal: AbortSignal): Promise<void> {
+    this.#cancelResend();
+    if (this.#stopped || this.#link.current === undefined) return;
+    const dueAt = await this.#outbox.nextResendAt(signal);
+    if (dueAt === undefined) return;
+    this.#cancelResend = this.#clock.schedule(
+      Math.max(MIN_RESEND_WAIT_MS, dueAt - this.#clock.now()),
+      () => {
+        this.#continueSending();
+      },
+    );
   }
 
   // One message at a time: each is taken from the outbox, and so stamped as sent, only when the
@@ -877,7 +906,7 @@ export class Ingest {
       }
       await this.#outbox.markWritten(item.messageId, signal);
     }
-    this.#continueSending(signal);
+    this.#continueSending();
   }
 
   // The events due, within the outbox's window, before any state message: an event's own body is
@@ -902,8 +931,14 @@ export class Ingest {
     return "sent";
   }
 
-  #continueSending(signal: AbortSignal): void {
-    this.#sendDueSafely(signal).catch((error: unknown) => {
+  #continueSending(): void {
+    if (this.#sendQueued) return;
+    this.#sendQueued = true;
+    void this.#step(() => {
+      this.#sendQueued = false;
+      return Promise.resolve();
+    });
+    this.#sendDueSafely(UNCANCELLED).catch((error: unknown) => {
       this.#count("internal");
       this.#logger.error("ingest_not_sent", { error_code: "internal" }, error);
     });

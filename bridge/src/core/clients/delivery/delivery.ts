@@ -18,8 +18,9 @@
 // - **At least once, while the process runs.** A failed send is tried again with the same event
 //   id, signed again each time, after 1, 2, 4 and 8 seconds; never after 410 or 413, and 410 ends
 //   the subscription. An event committed just before the core stops is not sent after it restarts:
-//   the client reads it with `get_events` (T052), and delivery state that survives restarts comes
-//   with T051.
+//   the client reads it with `get_events` (T052). A recovery summary is the exception, because it
+//   stands for events nobody was told about: its push is saved with it and offered again each
+//   minute until it has finished (K12).
 // - **The payload** is the Public Contract's event, whose Ring text is marked untrusted in the
 //   event type's payload schema (FR-033). The webhook's id is the event id, so a client drops
 //   repeats.
@@ -30,7 +31,10 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { eventShape, recoveredSummary } from "../../../contract/index.ts";
 import type { BridgeEvent } from "../../../contract/index.ts";
-import { armNoticeOf } from "../../access/event-log/index.ts";
+import {
+  armNoticeOf,
+  estimatedRecordingOf,
+} from "../../access/event-log/index.ts";
 import type { StoredEvent } from "../../access/event-log/index.ts";
 import {
   subscriptionId,
@@ -160,6 +164,11 @@ export interface DeliveryOptions {
     clientId: string,
     signal: AbortSignal,
   ) => Promise<boolean>;
+  /** Takes the end of a kept push: each subscription accepted it or finally failed (K12). */
+  readonly pushFinished?: (
+    eventId: string,
+    signal: AbortSignal,
+  ) => Promise<void>;
   readonly clock: Clock;
   readonly logger: Logger;
 }
@@ -170,6 +179,8 @@ export interface StoredEventMessage {
   readonly shared?: boolean;
   readonly event: StoredEvent;
   readonly epoch: number;
+  /** The push is saved, and offered again until `pushFinished` reports it. */
+  readonly pushKept?: true;
 }
 
 const CHALLENGE_ANSWER = z.looseObject({ challenge: z.string() });
@@ -199,6 +210,8 @@ export class Delivery {
   readonly #hosts: ReadonlySet<string>;
   readonly #stopping = new AbortController();
   readonly #inFlight = new Set<Promise<void>>();
+  // The kept pushes being sent now, by event id: one offered again meanwhile is left alone.
+  readonly #keptInFlight = new Set<string>();
   readonly #eventType: EventTypeDescription;
   readonly #listeners = new Map<
     (event: BridgeEvent) => void,
@@ -321,13 +334,31 @@ export class Delivery {
     ) {
       return;
     }
-    this.#track(
+    const deliver = () =>
       this.#deliverEvent(
         event,
         message.shared === true,
         message.action === "push" || PUSHED.has(event.priority),
-      ),
-    );
+      );
+    if (message.pushKept !== true) {
+      this.#track(deliver());
+    } else if (!this.#keptInFlight.has(event.event_id)) {
+      this.#track(this.#deliverKept(event.event_id, deliver));
+    }
+  }
+
+  // A push cut off by a stop, or by a database it could not read, stays saved.
+  async #deliverKept(
+    eventId: string,
+    deliver: () => Promise<boolean>,
+  ): Promise<void> {
+    this.#keptInFlight.add(eventId);
+    try {
+      if ((await deliver()) && !this.#stopping.signal.aborted)
+        await this.#options.pushFinished?.(eventId, this.#stopping.signal);
+    } finally {
+      this.#keptInFlight.delete(eventId);
+    }
   }
 
   /** A single bounded attempt per mediator. A stream write has no remote acknowledgement. */
@@ -415,10 +446,12 @@ export class Delivery {
     await Promise.allSettled([...this.#inFlight]);
   }
 
-  #track(work: Promise<void>): void {
-    const tracked = work.catch((error: unknown) => {
-      this.#logger.error("delivery_failed", undefined, error);
-    });
+  #track(work: Promise<unknown>): void {
+    const tracked = work
+      .then(() => undefined)
+      .catch((error: unknown) => {
+        this.#logger.error("delivery_failed", undefined, error);
+      });
     this.#inFlight.add(tracked);
     void tracked.finally(() => {
       this.#inFlight.delete(tracked);
@@ -502,11 +535,12 @@ export class Delivery {
     );
   }
 
+  // False when it could not read what it needs, so that nobody can say the push is finished.
   async #deliverEvent(
     event: StoredEvent,
     sharedAtIngest: boolean,
     fallback: boolean,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const signal = this.#stopping.signal;
     const mayPush = () =>
       this.#options.pushedFrom(
@@ -525,7 +559,7 @@ export class Delivery {
             location_id: event.location_id,
             outcome: "location_not_pushed",
           });
-          return undefined;
+          return "not_pushed" as const;
         }
         try {
           const label =
@@ -542,9 +576,10 @@ export class Delivery {
         }
       },
     );
-    if (!context || signal.aborted) return;
+    if (!context || signal.aborted) return false;
+    if (context === "not_pushed") return true;
     const payload = this.#payload(event, context.label);
-    if (!payload) return;
+    if (!payload) return true;
     // Start both paths independently and keep the event in flight until both finish.
     const streams = Promise.all(
       Array.from(this.#listeners, async ([listener, registration]) => {
@@ -583,7 +618,12 @@ export class Delivery {
       }),
     );
     try {
-      await this.#deliverWebhooks(event, payload.body, fallback, mayPush);
+      return await this.#deliverWebhooks(
+        event,
+        payload.body,
+        fallback,
+        mayPush,
+      );
     } finally {
       await streams;
     }
@@ -594,7 +634,7 @@ export class Delivery {
     body: string,
     fallback: boolean,
     mayPush: () => Promise<boolean>,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const subscriptions = await this.#retryLookup(
       event,
       "subscriptions",
@@ -606,12 +646,13 @@ export class Delivery {
         );
       },
     );
-    if (subscriptions === undefined) return;
+    if (subscriptions === undefined) return false;
     await Promise.allSettled(
       subscriptions.map((subscription) =>
         this.#deliverTo(subscription, event, body, fallback, mayPush),
       ),
     );
+    return true;
   }
 
   // Retry only the failed read. A retry never repeats a stream hint or a webhook send.
@@ -646,6 +687,7 @@ export class Delivery {
     label: DeviceLabel | undefined,
   ): { data: BridgeEvent; body: string } | undefined {
     const control = armNoticeOf(event);
+    const recording = estimatedRecordingOf(event);
     const data: BridgeEvent = {
       ...(control && { control }),
       event_id: event.event_id,
@@ -660,6 +702,7 @@ export class Delivery {
         : {}),
       summary: event.summary,
       late: event.late,
+      ...(recording && { time_estimated: true as const, recording }),
       ...(event.device_id === undefined || label === undefined
         ? {}
         : {
@@ -837,7 +880,10 @@ export class Delivery {
         ...fields,
         outcome: "accepted",
         http_status: status,
-        delay_ms: this.#options.clock.now() - event.occurred_at,
+        // An estimated time measures nothing (P01).
+        ...(estimatedRecordingOf(event) === undefined && {
+          delay_ms: this.#options.clock.now() - event.occurred_at,
+        }),
       });
       return "done";
     }

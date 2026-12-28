@@ -15,6 +15,7 @@
 import { formatInTimeZone, formatUtc } from "../../../utilities/clock/index.ts";
 import {
   armNoticeOf,
+  estimatedRecordingOf,
   MAX_EVENTS_PER_READ,
 } from "../../access/event-log/index.ts";
 import type { EventLog, StoredEvent } from "../../access/event-log/index.ts";
@@ -54,6 +55,8 @@ export interface InquiryEvent {
   };
   readonly summary: string;
   readonly late?: true;
+  readonly time_estimated?: true;
+  readonly recording?: NonNullable<ReturnType<typeof estimatedRecordingOf>>;
   readonly recovered?: NonNullable<StoredEvent["recovered"]>;
   readonly ring_kind?: string;
 }
@@ -300,6 +303,7 @@ async function toEvent(
     row.device_id === undefined ? undefined : await deviceLabel(row.device_id);
   const ringKind = row.data?.ring_kind;
   const control = armNoticeOf(row);
+  const recording = estimatedRecordingOf(row);
   return {
     event_id: row.event_id,
     seq: row.seq,
@@ -323,6 +327,7 @@ async function toEvent(
     ...(row.recovered && { recovered: row.recovered }),
     summary: row.summary,
     ...(row.late ? { late: true as const } : {}),
+    ...(recording && { time_estimated: true as const, recording }),
     ...(row.kind === "ring.other" && typeof ringKind === "string"
       ? { ring_kind: ringKind }
       : {}),

@@ -16,16 +16,16 @@ In all-in-one mode (A) there is no link: Ring Access calls Execute in process, a
 
 ## Transport and identity
 
-| Rule | Source |
-|---|---|
-| One WebSocket over TLS (WSS), dialed out from home. No inbound ports at home; no Azure Web PubSub or Relay | IA D1, AC B6, AC P7 |
-| One duplex session: events up, commands down, replies correlated | IA D3 |
-| The core proves itself with its TLS certificate | IA §Auth per boundary (4), SC2 |
-| The connector proves itself at every hello by signing a fresh challenge with its own key pair, made at home. It gets no OAuth token | SC2 |
-| One connector per Ring account: a new enrollment revokes the old key | AC B7, SC2, FR-032 |
-| Both ends use the Link transport utility. It knows frame types, versions and priority only, never Ring or bridge words. The Host owns its lifetime, one instance per process | CD X2 |
-| In the core, Connector Link receives events, state messages and heartbeats, and checks the hello. Ring Access sends commands and correlates replies. At home, Core Link does both | CD X2, CD map v3 |
-| Frame encoding and framing belong to the Link transport. The wire encoding is not recorded | CD X2 |
+| Rule                                                                                                                                                                              | Source                         |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
+| One WebSocket over TLS (WSS), dialed out from home. No inbound ports at home; no Azure Web PubSub or Relay                                                                        | IA D1, AC B6, AC P7            |
+| One duplex session: events up, commands down, replies correlated                                                                                                                  | IA D3                          |
+| The core proves itself with its TLS certificate                                                                                                                                   | IA §Auth per boundary (4), SC2 |
+| The connector proves itself at every hello by signing a fresh challenge with its own key pair, made at home. It gets no OAuth token                                               | SC2                            |
+| One connector per Ring account: a new enrollment revokes the old key                                                                                                              | AC B7, SC2, FR-032             |
+| Both ends use the Link transport utility. It knows frame types, versions and priority only, never Ring or bridge words. The Host owns its lifetime, one instance per process      | CD X2                          |
+| In the core, Connector Link receives events, state messages and heartbeats, and checks the hello. Ring Access sends commands and correlates replies. At home, Core Link does both | CD X2, CD map v3               |
+| Frame encoding and framing belong to the Link transport. The wire encoding is not recorded                                                                                        | CD X2                          |
 
 ## Versioning
 
@@ -40,24 +40,24 @@ In all-in-one mode (A) there is no link: Ring Access calls Execute in process, a
 
 ## Frames
 
-| Frame | Direction | Purpose | Fields | Through the outbox | Declared by | Iteration | Source |
-|---|---|---|---|---|---|---|---|
-| `enroll` [P] | home to core | "enroll me": asks to be trusted | `public_key`, `code` (the code the connector printed) [P names] | no | Connector Link | 001 | SC2 |
-| `enrolled` [P] | core to home | the owner approved; older keys are revoked | `key_id` [P] | - | Core Link | 001 | SC2 |
-| `hello` | home to core | opens a session | `version`, `key_id`, `connector_version`, `session_id` [P names] | no | Connector Link | 001 | IA D2, SC2, OR2 |
-| `challenge` [P] | core to home | a fresh challenge for this session | `nonce` [P] | - | Core Link | 001 | SC2 |
-| `challenge_response` [P] | home to core | the challenge signed with the connector's private key | `signature` [P] | no | Connector Link | 001 | SC2 |
-| `hello_ok` [P] | core to home | the session is accepted at a version | `version` [P] | - | Core Link | 001 | IA D2 |
-| `event` (`EventMessage`) | home to core | one normalized event | see "EventMessage" | yes | Connector Link | 002 | CD4, IA D7 |
-| `inventory` [P] | home to core | a full snapshot of the locations, devices and device state | see "Device inventory and state" | yes | Connector Link | 001 | PT-30 |
-| `device_state` [P] | home to core | one device's state changed | see "Device inventory and state" | yes | Connector Link | 001 | PT-30 |
-| `inventory_request` [P] | core to home | asks the home for a fresh `inventory` | `request_id` [P] | - | Core Link | 001 | PT-30 |
-| `catchup_done` [P] | home to core | one recovery batch is finished (005; before that, the whole catch-up) | `message_id` [P], which is the batch ID from 005 | yes | Connector Link | 002 | CD-A4, PT-07 |
-| `ack` [P] | core to home | the message is committed; the outbox may clear it | `message_id` [P] (an event's `message_id` is its `event_id`) | - | Core Link | 001 | AC B10, DS4, OR §journey |
-| `heartbeat` [P] | home to core | every 15 s; the home's health summary | Ring session, push, outbox depth, the event backlog (`event_backlog`: the count and the oldest's age, T044), the inventory owed after a version (`inventory_owed_after`, DRIFT-001-38), last Ring event, error counts [P names] | no | Connector Link | 001 | OR §journey, OR1, OR5 |
-| `cmd` (`CommandMessage`) | core to home | one command, sent once | see "CommandMessage" | - | Core Link | 003 | IA D8 step 7, CD4 |
-| `result` | home to core | the command's outcome | `command_id`, `outcome`, `alarm_mode` (D8: "mode"), `as_of`, `error_code` [P] | not recorded | not named; the CD4 receiver rule points to Ring Access | 003 | IA D8 step 10 |
-| `media_chunk` [P] | home to core | capture bytes, in small chunks | `command_id`, `index`, `final`, the bytes [P] | no | not named | 003 | CD X2 |
+| Frame                    | Direction    | Purpose                                                               | Fields                                                                                                                                                                                                                          | Through the outbox | Declared by                                            | Iteration | Source                   |
+| ------------------------ | ------------ | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ | ------------------------------------------------------ | --------- | ------------------------ |
+| `enroll` [P]             | home to core | "enroll me": asks to be trusted                                       | `public_key`, `code` (the code the connector printed) [P names]                                                                                                                                                                 | no                 | Connector Link                                         | 001       | SC2                      |
+| `enrolled` [P]           | core to home | the owner approved; older keys are revoked                            | `key_id` [P]                                                                                                                                                                                                                    | -                  | Core Link                                              | 001       | SC2                      |
+| `hello`                  | home to core | opens a session                                                       | `version`, `key_id`, `connector_version`, `session_id` [P names]                                                                                                                                                                | no                 | Connector Link                                         | 001       | IA D2, SC2, OR2          |
+| `challenge` [P]          | core to home | a fresh challenge for this session                                    | `nonce` [P]                                                                                                                                                                                                                     | -                  | Core Link                                              | 001       | SC2                      |
+| `challenge_response` [P] | home to core | the challenge signed with the connector's private key                 | `signature` [P]                                                                                                                                                                                                                 | no                 | Connector Link                                         | 001       | SC2                      |
+| `hello_ok` [P]           | core to home | the session is accepted at a version                                  | `version` [P]                                                                                                                                                                                                                   | -                  | Core Link                                              | 001       | IA D2                    |
+| `event` (`EventMessage`) | home to core | one normalized event                                                  | see "EventMessage"                                                                                                                                                                                                              | yes                | Connector Link                                         | 002       | CD4, IA D7               |
+| `inventory` [P]          | home to core | a full snapshot of the locations, devices and device state            | see "Device inventory and state"                                                                                                                                                                                                | yes                | Connector Link                                         | 001       | PT-30                    |
+| `device_state` [P]       | home to core | one device's state changed                                            | see "Device inventory and state"                                                                                                                                                                                                | yes                | Connector Link                                         | 001       | PT-30                    |
+| `inventory_request` [P]  | core to home | asks the home for a fresh `inventory`                                 | `request_id` [P]                                                                                                                                                                                                                | -                  | Core Link                                              | 001       | PT-30                    |
+| `catchup_done` [P]       | home to core | one recovery batch is finished (005; before that, the whole catch-up) | `message_id` [P], which is the batch ID from 005                                                                                                                                                                                | yes                | Connector Link                                         | 002       | CD-A4, PT-07             |
+| `ack` [P]                | core to home | the message is committed; the outbox may clear it                     | `message_id` [P] (an event's `message_id` is its `event_id`)                                                                                                                                                                    | -                  | Core Link                                              | 001       | AC B10, DS4, OR §journey |
+| `heartbeat` [P]          | home to core | every 15 s; the home's health summary                                 | Ring session, push, outbox depth, the event backlog (`event_backlog`: the count and the oldest's age, T044), the inventory owed after a version (`inventory_owed_after`, DRIFT-001-38), last Ring event, error counts [P names] | no                 | Connector Link                                         | 001       | OR §journey, OR1, OR5    |
+| `cmd` (`CommandMessage`) | core to home | one command, sent once                                                | see "CommandMessage"                                                                                                                                                                                                            | -                  | Core Link                                              | 003       | IA D8 step 7, CD4        |
+| `result`                 | home to core | the command's outcome                                                 | `command_id`, `outcome`, `alarm_mode` (D8: "mode"), `as_of`, `error_code` [P]                                                                                                                                                   | not recorded       | not named; the CD4 receiver rule points to Ring Access | 003       | IA D8 step 10            |
+| `media_chunk` [P]        | home to core | capture bytes, in small chunks                                        | `command_id`, `index`, `final`, the bytes [P]                                                                                                                                                                                   | no                 | not named                                              | 003       | CD X2                    |
 
 "Through the outbox" means the message is written to the Outbox Store first, sent at least once, resent after 10 s without an `ack`, and cleared only on its `ack` (AC B10, OR5, PT-07, PT-30).
 
@@ -88,11 +88,11 @@ Iteration 005 (P01). Both ends refuse a message with a field they do not know, a
 
 **In the event's `data`:**
 
-| Field | Type | Meaning |
-|---|---|---|
-| `recovery.batch_id` | UUID | the recovery batch that was open when the home wrote the event |
-| `recovery.delayed` | `true`, or absent | Ring's signed callback reached the home more than 3 minutes after the press or motion |
-| `recording.started_at`, `recording.ended_at` | UTC times | the recording's interval from Ring's official history. Present only when `occurred_at` is an estimate |
+| Field                                        | Type              | Meaning                                                                                               |
+| -------------------------------------------- | ----------------- | ----------------------------------------------------------------------------------------------------- |
+| `recovery.batch_id`                          | UUID              | the recovery batch that was open when the home wrote the event                                        |
+| `recovery.delayed`                           | `true`, or absent | Ring's signed callback reached the home more than 3 minutes after the press or motion                 |
+| `recording.started_at`, `recording.ended_at` | UTC times         | the recording's interval from Ring's official history. Present only when `occurred_at` is an estimate |
 
 **Exact and estimated time.** `occurred_at` is exact when it comes from a signed callback, a community push or community history. Ring's official history gives only the recording's interval. For an event known only from there, `occurred_at` is the start of the recording and `data.recording` is present. Pre-roll video can move that start before the real press. The home never presents it as exact, and the summary text ends with "(time estimated)". A callback that arrives later changes neither the time nor the interval.
 
@@ -106,46 +106,47 @@ The 3 minutes apply only to signed callbacks of paired cameras. They keep Ring's
 
 **Batches.** The home keeps at most one batch open and saves its ID in the outbox file.
 
-- A batch opens with each new session and with the first recovered or delayed event. Each event the home writes while it is open carries its ID.
-- The home ends the batch with `catchup_done`, whose `message_id` is the batch ID. It does so when every history read the batch depends on has succeeded and no evidence is held back.
+- A batch opens with each new session, with the first recovered or delayed event, and with each hourly history read. The hourly batch closes events that became late on an open link, for example while the core could not write. Each event the home writes while a batch is open carries its ID.
+- The home ends the batch with `catchup_done`, whose `message_id` is the batch ID. It does so when a session is open, every history read the batch depends on has succeeded, and an inventory read in this session is in the outbox. The core therefore knows each household before the marker arrives.
+- A recording that is held back and ended before the current session opened also keeps the batch open. A newer one does not, because on a busy camera there is always one. It goes into a later batch.
 - A failed history read keeps the batch open, and the home tries again with a growing wait.
 - After 15 minutes of failures, or when the account link is gone, the home writes a `health.history_incomplete` event for each affected household and then ends the batch. It keeps its place in the history, so a later read continues from there. What that read finds goes into a new batch.
-- While no session is open, the batch stays open. A later scan that finds nothing opens no batch and sends no marker.
+- While no session is open, the batch stays open. An empty batch gives no summary.
 
-**What the core does with the marker.** In one transaction it closes the late events that carry this batch ID and those that carry none. The second group holds events that waited at home for more than 2 minutes, and everything from a previous connector. It never closes the events of another batch. Each household with closed events gets one `bridge.events_recovered`. A repeated marker changes nothing.
+**What the core does with the marker.** In one transaction it closes the late events that carry this batch ID and those that carry none. The second group holds events that waited at home for more than 2 minutes, and everything from a previous connector. It never closes the events of another batch that may still be open. A late event stored more than an hour ago has lost its marker, for example after a connector rollback, and the next marker closes it. Each household with closed events gets one `bridge.events_recovered`. A repeated marker changes nothing.
 
 **Sending order.** A marker goes out after the acks of all events written before it. New events do not wait for a marker or for its ack.
 
 **Limits on evidence** (the numbers proposed in the 005 hardening gate):
 
-| Rule | Value |
-|---|---|
-| Hold evidence found only in history while the link is up, so that a callback still on its way stays live | until 3 minutes after the recording ends |
-| Reread before the last complete read, because Ring lists an event only after it ends | 15 minutes |
-| Repeat the read after a reconnect | until 15 minutes after it |
-| Oldest history read | the latest of 24 hours ago, the current account link and the pairing's `activeFrom` |
-| Tolerated difference when a callback is ahead of the home clock | 60 seconds |
-| Unacked recovery events at one time, out of the 50 events in flight | 40 |
-| Longest wait for a callback before the home answers 503 so that Ring retries | 4 seconds |
+| Rule                                                                                                     | Value                                                                               |
+| -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| Hold evidence found only in history while the link is up, so that a callback still on its way stays live | until 3 minutes after the recording ends                                            |
+| Reread before the last complete read, because Ring lists an event only after it ends                     | 15 minutes                                                                          |
+| Repeat the read after a reconnect                                                                        | until 15 minutes after it                                                           |
+| Oldest history read                                                                                      | the latest of 24 hours ago, the current account link and the pairing's `activeFrom` |
+| Tolerated difference when a callback is ahead of the home clock                                          | 60 seconds                                                                          |
+| Unacked recovery events at one time, out of the 50 events in flight                                      | 40                                                                                  |
+| Longest wait for a callback before the home answers 503 so that Ring retries                             | 4 seconds                                                                           |
 
 **Official motion without a subtype.** The home stores plain motion and never claims a person. If a household rule would drop either plain motion or a person there, it drops the event and counts it.
 
 **Mixed versions.**
 
-| Connector | Core | Result |
-|---|---|---|
-| previous | 005 | Events carry no batch ID, so each marker closes all late events that have none, as before. |
-| 005 | previous (after a rollback) | The core stores `data` without reading it. History events are late as before and keep the estimate in their summary text. A marker closes every waiting late event, so one outage can give more than one summary. A delayed callback is pushed as live, as before. |
-| rolled back to previous | 005 | Waiting messages were written in accepted shapes and are sent as they are. |
+| Connector               | Core                        | Result                                                                                                                                                                                                                                                             |
+| ----------------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| previous                | 005                         | Events carry no batch ID, so each marker closes all late events that have none, as before.                                                                                                                                                                         |
+| 005                     | previous (after a rollback) | The core stores `data` without reading it. History events are late as before and keep the estimate in their summary text. A marker closes every waiting late event, so one outage can give more than one summary. A delayed callback is pushed as live, as before. |
+| rolled back to previous | 005                         | Waiting messages were written in accepted shapes and are sent as they are.                                                                                                                                                                                         |
 
 ### Device inventory and state
 
 These two messages fill the core's State (PT-30).
 
-| Message | When it is sent | Fields [P names] |
-|---|---|---|
-| `inventory` | on every session start, after the catch-up (from 002), on `inventory_request`, when a location's alarm mode changes, because no other message carries a location (DRIFT-001-19), and from a fresh read after Ring reports an alarm device added or removed (DRIFT-001-41) | `message_id`; `snapshot_version` [P]; `session_id` [P], present when the Ring read the inventory carries began in a session still open as it is written; `locations` (each: `location_id`, `name`, `time_zone`, `alarm_mode`, `ownership`, `as_of`, `state_version`); `devices` (each: `device_id`, `location_id`, `name`, `type`, `room`, `battery_pct`, `battery_low`, `power_mode`, `online`, `state`, `as_of`, `state_version`) |
-| `device_state` | when one device's state changes without an event | `message_id`, and the device's full current entry: the same fields as a device in `inventory` (`device_id`, `location_id`, `name`, `type`, `room`, `battery_pct`, `battery_low`, `power_mode`, `online`, `state`, `as_of`, `state_version`) |
+| Message        | When it is sent                                                                                                                                                                                                                                                           | Fields [P names]                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `inventory`    | on every session start, after the catch-up (from 002), on `inventory_request`, when a location's alarm mode changes, because no other message carries a location (DRIFT-001-19), and from a fresh read after Ring reports an alarm device added or removed (DRIFT-001-41) | `message_id`; `snapshot_version` [P]; `session_id` [P], present when the Ring read the inventory carries began in a session still open as it is written; `locations` (each: `location_id`, `name`, `time_zone`, `alarm_mode`, `ownership`, `as_of`, `state_version`); `devices` (each: `device_id`, `location_id`, `name`, `type`, `room`, `battery_pct`, `battery_low`, `power_mode`, `online`, `state`, `as_of`, `state_version`) |
+| `device_state` | when one device's state changes without an event                                                                                                                                                                                                                          | `message_id`, and the device's full current entry: the same fields as a device in `inventory` (`device_id`, `location_id`, `name`, `type`, `room`, `battery_pct`, `battery_low`, `power_mode`, `online`, `state`, `as_of`, `state_version`)                                                                                                                                                                                         |
 
 Rules:
 
@@ -290,11 +291,11 @@ Sources: SC2, FR-032, US6 scenario 1, UX U4. How long a pending request lives is
 
 ## Ordering, priority and guarantees
 
-| Rule | Source |
-|---|---|
-| Events, `inventory`, `device_state` and `catchup_done`: at least once, through the outbox; events deduped by `event_id`, state applied latest-wins by `state_version` | IA D4, AC B10, PT-07, PT-30 |
-| Commands: at most once; never re-sent after a drop; each `command_id` runs once at home | IA §Rules surfaced 1, IA D8 step 8 |
-| Sending order: commands, events, state messages and heartbeats before media chunks | CD X2 |
-| A command's reply and the event it causes arrive in the order the home sent them (one session) | CD X2 |
-| Correlation: `event_id` end to end; `request_id`, `command_id` and `client_id` carried in link messages; a connector session id on every log line | OR2 |
-| Never on the link: the Ring token, push credentials or Ring's session hardware ID (the "device ID" of SC4, not a sensor's `device_id`). Connector logs stay at home | AC B5, SC4, FR-032, OR1 |
+| Rule                                                                                                                                                                  | Source                             |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
+| Events, `inventory`, `device_state` and `catchup_done`: at least once, through the outbox; events deduped by `event_id`, state applied latest-wins by `state_version` | IA D4, AC B10, PT-07, PT-30        |
+| Commands: at most once; never re-sent after a drop; each `command_id` runs once at home                                                                               | IA §Rules surfaced 1, IA D8 step 8 |
+| Sending order: commands, events, state messages and heartbeats before media chunks                                                                                    | CD X2                              |
+| A command's reply and the event it causes arrive in the order the home sent them (one session)                                                                        | CD X2                              |
+| Correlation: `event_id` end to end; `request_id`, `command_id` and `client_id` carried in link messages; a connector session id on every log line                     | OR2                                |
+| Never on the link: the Ring token, push credentials or Ring's session hardware ID (the "device ID" of SC4, not a sensor's `device_id`). Connector logs stay at home   | AC B5, SC4, FR-032, OR1            |

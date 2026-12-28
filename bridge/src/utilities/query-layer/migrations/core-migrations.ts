@@ -21,6 +21,7 @@ import { MEDIA_DENIAL_REASON } from "./0018-media-denial-reason.ts";
 import { OWNER_MEDIA_BATTERY_CAP } from "./0019-owner-media-battery-cap.ts";
 import { AUDIT_INTEGRITY } from "./0025-audit-integrity.ts";
 import { AUDIT_RESUME } from "./0027-audit-resume.ts";
+import { RECOVERY_BATCHES } from "./0028-recovery-batches.ts";
 import { AUDIT_COPY_GAP } from "./0026-audit-copy-gap.ts";
 import { OWNER_CONTROLS } from "./0024-owner-controls.ts";
 import { ARM_NOTICES } from "./0023-arm-notices.ts";
@@ -57,4 +58,5 @@ export const CORE_MIGRATIONS: readonly Migration[] = [
   AUDIT_INTEGRITY,
   AUDIT_COPY_GAP,
   AUDIT_RESUME,
+  RECOVERY_BATCHES,
 ];

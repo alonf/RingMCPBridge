@@ -49,6 +49,10 @@ export const RESEND_AFTER_MS = 10_000;
 
 /** The most events sent and not yet acked at one time: the send window (T043) [P]. */
 export const EVENT_WINDOW = 50;
+/** How many of them may be recovery events, so that a live press always finds room (K14) [P]. */
+export const RECOVERY_WINDOW = 40;
+/** After this the core stores an event as late, so it is no longer live (PT-25). */
+const LIVE_FOR_MS = 120_000;
 /** An event's first wait for its ack before it is sent again. */
 export const EVENT_RESEND_FIRST_MS = 10_000;
 /** The longest an event waits between two sends: the wait doubles up to this. */
@@ -122,12 +126,10 @@ const KNOWN_KINDS: ReadonlySet<string> = new Set<OutboxKind>([
 
 // A row of a kind this release does not know (a newer release wrote it, then was rolled back) stays
 // in place: it is counted in the depth but never sent by this code (code N-1 on schema N, DS5).
-// A marker closes only the events before it. It waits for their acks; following events wait
-// for its own ack. Inventory may still pass either barrier, including during a reconnect.
+// A marker waits for the acks of the events before it. Nothing waits for a marker: the core closes
+// a batch by its ID, so a live press may overtake a marker whose ack was lost (K14).
 const IS_KNOWN_KIND = `(kind IN ('inventory','device_state','control_receipt') OR (kind = 'catchup_done' AND NOT EXISTS
   (SELECT 1 FROM outbox AS older WHERE older.seq < outbox.seq AND older.kind IN ('event','catchup_done'))))`;
-const BEFORE_MARKER =
-  "NOT EXISTS (SELECT 1 FROM outbox AS marker WHERE marker.kind='catchup_done' AND marker.seq < outbox.seq)";
 const IS_DUE = "(sent_at IS NULL OR sent_at <= @cutoff)";
 
 const READ_LAST_VERSION =
@@ -145,9 +147,15 @@ const COUNT_MESSAGES = "SELECT COUNT(*) AS depth FROM outbox";
 
 const SELECT_EVENTS_TO_RESEND =
   "SELECT seq, message_id, body, attempts FROM outbox WHERE kind = 'event' AND sent_at IS NOT NULL AND due_at <= @now ORDER BY seq";
-const COUNT_EVENTS_IN_FLIGHT =
-  "SELECT COUNT(*) AS in_flight FROM outbox WHERE kind = 'event' AND sent_at IS NOT NULL";
-const SELECT_NEW_EVENTS = `SELECT seq, message_id, body, attempts FROM outbox WHERE kind = 'event' AND sent_at IS NULL AND ${BEFORE_MARKER} ORDER BY seq LIMIT @limit`;
+// What the core stores without a push. The batch ID does not count: a live press has one as well.
+const IS_RECOVERY = `(created_at < @liveSince OR json_extract(body, '$.from_history') IS TRUE
+  OR json_extract(body, '$.data.recovery.delayed') IS TRUE)`;
+const COUNT_EVENTS_IN_FLIGHT = `SELECT COUNT(*) AS in_flight, COALESCE(SUM(${IS_RECOVERY}), 0) AS recovering
+  FROM outbox WHERE kind = 'event' AND sent_at IS NOT NULL`;
+const SELECT_NEW_EVENTS = `SELECT seq, message_id, body, attempts FROM outbox
+  WHERE kind = 'event' AND sent_at IS NULL AND ${IS_RECOVERY} = @recovery ORDER BY seq LIMIT @limit`;
+const SELECT_NEXT_RESEND = `SELECT MIN(CASE kind WHEN 'event' THEN due_at ELSE sent_at + @wait END) AS at
+  FROM outbox WHERE sent_at IS NOT NULL AND kind IN ('event','inventory','device_state','control_receipt','catchup_done')`;
 const MARK_EVENT_SENT =
   "UPDATE outbox SET sent_at = @now, attempts = @attempts, due_at = @due_at WHERE seq = @seq";
 const MARK_EVENT_WRITTEN =
@@ -593,7 +601,8 @@ export class OutboxStore {
    * The events to send now, oldest first:
    * - those sent before whose wait for an ack has passed: 10 s after the first send, doubling to
    *   5 minutes, each wait moved by the jitter;
-   * - then new ones, as many as keep the events sent and not yet acked within `EVENT_WINDOW`.
+   * - then new ones, live before recovered, as many as keep the events sent and not yet acked
+   *   within `EVENT_WINDOW`, and the recovered ones among them within `RECOVERY_WINDOW`.
    *
    * Each is marked sent now.
    */
@@ -605,29 +614,50 @@ export class OutboxStore {
           statement(SELECT_EVENTS_TO_RESEND, { now }),
           signal,
         );
+        const liveSince = now - LIVE_FOR_MS;
         const flying = await session.get(
-          statement(COUNT_EVENTS_IN_FLIGHT),
+          statement(COUNT_EVENTS_IN_FLIGHT, { liveSince }),
           signal,
         );
         const inFlight = flying?.in_flight;
-        if (typeof inFlight !== "number") {
+        const recovering = flying?.recovering;
+        if (typeof inFlight !== "number" || typeof recovering !== "number") {
           throw unreadableRow();
         }
-        const room = Math.max(0, EVENT_WINDOW - inFlight);
-        const fresh =
-          room === 0
-            ? []
-            : await session.all(
-                statement(SELECT_NEW_EVENTS, { limit: room }),
-                signal,
-              );
-        const rows = [...again, ...fresh];
+        const fresh = (recovery: 0 | 1, limit: number) =>
+          session.all(
+            statement(SELECT_NEW_EVENTS, {
+              liveSince,
+              recovery,
+              // SQLite reads a negative limit as no limit.
+              limit: Math.max(0, limit),
+            }),
+            signal,
+          );
+        const room = EVENT_WINDOW - inFlight;
+        const live = await fresh(0, room);
+        const recovered = await fresh(
+          1,
+          Math.min(room - live.length, RECOVERY_WINDOW - recovering),
+        );
+        const rows = [...again, ...live, ...recovered];
         for (const row of rows) {
           await this.#markEventSent(session, row, now, signal);
         }
         return rows.map(eventOf);
       }, signal),
     );
+  }
+
+  /** When the first message sent without an ack is due again, or undefined when none waits. */
+  async nextResendAt(signal: AbortSignal): Promise<number | undefined> {
+    const row = await this.#guard(signal, "The outbox could not be read.", () =>
+      this.#layer.get(
+        statement(SELECT_NEXT_RESEND, { wait: RESEND_AFTER_MS }),
+        signal,
+      ),
+    );
+    return typeof row?.at === "number" ? row.at : undefined;
   }
 
   /** Installation baseline for cameras without a checkpoint, or undefined before tracking begins. */

@@ -157,6 +157,8 @@ export interface EventStored {
   readonly event: StoredEvent;
   /** The location log's epoch the event's `seq` belongs to. */
   readonly epoch: number;
+  /** Its push is saved until Delivery reports it finished: a recovery summary (K12). */
+  readonly pushKept?: true;
 }
 
 /** The home's session the messages came on: the connector proved its key for it. */
@@ -230,6 +232,8 @@ export interface EventTopics extends Record<string, unknown> {
   readonly "health.changed": HealthChanged;
   /** Published after the event's transaction commits; a failed delivery never undoes it. */
   readonly "event.stored": EventStored;
+  /** A stored event whose push had not finished, each minute until it has (K12). */
+  readonly "event.push_due": EventStored;
 }
 
 /**

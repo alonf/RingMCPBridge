@@ -215,7 +215,13 @@ describeStoreMatrix("the Event Log and the Audit", (store) => {
         never(),
       );
     await test.layer.transaction(
-      (sql) => test.log.markForRecovery(sql, "late-1", "owned", never()),
+      (sql) =>
+        test.log.markForRecovery(
+          sql,
+          "late-1",
+          { ownership: "owned", batchId: undefined },
+          never(),
+        ),
       never(),
     );
     expect(await close("marker-1")).toMatchObject([
@@ -230,7 +236,13 @@ describeStoreMatrix("the Event Log and the Audit", (store) => {
     ]);
     await test.ingest(event("late-2", { late: true, priority: "LOW" }));
     await test.layer.transaction(
-      (sql) => test.log.markForRecovery(sql, "late-2", "shared", never()),
+      (sql) =>
+        test.log.markForRecovery(
+          sql,
+          "late-2",
+          { ownership: "shared", batchId: undefined },
+          never(),
+        ),
       never(),
     );
     expect(await close("marker-1")).toEqual([]);

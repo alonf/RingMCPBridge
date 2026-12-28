@@ -108,7 +108,11 @@ async function harness(
   options: Partial<
     Pick<
       DeliveryOptions,
-      "pushedFrom" | "deviceLabel" | "clientAllowed" | "clientWants"
+      | "pushedFrom"
+      | "deviceLabel"
+      | "clientAllowed"
+      | "clientWants"
+      | "pushFinished"
     >
   > = {},
 ): Promise<Harness> {
@@ -362,7 +366,129 @@ describe("Delivery: subscribing", () => {
   );
 });
 
+describe("Delivery: a kept push (K12)", () => {
+  const summary = {
+    event: stored({
+      event_id: "summary",
+      kind: "bridge.events_recovered",
+      data: {
+        recovered: {
+          count: 1,
+          oldest_at: "2026-11-17T09:00:00Z",
+          newest_at: "2026-11-17T09:00:00Z",
+          seq_from: 1,
+          seq_to: 1,
+        },
+      },
+    }),
+    epoch: 1,
+    pushKept: true,
+  } as const;
+
+  async function keeping(options: Parameters<typeof harness>[0] = {}) {
+    const finished: string[] = [];
+    const test = await harness({
+      ...options,
+      pushFinished: (id) => {
+        finished.push(id);
+        return Promise.resolve();
+      },
+    });
+    await test.subscribe("/hook");
+    return { test, finished };
+  }
+
+  it("ends when the subscription accepts it, and is not sent twice meanwhile", async () => {
+    const { test, finished } = await keeping();
+    let answer: (response: { status: number; body: string }) => void = () =>
+      undefined;
+    test.answers.set(
+      "/hook",
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    );
+    test.delivery.eventStored(summary);
+    await expect.poll(() => test.eventsTo("/hook").length).toBe(1);
+    test.delivery.eventStored(summary);
+    await settle();
+    expect(test.eventsTo("/hook")).toHaveLength(1);
+    expect(finished).toEqual([]);
+    answer({ status: 200, body: "" });
+    await expect.poll(() => finished).toEqual(["summary"]);
+  });
+
+  it("ends when the subscription finally refuses it", async () => {
+    const { test, finished } = await keeping();
+    test.answers.set("/hook", () => Promise.resolve({ status: 400, body: "" }));
+    test.delivery.eventStored(summary);
+    await expect.poll(() => finished).toEqual(["summary"]);
+  });
+
+  it("stays kept when the core stops before the callback answers", async () => {
+    const { test, finished } = await keeping();
+    test.answers.set(
+      "/hook",
+      (_request, signal) =>
+        new Promise((_resolve, reject) => {
+          signal.addEventListener("abort", () => {
+            reject(new Error("The test's callback was cut off."));
+          });
+        }),
+    );
+    test.delivery.eventStored(summary);
+    await expect.poll(() => test.eventsTo("/hook").length).toBe(1);
+    await test.delivery.stop();
+    expect(finished).toEqual([]);
+  });
+
+  it("stays kept while the database cannot be read, and then arrives", async () => {
+    let down = true;
+    const { test, finished } = await keeping({
+      pushedFrom: () =>
+        down ? Promise.reject(new Error("down")) : Promise.resolve(true),
+    });
+    test.delivery.eventStored(summary);
+    for (let second = 0; second < 16; second += 1) {
+      await settle();
+      await test.clock.advance(1_000);
+    }
+    await settle();
+    expect(finished).toEqual([]);
+    down = false;
+    test.delivery.eventStored(summary);
+    await expect.poll(() => finished).toEqual(["summary"]);
+    expect(test.eventsTo("/hook")).toHaveLength(1);
+  });
+});
+
 describe("Delivery: pushing events", () => {
+  it("says when a time is estimated, and measures no delay with it (P01)", async () => {
+    const test = await harness();
+    await test.subscribe("/hook");
+    const recording = {
+      started_at: "2026-11-17T08:59:58Z",
+      ended_at: "2026-11-17T09:00:20Z",
+    };
+    test.delivery.eventStored({
+      event: stored({
+        data: { recording, recovery: { batch_id: "internal" } },
+      }),
+      epoch: 1,
+    });
+    await expect.poll(() => test.eventsTo("/hook").length).toBe(1);
+    const body = test.eventsTo("/hook")[0]?.body ?? "{}";
+    expect(JSON.parse(body)).toMatchObject({
+      data: { time_estimated: true, recording },
+    });
+    expect(body).not.toContain("internal");
+    await settle();
+    const accepted = test.lines.filter((line) =>
+      line.includes('"outcome":"accepted"'),
+    );
+    expect(accepted.join("")).not.toContain("delay_ms");
+  });
   it("rejects an oversized outbound event without exposing its payload or delaying the next callback", async () => {
     const test = await harness();
     await test.subscribe("/hook");
