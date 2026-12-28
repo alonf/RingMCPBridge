@@ -24,12 +24,7 @@ const SCENARIO_TIMEOUT_MS = 60_000;
 const WAIT_STEP_MS = 1_000;
 async function driveFor(clock: FakeClock, ms: number): Promise<void> {
   const until = clock.now() + ms;
-  // The helper refuses to wait longer than 10 minutes in one piece.
-  while (until - clock.now() >= WAIT_STEP_MS) {
-    const left = until - clock.now();
-    const part = Math.min(left - (left % WAIT_STEP_MS), 5 * MINUTE_MS);
-    await drive(clock, part, undefined, WAIT_STEP_MS);
-  }
+  await drive(clock, ms - (ms % WAIT_STEP_MS), undefined, WAIT_STEP_MS);
   await clock.advance(until - clock.now());
 }
 

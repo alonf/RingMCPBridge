@@ -40,6 +40,59 @@ Controls that pass today:
 
 To reproduce: `npx vitest run bridge/test/scenarios/paired-doorbell-recovery.test.ts`. To see each failure message, replace `it.fails(` with `it(`.
 
+## V03 — Recovery on the integrated bridge
+
+Run on 28 December 2026 with simulated Ring interfaces, one fake clock and SQLite files. The hybrid scenarios use the real core, home and partner webhook. Two readers keep their own cursors, and every scenario below requires them to agree event by event. This is a local result. It does not accept the failed field test of 16 December.
+
+Files: [`paired-doorbell-recovery`](../../../../../bridge/test/scenarios/paired-doorbell-recovery.test.ts) (D01, 10 tests), [`recovery-completeness`](../../../../../bridge/test/scenarios/recovery-completeness.test.ts) (14), [`paired-callbacks`](../../../../../bridge/test/scenarios/paired-callbacks.test.ts) (6) and [`all-in-one-recovery`](../../../../../bridge/test/scenarios/all-in-one-recovery.test.ts) (1). All 31 pass.
+
+| Case | Presses found by each reader | Summaries |
+| --- | --- | --- |
+| Core stopped or link dropped, press with six LOW events, no callback | 1, HIGH and late | 1 HIGH, count 7 |
+| The same press alone | 1 | 1 HIGH, count 1 |
+| Callback kept at home during the outage | 1, exact time | 1, count 1 |
+| No callback, then the callback after recovery | 1, estimated time and interval, unchanged by the callback | 1, count 1 |
+| Recording listed 12 minutes after the reconnect | 1 | 1, count 1 |
+| Two presses in one recording, both callbacks retried later | 2 | 2, count 1 each |
+| Two overlapping recordings and a callback that fits both | 1 and `health.history_incomplete`, then 2 after the other callback | each late event counted once |
+| Three presses on reordered pages behind an empty page | 3 | 1 HIGH, count 3 |
+| Account grant revoked during the outage | 0 and `health.history_incomplete` | none |
+| Link cut, home restarted or core restarted, just after the core stored the press or the summary (six cases) | 1 | 1, count 1 |
+| Upgrade from an outbox of the last release, two presses already sent | 0 new | none |
+| All-in-one, unpaired doorbell, process stopped during the press | 1 in the event log | 1 HIGH, count 1 |
+
+Each summary is also compared with the late events between its bounds: count, first and last sequence, oldest and newest time, and highest priority.
+
+**Known defect, not fixed here.** All-in-one mode sends no live push to local clients. It is finding `af31cfe4` in the [hardening gate](hardening-gate.md#existing-defects-outside-this-iteration).
+
+### The failing test for each hazard
+
+| Hazard | Test |
+| --- | --- |
+| K1 | `recovery-completeness`: "adds nothing for the presses of the last day, whose callbacks that release already sent". `recovery.test.ts`: "sends a kept callback whose event was lost, under its own id, and no second press for its recording" |
+| K2 | `paired-callbacks`: "that comes just after a history scan is one live press, with no late copy". `recovery.test.ts`: "waits for a recording from before the session that may still get its callback" |
+| K3 | `recovery-completeness`: "is its recording: an estimated time, which a later callback does not change" |
+| K4 | `recovery.test.ts`: "gives up after 15 minutes of failures, with one report for the household, and later recovers". `recovery-batches.test.ts`: "closes its own batch and the events without one, never an open batch" |
+| K5 | `recovery-completeness`: "is a recording that Ring lists 12 minutes after the reconnect". `recovery.test.ts`: "repeats every 3 minutes until 15 minutes after a session opened, then hourly" |
+| K6 | `recording-journal.test.ts`: the group "a failure half way". `paired-callbacks`: the clip of a recovered press |
+| K7 | `callback-discards.test.ts`: "counts a callback without an account link, and one from another household" and "keeps nothing when the account is unlinked during the household check" |
+| K8 | `callback-discards.test.ts`: "asks Ring to try again while the owner has not confirmed the link" and "keeps a press under its account link, and one a little ahead of the clock" |
+| K9 | `paired-callbacks`: the callback retried 9 minutes later. `recovery-batches.test.ts`: "is late although it just arrived, and a batch ID alone is not" |
+| K10 | `recording-history.test.ts`: "finds a press on page two, after an empty page and beside a bad row, and does not call the read complete". `recovery-completeness`: "finds three presses on reordered pages, behind an empty one, in one summary" |
+| K11 | `recovery.test.ts`: "takes a person from the subtype only, and counts what a rule drops". `event-path.test.ts` (core): "gives a recovered motion without a subtype the owner's … for people, and no more than that" |
+| K12 | `recovery-batches.test.ts`: the group "a recovery summary's push". `delivery.test.ts`: the group "Delivery: a kept push" |
+| K13 | `recovery.test.ts`: "waits for a session and for its inventory". `recovery-batches.test.ts`: "counts a waiting event of a household that the inventory names later" |
+| K14 | `outbox-events.test.ts`: "holds a marker until its batch is acknowledged, and never holds a later event for it" and "keeps ten places for live events while a hundred recovered ones wait" |
+| K15 | `call-limits.test.ts`: the group "two gates on one queue". `paired-callbacks`: the callback beside a slow history read, and the 503 before Ring's 5 seconds end |
+| K16 | `paired-doorbell-recovery`: the unpaired doorbell control. `all-in-one-recovery`: "has a press from while it was stopped in its event log once, late, with one summary" |
+| K18 | `recording-journal.test.ts`: "keeps both presses when a recording's start moves back over an earlier press" |
+
+K17 belongs to P02 and I01.
+
+**Can these tests fail?** On the unfixed revision `34510cd` all seven D01 controls fail. On the fixed code, four rules were disabled one at a time in a copy: sending kept callbacks again, the scans after a reconnect, the 3-minute hold and the report of an unclear match. Each time, the scenario for that rule failed.
+
+**Full suite with these tests:** 2030 passed, 209 skipped. Coverage is 94.87% of lines and 88.14% of branches. The gate is 90% and 85%.
+
 ## Evidence still required
 
 The [verification matrix](../plan.md#traceability-summary) defines the required controls, separate reader evidence and field limits. The [004 observations](../../004/quality/quality-evidence.md) include a failed recovery test and incomplete timing evidence. The empty findings inventory is an initial scaffold. The review timestamp above is the scaffold timestamp, and independent review is outstanding.

@@ -45,5 +45,9 @@ export async function driveFor(
   stepMs = DRIVE_STEP_MS,
 ): Promise<void> {
   const until = clock.now() + ms;
-  await driveUntil(clock, () => clock.now() >= until, everyStep, stepMs);
+  // The limit catches a condition that never comes true. A wait has an end, so it has no limit.
+  while (clock.now() < until) {
+    const partEnd = Math.min(until, clock.now() + DRIVE_LIMIT_MS);
+    await driveUntil(clock, () => clock.now() >= partEnd, everyStep, stepMs);
+  }
 }

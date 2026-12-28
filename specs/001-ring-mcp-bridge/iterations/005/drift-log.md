@@ -54,7 +54,7 @@
 - **Observed**: The D01 scenario "history lists it only after the first scan" was marked as an expected failure. It failed because its helper refuses to wait longer than 10 minutes in one piece, not because of the bridge. It therefore never showed the K16 defect on the unfixed code.
 - **Requirement citation**: FR-042, SC-002.
 - **Resolution**: R02 fixed the helper and the scenario passes. The corrected scenario was then run on the unfixed revision `34510cd`, with only its wait helper changed. All seven controls fail there on a missing or live press, this one included.
-- **Class closure**: NONE — the other six controls were turned into plain tests in the same change, so no expected failure is left in this file.
+- **Class closure**: `driveFor` in `bridge/test/support/drive-clock.ts` now waits for any length, so a long wait cannot end a scenario early.
 
 ### DRIFT-005-05 — R02 was marked done before the K6 clip test existed
 

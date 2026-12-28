@@ -6,6 +6,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { OutboxStore } from "../../src/connector/access/outbox-store/index.ts";
+import { OUTBOX_MIGRATIONS } from "../../src/connector/access/outbox-store/outbox-migrations.ts";
 import { partnerConfig } from "../../src/connector/access/ring-partner/index.ts";
 import { PilotLinks } from "../../src/connector/access/ring-partner/links.ts";
 import type { HomeMediaSource } from "../../src/connector/clients/core-link/index.ts";
@@ -14,6 +15,7 @@ import type { InquiryManager } from "../../src/core/managers/inquiry/index.ts";
 import { assembleCore } from "../../src/host/core-assembly.ts";
 import type { CoreAssembly } from "../../src/host/core-assembly.ts";
 import { assembleHome } from "../../src/host/home-assembly.ts";
+import type { HomeAssembly } from "../../src/host/home-assembly.ts";
 import { startPartnerWebhook } from "../../src/host/partner-webhook.ts";
 import { ringIngress } from "../../src/host/ring-ingress.ts";
 import { FakeClock } from "../../src/utilities/clock/index.ts";
@@ -26,7 +28,10 @@ import {
   openSqliteQueryLayer,
   runMigrations,
 } from "../../src/utilities/query-layer/index.ts";
-import type { QueryLayer } from "../../src/utilities/query-layer/index.ts";
+import type {
+  QueryLayer,
+  SqlStatement,
+} from "../../src/utilities/query-layer/index.ts";
 import {
   generateSigningKeyPair,
   signingKeyId,
@@ -44,6 +49,8 @@ const CODE = "7Q4K-29XM";
 const CLIENT = { id: "synthetic-app", secret: "synthetic-credential" };
 const SIGNING_KEY = "synthetic-signing";
 const HTTP_FORBIDDEN = 403;
+const OUTBOX_FILE = "outbox.sqlite";
+const LAST_RELEASED_VERSION = 8;
 const SETTINGS: CommonSettings = {
   mode: "all-in-one",
   logLevel: "debug",
@@ -89,6 +96,12 @@ interface RunningCore {
   readonly store: QueryLayer;
 }
 
+interface RunningHome {
+  readonly outbox: OutboxStore;
+  readonly assembly: HomeAssembly;
+  readonly webhook: Awaited<ReturnType<typeof startPartnerWebhook>>;
+}
+
 export interface PairedBridge {
   readonly clock: FakeClock;
   readonly cloud: SimulatedRingCloud;
@@ -101,6 +114,17 @@ export interface PairedBridge {
   post(callback: SignedCallback): Promise<number>;
   /** Asks the home for the clip of a paired doorbell's event, as the core does. */
   clip(eventId: string): ReturnType<HomeMediaSource>;
+  /** Hands a callback to the home itself, which keeps it although no core can be reached. */
+  postAtHome(callback: SignedCallback): Promise<number>;
+  /**
+   * Stops the home and starts it on the same files. `fromLastRelease` puts an outbox in place as
+   * the last release left it, beside the callback references that release kept. `isUnlinked` takes
+   * the Ring account's grant away meanwhile.
+   */
+  restartHome(options?: {
+    readonly fromLastRelease?: boolean;
+    readonly isUnlinked?: boolean;
+  }): Promise<void>;
   stopCore(): Promise<void>;
   startCore(): Promise<void>;
   cutLink(): void;
@@ -112,7 +136,7 @@ export interface PairedBridge {
 }
 
 /** The home's devices: two doorbells and one contact sensor, disarmed. */
-function smallHome(clock: FakeClock): ScenarioEngine {
+export function smallHome(clock: FakeClock): ScenarioEngine {
   const device = {
     location_id: HOME_ID,
     power_mode: "wired",
@@ -147,14 +171,49 @@ function smallHome(clock: FakeClock): ScenarioEngine {
   });
 }
 
-/** Saves a confirmed Ring grant, as the owner's account linking leaves it. */
-function linkAccount(folder: string, now: number): void {
+function openLinks(folder: string): PilotLinks {
   const file = createHash("sha256").update(CLIENT.id).digest("hex");
-  const links = new PilotLinks(
+  return new PilotLinks(
     join(folder, `ring-pilot-links-${file.slice(0, 16)}.sqlite`),
     CLIENT.id,
     CLIENT.secret,
   );
+}
+
+function unlinkAccount(folder: string): void {
+  const links = openLinks(folder);
+  links.remove(PAIRED.official?.accountId ?? "");
+  links.close();
+}
+
+/** Puts an empty outbox of the last release in place, tracking history as it did. */
+async function outboxOfLastRelease(
+  folder: string,
+  clock: FakeClock,
+): Promise<void> {
+  for (const end of ["", "-wal", "-shm"])
+    await rm(join(folder, OUTBOX_FILE + end), { force: true });
+  const layer = openSqliteQueryLayer(join(folder, OUTBOX_FILE), { clock });
+  const released = OUTBOX_MIGRATIONS.slice(0, LAST_RELEASED_VERSION);
+  await runMigrations(layer, released, { clock }, signal);
+  const statements: SqlStatement[] = [
+    {
+      // Above every version the core has seen from this home.
+      sql: "UPDATE state_counter SET last_version = 1000000",
+      params: {},
+    },
+    {
+      sql: "INSERT INTO catchup_mark (mark_id, last_event_at) VALUES (1, @at)",
+      params: { at: clock.now() - HOUR_MS },
+    },
+  ];
+  for (const statement of statements) await layer.run(statement, signal);
+  await layer.close();
+}
+
+/** Saves a confirmed Ring grant, as the owner's account linking leaves it. */
+function linkAccount(folder: string, now: number): void {
+  const links = openLinks(folder);
   try {
     links.save({
       account: PAIRED.official?.accountId ?? "",
@@ -260,52 +319,67 @@ export async function startPairedBridge(
     port: await freePort(),
     pairs: [pairing(startAt)],
   });
-  const outbox = await OutboxStore.open(
-    { path: join(folder, "outbox.sqlite"), clock },
-    signal,
-  );
-  const home = assembleHome({
-    partner: (operation) => webhook.handle(operation),
-    pairedCameras: options.sourceSelection === false ? [] : config.pairs,
-    ring: engine,
-    push: cloud,
-    history: cloud,
-    ...(options.sourceSelection !== false && {
-      pairedHistory: (pair, callSignal) => webhook.history(pair, callSignal),
-    }),
-    outbox,
-    dial: () => {
-      if (!running || linkCut) return Promise.resolve({ kind: "unreachable" });
-      pair = createLinkPair(coreLogger);
-      running.core.links.accept(pair.acceptor);
-      return Promise.resolve({ kind: "connected", link: pair.dialer });
-    },
-    identity: { key, enrollmentCode: CODE, connectorVersion: "0.1.0" },
-    clock,
-    logger: homeLogger,
-  });
-  const webhook = await startPartnerWebhook(
-    config,
-    folder,
-    home.ingest,
-    clock,
-    homeLogger,
-    cloud.fetch,
-  );
-  home.start();
+  async function startHome(): Promise<RunningHome> {
+    const outbox = await OutboxStore.open(
+      { path: join(folder, OUTBOX_FILE), clock },
+      signal,
+    );
+    const home = assembleHome({
+      partner: (operation) => webhook.handle(operation),
+      pairedCameras: options.sourceSelection === false ? [] : config.pairs,
+      ring: engine,
+      push: cloud,
+      history: cloud,
+      ...(options.sourceSelection !== false && {
+        pairedHistory: (pair, callSignal) => webhook.history(pair, callSignal),
+      }),
+      outbox,
+      dial: () => {
+        if (!running || linkCut)
+          return Promise.resolve({ kind: "unreachable" });
+        pair = createLinkPair(coreLogger);
+        running.core.links.accept(pair.acceptor);
+        return Promise.resolve({ kind: "connected", link: pair.dialer });
+      },
+      identity: { key, enrollmentCode: CODE, connectorVersion: "0.1.0" },
+      clock,
+      logger: homeLogger,
+    });
+    const webhook = await startPartnerWebhook(
+      config,
+      folder,
+      home.ingest,
+      clock,
+      homeLogger,
+      cloud.fetch,
+    );
+    home.start();
+    return { outbox, assembly: home, webhook };
+  }
+
+  async function stopHome(): Promise<void> {
+    await home.webhook.close();
+    const stopping = home.assembly.stop();
+    pair?.drop();
+    await driveFor(clock, 1_000);
+    await stopping;
+    await home.outbox.close();
+  }
+
+  let home = await startHome();
 
   const settled = async () => {
     await driveUntil(
       clock,
       async () =>
         running?.core.links.pairedSession !== undefined &&
-        (await outbox.depth(signal)) === 0,
+        (await home.outbox.depth(signal)) === 0,
     );
   };
   await settled();
   await driveUntil(
     clock,
-    async () => (await outbox.catchupStart(signal)) !== undefined,
+    async () => (await home.outbox.catchupStart(signal)) !== undefined,
   );
   await settled();
 
@@ -346,7 +420,7 @@ export async function startPairedBridge(
       return status ?? 0;
     },
     clip: async (eventId) => {
-      const work = webhook.mediaSource(
+      const work = home.webhook.mediaSource(
         {
           requestId: randomUUID(),
           householdId: HOME_ID,
@@ -366,6 +440,27 @@ export async function startPairedBridge(
         if (answer) return answer;
         await clock.advance(DRIVE_STEP_MS);
       }
+    },
+    postAtHome: async ({ body, signature }) => {
+      let status: number | undefined;
+      const answered = home.webhook
+        .handle({
+          kind: "webhook",
+          signature,
+          payload: Buffer.from(body).toString("base64"),
+        })
+        .then((answer) => {
+          status = answer.status;
+        });
+      await driveUntil(clock, () => status !== undefined);
+      await answered;
+      return status ?? 0;
+    },
+    restartHome: async (options = {}) => {
+      await stopHome();
+      if (options.fromLastRelease) await outboxOfLastRelease(folder, clock);
+      if (options.isUnlinked) unlinkAccount(folder);
+      home = await startHome();
     },
     stopCore,
     startCore,
@@ -396,12 +491,7 @@ export async function startPairedBridge(
       };
     },
     stop: async () => {
-      await webhook.close();
-      const stopping = home.stop();
-      pair?.drop();
-      await driveFor(clock, 1_000);
-      await stopping;
-      await outbox.close();
+      await stopHome();
       await stopCore();
       await rm(folder, { recursive: true, force: true });
     },

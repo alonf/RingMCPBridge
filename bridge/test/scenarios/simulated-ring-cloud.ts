@@ -65,6 +65,8 @@ export class SimulatedRingCloud implements RingPushPort, RingHistoryPort {
   readonly reads = { community: 0, official: 0 };
   /** How long the official API takes to answer each kind of request. */
   readonly answersAfterMs = { household: 0, history: 0 };
+  /** With a size, the official history has pages of it, an empty one first, oldest recording first. */
+  pageSize: number | undefined;
   /** The video that every clip request gets; none: Ring has no clip. */
   clip: Uint8Array<ArrayBuffer> | undefined;
 
@@ -267,7 +269,6 @@ export class SimulatedRingCloud implements RingPushPort, RingHistoryPort {
       .filter((p) => p.doorbell.official?.deviceId === id)
       .filter(() => types === undefined || types.includes("ding"))
       .reverse()
-      .slice(0, HISTORY_PAGE_SIZE)
       .map((press) => ({
         type: "history-events",
         id: press.recordingId,
@@ -278,6 +279,16 @@ export class SimulatedRingCloud implements RingPushPort, RingHistoryPort {
         },
         relationships: { source: { data: { type: "devices", id } } },
       }));
-    return Response.json({ data });
+    if (this.pageSize === undefined)
+      return Response.json({ data: data.slice(0, HISTORY_PAGE_SIZE) });
+    const page = Number(url.searchParams.get("page") ?? 0);
+    const from = (page - 1) * this.pageSize;
+    const next = new URL(url);
+    next.searchParams.set("page", String(page + 1));
+    const isLast = page * this.pageSize >= data.length;
+    return Response.json({
+      data: page === 0 ? [] : data.reverse().slice(from, from + this.pageSize),
+      links: { next: isLast ? null : next.href },
+    });
   }
 }
