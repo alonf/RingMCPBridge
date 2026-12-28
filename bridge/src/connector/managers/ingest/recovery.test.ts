@@ -63,7 +63,7 @@ beforeEach(async () => {
   lines = [];
   session = true;
   inventoryQueued = true;
-  community = { state: "read", missedHouseholds: [] };
+  community = { state: "read", missedCameras: [] };
   account = "linked";
   isCurrent = true;
   inHousehold = true;
@@ -162,6 +162,27 @@ function listed(...rows: RecordingRow[]): RecordingRead {
   return { ...NONE, recordings: rows };
 }
 
+/** Unpaired cameras whose history could not be read, each with its household. */
+function missing(...cameras: [string, string][]): CommunityRead {
+  return {
+    state: "failed",
+    missedCameras: cameras.map(([cameraId, locationId]) => ({
+      cameraId,
+      locationId,
+    })),
+  };
+}
+/** The households told of missing history in these minutes, with a pass at each tick. */
+async function toldIn(minutes: number): Promise<unknown[]> {
+  const told: unknown[] = [];
+  for (let n = 0; n < minutes; n += 1) {
+    await recovery.runIfDue(signal);
+    for (const { body } of (await sent()).events) told.push(body.location_id);
+    await clock.advance(MINUTE);
+  }
+  return told;
+}
+
 /** Everything waiting: the events, then the marker once they are acknowledged. */
 async function sent() {
   await store.markAllUnsent(signal);
@@ -237,8 +258,8 @@ describe("a recovery pass", () => {
     asked = [];
     await recovery.runIfDue(signal);
     expect(asked).toEqual([
-      // The day's window moved on by the 3 minutes; the progress did not.
-      { kind: "ding", since: START - 24 * HOUR + 3 * MINUTE },
+      // The day's window moved on by the 3 minutes; the progress did not, and is still read from.
+      { kind: "ding", since: START - 24 * HOUR },
       { kind: "motion", since: START - 35 * MINUTE },
     ]);
   });
@@ -264,6 +285,118 @@ describe("a recovery pass", () => {
       expect(await sent()).toEqual({ events: [], markers: ["catchup_done"] });
     },
   );
+
+  it.each([
+    ["", false],
+    [", also after a restart", true],
+  ])(
+    "sends a held press that Ring stops listing%s",
+    async (_title, isRestarted) => {
+      recovery.sessionOpened();
+      const held = recording("held", START - 50_000, { lens: "left" });
+      recordings.ding = listed(held);
+      await recovery.runIfDue(signal);
+      expect(await sent()).toEqual({ events: [], markers: [] });
+      expect(remembered).toMatchObject([{ eventId: "held", lens: "left" }]);
+
+      recordings.ding = NONE;
+      if (isRestarted) {
+        recovery = open();
+        recovery.sessionOpened();
+      }
+      await clock.advance(MINUTE);
+      await recovery.runIfDue(signal);
+      expect(await sent()).toEqual({ events: [], markers: [] });
+      await minutesOfPasses(3);
+      const { events, markers } = await sent();
+      expect(events).toMatchObject([
+        {
+          body: {
+            kind: "doorbell.ding",
+            occurred_at: formatUtc(START - 50_000),
+            data: { recording: { ended_at: formatUtc(START - 30_000) } },
+          },
+        },
+      ]);
+      expect(markers).toEqual(["catchup_done"]);
+      recordings.ding = listed(held);
+      await minutesOfPasses(10);
+      expect((await sent()).events).toEqual([]);
+    },
+  );
+
+  it("still knows a person in a held motion that Ring stops listing, and still applies the rules", async () => {
+    recovery.sessionOpened();
+    recordings.motion = listed(
+      recording("person", START - 50_000, { subType: "human" }),
+      recording("unwanted", START - 51_000),
+    );
+    await recovery.runIfDue(signal);
+    recordings.motion = NONE;
+    keeps = ({ person }) => person === true;
+    await minutesOfPasses(5);
+    expect((await sent()).events).toMatchObject([
+      { body: { kind: "motion", person: true } },
+    ]);
+  });
+
+  it.each([
+    ["one kind's read", () => (failing = "ding")],
+    ["the account", () => (account = "down")],
+  ])(
+    "loses no press that passes out of the 24 hours while %s fails at first, and reports it after an hour",
+    async (_title, fail) => {
+      const recover = () => {
+        failing = undefined;
+        account = "linked";
+      };
+      fail();
+      recovery.sessionOpened();
+      await recovery.runIfDue(signal);
+      recover();
+      recordings.ding = listed(recording("old", START - 24 * HOUR));
+      await clock.advance(MINUTE);
+      await recovery.runIfDue(signal);
+      expect(asked.at(-2)).toEqual({ kind: "ding", since: START - 24 * HOUR });
+      const { events, markers } = await sent();
+      expect(events).toMatchObject([{ body: { kind: "doorbell.ding" } }]);
+      expect(markers).toEqual(["catchup_done"]);
+
+      // Another home, whose link was down as well, so that no try counts as given up.
+      await store.close();
+      store = await OutboxStore.open({ path: ":memory:", clock }, signal);
+      recordings.ding = NONE;
+      session = false;
+      recovery = open();
+      fail();
+      await recovery.runIfDue(signal);
+      await clock.advance(HOUR + MINUTE);
+      recover();
+      session = true;
+      recovery.sessionOpened();
+      await recovery.runIfDue(signal);
+      expect((await sent()).events).toMatchObject([
+        { body: { kind: "health.history_incomplete", location_id: "home" } },
+      ]);
+    },
+  );
+
+  it("takes no recording from the future, and does not let it hold the batch", async () => {
+    recovery.sessionOpened();
+    const press = recording("press", START - HOUR);
+    recordings.ding = listed(press, {
+      ...recording("future", START - MINUTE),
+      endedAt: START * 1_000,
+    });
+    await recovery.runIfDue(signal);
+    expect((await sent()).events).toHaveLength(1);
+    expect(await toldIn(17)).toEqual(["home"]);
+    expect(remembered.map(({ eventId }) => eventId)).toEqual(["press"]);
+    // The batch ended, so the next one can end as well.
+    await clock.advance(HOUR);
+    await recovery.runIfDue(signal);
+    expect((await sent()).markers).toEqual(["catchup_done"]);
+  });
 
   it("does not send a press again when only its recording's end is within the 24 hours", async () => {
     const pressed = START - 24 * HOUR - 10_000;
@@ -448,7 +581,12 @@ describe("the end of a recovery batch", () => {
     recordings.ding = listed(recording("r1", START - HOUR));
     await clock.advance(HOUR);
     await recovery.runIfDue(signal);
-    expect((await sent()).events).toHaveLength(1);
+    // Two hours passed out of the 24 before the first read, so that part is reported.
+    const kinds = (await sent()).events.map(({ body }) => body.kind);
+    expect(kinds.sort()).toEqual([
+      "doorbell.ding",
+      "health.history_incomplete",
+    ]);
   });
 
   it("reports nothing when only the home's own outage made the reads fail", async () => {
@@ -468,11 +606,26 @@ describe("the end of a recovery batch", () => {
     await recovery.runIfDue(signal);
     expect((await sent()).events).toHaveLength(1);
     account = "linked";
-    community = { state: "failed", missedHouseholds: ["home", "home"] };
+    community = missing(["one", "home"], ["two", "home"]);
     await minutesOfPasses(20);
     expect((await sent()).events).toMatchObject([
       { body: { kind: "health.history_incomplete" } },
     ]);
+  });
+
+  it("tells each household of its own cameras, also while another one keeps failing", async () => {
+    recovery.sessionOpened();
+    community = missing(["one", "first"]);
+    expect(await toldIn(30)).toEqual(["first"]);
+    community = missing(["one", "first"], ["two", "second"]);
+    expect(await toldIn(200)).toEqual(["second"]);
+    // A camera that was read again starts anew.
+    community = missing(["two", "second"]);
+    await clock.advance(HOUR);
+    expect(await toldIn(2)).toEqual([]);
+    community = missing(["one", "first"], ["two", "second"]);
+    await clock.advance(HOUR);
+    expect(await toldIn(200)).toEqual(["first"]);
   });
 
   it("reports once what a gap of more than 24 hours lost, also after a crash before the batch ended", async () => {
@@ -557,11 +710,11 @@ describe("when a recovery pass is due", () => {
   });
 
   it("tries again in a minute when the outbox cannot be written", async () => {
-    community = { state: "outbox_unavailable", missedHouseholds: [] };
+    community = { state: "outbox_unavailable", missedCameras: [] };
     await recovery.runIfDue(signal);
     expect(counted).toEqual(["outbox_unavailable"]);
     await clock.advance(MINUTE);
-    community = { state: "read", missedHouseholds: [] };
+    community = { state: "read", missedCameras: [] };
     expect(await recovery.runIfDue(signal)).toBe(true);
   });
 });

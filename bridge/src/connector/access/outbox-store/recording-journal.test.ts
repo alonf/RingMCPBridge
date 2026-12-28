@@ -102,7 +102,9 @@ function scan(
     recordings,
     scannedTo: clock.now(),
     holdAfter: clock.now() - 3 * 60_000,
+    hold: ({ sourceId }) => draft("event-" + sourceId),
     publish: ({ sourceId }) => draft("event-" + sourceId),
+    publishHeld: ({ eventId }) => draft(eventId),
     unclear: () => undefined,
     ...changes,
   };
@@ -374,6 +376,45 @@ describe("the history scan", () => {
       matched: 1,
     });
   });
+
+  it("keeps a held recording for the next scans, whether or not they list it", async () => {
+    let store = await open();
+    const held = scan([RECORDING], { holdAfter: RECORDING.endedAt - 1 });
+    await store.recordings.storeScan(held, signal);
+    await closeAll();
+    store = await open();
+    const stillHeld = { ...held, recordings: [] };
+    expect(await store.recordings.storeScan(stillHeld, signal)).toEqual({
+      ...NOTHING,
+      held: 1,
+      heldSince: RECORDING.startedAt,
+    });
+    expect(await store.recordings.storeScan(scan([]), signal)).toEqual({
+      ...NOTHING,
+      published: 1,
+    });
+    expect(await eventIds(store)).toEqual(["event-ring-recording-id"]);
+    expect(await store.recordings.storeScan(scan(), signal)).toEqual(NOTHING);
+  });
+
+  it.each([
+    ["longer one first", false],
+    ["shorter one first", true],
+  ])(
+    "takes one recording listed twice as its widest interval, the %s",
+    async (_title, isReversed) => {
+      const store = await open();
+      await store.recordings.storeCallback(callback("a"), signal);
+      const shorter = { ...RECORDING, startedAt: PRESSED_AT + 1 };
+      const rows = [RECORDING, shorter];
+      if (isReversed) rows.reverse();
+      expect(await store.recordings.storeScan(scan(rows), signal)).toEqual({
+        ...NOTHING,
+        matched: 1,
+      });
+      expect(await eventIds(store)).toEqual(["event-a"]);
+    },
+  );
 
   it("does not ask again about a recording that a rule dropped", async () => {
     const store = await open();

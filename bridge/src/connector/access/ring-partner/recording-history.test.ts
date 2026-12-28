@@ -65,6 +65,17 @@ describe("the official history reader", () => {
     expect(asked).toHaveLength(2);
   });
 
+  it("keeps what it read before a page failed, and does not call the read complete", async () => {
+    const { found } = read({
+      [FIRST]: { data: [row("press", 200_000)], links: { next: "?page=2" } },
+      "?page=2": 503,
+    });
+    const { recordings, isComplete, failure } = await found;
+    expect(recordings.map((r) => r.sourceId)).toEqual(["press"]);
+    expect(isComplete).toBe(false);
+    expect(failure).toBeInstanceOf(RecordingHistoryError);
+  });
+
   it("finds a press on a third page, after two pages that ran from new to old", async () => {
     const { found, asked } = read({
       [FIRST]: { data: [row("new", 200_000)], links: { next: "?page=2" } },
@@ -175,7 +186,9 @@ describe("the official history reader", () => {
     FIRST,
   ])("never takes the access token to %s", async (next) => {
     const { found, asked } = read({ [FIRST]: { data: [], links: { next } } });
-    await expect(found).rejects.toThrow(RecordingHistoryError);
+    const { isComplete, failure } = await found;
+    expect(isComplete).toBe(false);
+    expect(failure).toBeInstanceOf(RecordingHistoryError);
     expect(asked).toHaveLength(1);
   });
 

@@ -44,6 +44,10 @@ it.each([
     "random recordings",
     Array.from({ length: RANDOM_CASES }, (_, seed) => randomCase(seed)),
   ],
+  [
+    "random recordings that later reads leave out",
+    Array.from({ length: RANDOM_CASES }, (_, seed) => randomCase(seed, true)),
+  ],
 ])(
   "keeps one event for each press, or says that one may be missing: %s",
   async (_title, cases) => {

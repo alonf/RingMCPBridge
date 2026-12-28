@@ -502,6 +502,37 @@ describe("Event: the event path (T047)", () => {
     ["store_only", "store_only"],
     ["push", "inherit"],
   ] as const)(
+    "applies the owner's %s for people before the inventory names the household, and no more than that",
+    async (personAction, expected) => {
+      const test = await harness();
+      await new MediaPermissions(test.layer).save(
+        "loc-1",
+        CAMERA.device_id,
+        "",
+        { enabled: false, sound: false, approved: false, personAction },
+        never,
+      );
+      await test.event.homeSessionOpened(SESSION, never);
+      await test.event.event(
+        event("person", {
+          device_id: CAMERA.device_id,
+          device_type: "camera",
+          kind: "motion",
+          person: true,
+        }),
+        SESSION,
+        never,
+      );
+      expect(test.stored.map((row) => row.action)).toEqual(
+        expected ? [expected] : [],
+      );
+    },
+  );
+  it.each([
+    ["drop", undefined],
+    ["store_only", "store_only"],
+    ["push", "inherit"],
+  ] as const)(
     "gives a recovered motion without a subtype the owner's %s for people, and no more than that (K11)",
     async (personAction, expected) => {
       const test = await withHome();

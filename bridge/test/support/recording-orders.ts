@@ -201,8 +201,11 @@ function seeded(seed: number): (below: number) => number {
   };
 }
 
-/** Up to four recordings with lenses, revised starts, recent recordings and lost callbacks. */
-export function randomCase(seed: number): Case {
+/**
+ * Up to four recordings with lenses, revised starts, recent recordings and lost callbacks. When
+ * Ring forgets, a later read can leave out what an earlier one listed.
+ */
+export function randomCase(seed: number, isForgetful = false): Case {
   const random = seeded(seed);
   const isRevised = random(3) === 0;
   const lenses = random(3) === 0 ? ["left", "right"] : [undefined];
@@ -234,12 +237,13 @@ export function randomCase(seed: number): Case {
     if ("at" in item) return { press: item };
     const { from, to } = item;
     const first = isRevised ? Math.min(to, from + random(4)) : from;
-    listed = [...listed, { ...item, from: first }];
+    const kept = isForgetful ? listed.filter(() => random(2) > 0) : listed;
+    listed = [...kept, { ...item, from: first }];
     return { listed, holdAfter: random(4) === 0 ? random(50) : undefined };
   });
   return {
     name: `random ${String(seed)}`,
-    steps: [...steps, { listed: recordings }],
+    steps: [...steps, { listed: isForgetful ? [] : recordings }],
     isRevised,
   };
 }
@@ -316,7 +320,12 @@ export async function take(
       ),
       scannedTo: START,
       holdAfter: START + (step.holdAfter ?? 3_600) * SECOND,
+      hold: ({ sourceId }) => ({
+        eventId: sourceId,
+        remember: () => undefined,
+      }),
       publish: ({ sourceId }) => draft(sourceId),
+      publishHeld: ({ eventId }) => draft(eventId),
       unclear: () => undefined,
     },
     signal,

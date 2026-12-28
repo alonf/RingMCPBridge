@@ -443,6 +443,34 @@ describe("Delivery: a kept push (K12)", () => {
     expect(finished).toEqual([]);
   });
 
+  it("stays kept for the subscription that could not be looked up, and then arrives once everywhere", async () => {
+    let down = false;
+    const { test, finished } = await keeping({
+      clientAllowed: (clientId) =>
+        down && clientId === "client-/hook"
+          ? Promise.reject(new Error("down"))
+          : Promise.resolve(true),
+    });
+    await test.subscribe("/other");
+    const heard: unknown[] = [];
+    test.delivery.listen((event) => heard.push(event));
+    down = true;
+    test.delivery.eventStored({ ...summary, action: "push" });
+    for (let second = 0; second < 16; second += 1) {
+      await settle();
+      await test.clock.advance(1_000);
+    }
+    await settle();
+    expect(finished).toEqual([]);
+    expect(test.eventsTo("/hook")).toHaveLength(0);
+    down = false;
+    test.delivery.eventStored({ ...summary, action: "push" });
+    await expect.poll(() => finished).toEqual(["summary"]);
+    expect(test.eventsTo("/hook")).toHaveLength(1);
+    expect(test.eventsTo("/other")).toHaveLength(1);
+    expect(heard).toHaveLength(1);
+  });
+
   it("stays kept while the database cannot be read, and then arrives", async () => {
     let down = true;
     const { test, finished } = await keeping({
