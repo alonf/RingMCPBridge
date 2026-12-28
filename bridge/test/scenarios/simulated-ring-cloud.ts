@@ -3,6 +3,7 @@
 // show the same recordings, on the fake clock. The rows are made up; their shapes follow the
 // readers the bridge already has.
 import { createHmac } from "node:crypto";
+import { z } from "zod";
 import { historyEntry } from "../../src/connector/access/ring-adapter/ring-mapping.ts";
 import type {
   RingHistoryPort,
@@ -14,6 +15,8 @@ import type { Clock } from "../../src/utilities/clock/index.ts";
 const OFFICIAL_API = "https://api.amazonvision.com/v1";
 const DEVICE_PATH = /^\/v1\/devices\/([^/]+)$/;
 const HISTORY_PATH = /^\/v1\/history\/devices\/([^/]+)\/events$/;
+const CAPABILITIES_PATH = /^\/v1\/devices\/[^/]+\/capabilities$/;
+const CLIP_PATH = /^\/v1\/devices\/[^/]+\/media\/video\/download$/;
 const HISTORY_PAGE_SIZE = 50;
 
 /** A doorbell at Ring: its community ids and, for a paired one, its official ids. */
@@ -62,6 +65,8 @@ export class SimulatedRingCloud implements RingPushPort, RingHistoryPort {
   readonly reads = { community: 0, official: 0 };
   /** How long the official API takes to answer each kind of request. */
   readonly answersAfterMs = { household: 0, history: 0 };
+  /** The video that every clip request gets; none: Ring has no clip. */
+  clip: Uint8Array<ArrayBuffer> | undefined;
 
   constructor(
     clock: Clock,
@@ -188,6 +193,19 @@ export class SimulatedRingCloud implements RingPushPort, RingHistoryPort {
     if (history !== undefined) {
       await this.#clock.sleep(this.answersAfterMs.history);
       return this.#recordings(history, url);
+    }
+    if (CAPABILITIES_PATH.test(url.pathname))
+      return Response.json({ data: { attributes: {} } });
+    if (CLIP_PATH.test(url.pathname) && this.clip) {
+      const body = z
+        .object({ timestamp: z.number() })
+        .parse(JSON.parse(z.string().parse(init?.body)));
+      return new Response(this.clip, {
+        headers: {
+          "content-type": "video/mp4",
+          "x-media-timestamp": String(body.timestamp),
+        },
+      });
     }
     return new Response(null, { status: 404 });
   };

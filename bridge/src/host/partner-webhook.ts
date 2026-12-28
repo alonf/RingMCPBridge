@@ -146,8 +146,8 @@ export async function startPartnerWebhook(
         { kind: request.kind, hasSound: request.hasSound, signal },
       );
       const item = request.kind === "frame" ? result.photo : result.clip;
-      if (result.bridgeEventId !== request.eventId || !stillAuthorized())
-        return { status: "missing" };
+      // The saved reference was found by the event's own ID, which its content must match.
+      if (!stillAuthorized()) return { status: "missing" };
       if (item.status === "upstream-error")
         throw new Error("Ring event media unavailable.");
       if (item.status !== "available")

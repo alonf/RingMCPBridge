@@ -45,6 +45,9 @@ let community: CommunityRead;
 let account: "linked" | "gone" | "down";
 let isCurrent: boolean;
 let inHousehold: boolean;
+let isCameraListed: boolean;
+let canRemember: (deviceId: string) => boolean;
+let pairs: CameraPair[];
 let callbacks: { eventId: string; reference: PairedReference }[];
 let recordings: Record<"ding" | "motion", RecordingRead>;
 let asked: { kind: string; since: number }[];
@@ -62,6 +65,9 @@ beforeEach(async () => {
   account = "linked";
   isCurrent = true;
   inHousehold = true;
+  isCameraListed = true;
+  canRemember = () => true;
+  pairs = [PAIR];
   callbacks = [];
   recordings = { ding: NONE, motion: NONE };
   asked = [];
@@ -72,12 +78,12 @@ beforeEach(async () => {
 });
 afterEach(() => store.close());
 
-const LINK: PairedCameraLink = {
+const linkOf = ({ ringDeviceId: deviceId }: CameraPair): PairedCameraLink => ({
   route: {
     account: "account",
     linkedAt: START - 30 * HOUR,
     householdId: "ring-home",
-    deviceId: "ring-cam",
+    deviceId,
   },
   activeSince: START - 30 * HOUR,
   isCurrent: () => isCurrent,
@@ -88,40 +94,40 @@ const LINK: PairedCameraLink = {
   },
   isInHousehold: () => Promise.resolve(inHousehold),
   remember: ({ eventId }) => {
+    if (!canRemember(deviceId)) throw new Error("The file is damaged.");
     remembered.push(eventId);
   },
-};
+});
 
 function open(): Recovery {
-  const view = HomeView.fromRead(
-    [
-      {
+  const view = (deviceIds: readonly string[]) =>
+    HomeView.fromRead(
+      [
+        {
+          location_id: "home",
+          name: "Home",
+          time_zone: "UTC",
+          alarm_mode: "disarmed",
+          ownership: "owned",
+        },
+      ],
+      deviceIds.map((deviceId) => ({
         location_id: "home",
-        name: "Home",
-        time_zone: "UTC",
-        alarm_mode: "disarmed",
-        ownership: "owned",
-      },
-    ],
-    [
-      {
-        location_id: "home",
-        device_id: "42",
+        device_id: deviceId,
         name: "Front door",
         type: "doorbell",
         power_mode: "wired",
         online: true,
         state: {},
-      },
-    ],
-    START,
-  );
+      })),
+      START,
+    );
   return new Recovery({
-    pairs: [PAIR],
-    pairedHistory: () =>
+    pairs,
+    pairedHistory: (pair) =>
       account === "down"
         ? Promise.reject(new Error("Ring is down."))
-        : Promise.resolve(account === "linked" ? LINK : undefined),
+        : Promise.resolve(account === "linked" ? linkOf(pair) : undefined),
     outbox: store,
     clock,
     logger: new Logger({
@@ -129,7 +135,7 @@ function open(): Recovery {
       now: () => clock.now(),
       minLevel: "debug",
     }),
-    view: () => view,
+    view: () => view(isCameraListed ? pairs.map((p) => p.deviceId) : []),
     keeps: (event) => keeps(event),
     count: (code) => {
       counted.push(code);
@@ -282,6 +288,39 @@ describe("a recovery pass", () => {
   });
 });
 
+describe("a camera that cannot be used for a while", () => {
+  it("loses no press while the home's inventory lacks it", async () => {
+    recordings.ding = listed(recording("r1", START - HOUR));
+    isCameraListed = false;
+    recovery.sessionOpened();
+    await recovery.runIfDue(signal);
+    expect(await sent()).toEqual({ events: [], markers: [] });
+    isCameraListed = true;
+    await clock.advance(MINUTE);
+    await recovery.runIfDue(signal);
+    expect((await sent()).events).toHaveLength(1);
+  });
+
+  it("does not stop another camera's recovery, and holds the batch for 15 minutes", async () => {
+    pairs = [PAIR, { ...PAIR, deviceId: "43", ringDeviceId: "ring-cam-2" }];
+    canRemember = (deviceId) => deviceId !== PAIR.ringDeviceId;
+    recovery = open();
+    recordings.ding = listed(recording("r1", START - HOUR));
+    recovery.sessionOpened();
+    await recovery.runIfDue(signal);
+    const first = await sent();
+    expect(first.events).toMatchObject([{ body: { device_id: "43" } }]);
+    expect(first.markers).toEqual([]);
+    await clock.advance(MINUTE);
+    await minutesOfPasses(14);
+    const end = await sent();
+    expect(end.events).toMatchObject([
+      { body: { kind: "health.history_incomplete" } },
+    ]);
+    expect(end.markers).toEqual(["catchup_done"]);
+  });
+});
+
 describe("the end of a recovery batch", () => {
   it("waits for a recording from before the session that may still get its callback (K2)", async () => {
     recordings.ding = listed(recording("r1", START - 30_000));
@@ -392,6 +431,17 @@ describe("when a recovery pass is due", () => {
     await clock.advance(MINUTE);
     expect(await recovery.runIfDue(signal)).toBe(false);
     recovery.batchOpened();
+    expect(await recovery.runIfDue(signal)).toBe(true);
+  });
+
+  it("tries again in a minute after an error nobody expected", async () => {
+    keeps = () => {
+      throw new TypeError("A mistake in the rules.");
+    };
+    account = "gone";
+    await expect(recovery.runIfDue(signal)).rejects.toThrow(TypeError);
+    keeps = () => true;
+    await clock.advance(MINUTE);
     expect(await recovery.runIfDue(signal)).toBe(true);
   });
 

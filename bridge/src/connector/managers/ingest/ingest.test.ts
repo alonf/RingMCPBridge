@@ -1627,6 +1627,53 @@ describe("Ingest: the catch-up", () => {
     return ingest;
   }
 
+  it("counts a signed callback it cannot keep: refused until it knows the camera, dropped by a rule (K8)", async () => {
+    const store = await openStore();
+    const ingest = catchUpIngest(store, new FakeHistory(), true);
+    const [device] = standardHome().devices.filter(
+      (d) => d.type === "doorbell",
+    );
+    if (!device) throw new Error("The standard home has a doorbell.");
+    const intake = (deviceId: string) => ({
+      pair: {
+        activeFrom: new Date(0).toISOString(),
+        accountId: "owner",
+        ringDeviceId: "provider",
+        ringHouseholdId: "home",
+        locationId: device.location_id,
+        deviceId,
+      },
+      receipt: {
+        account: "owner",
+        deviceId: "provider",
+        eventId: "press",
+        kind: "ding" as const,
+        time: START,
+        components: [],
+      },
+      linkedAt: 0,
+      eventId: "ring-recording-press",
+      remember: () => undefined,
+    });
+    await expect(ingest.pairedRecording(intake("42"))).rejects.toThrow();
+    ingest.start();
+    await ingest.inventoryRequested(signal);
+    await expect(ingest.pairedRecording(intake("no-such"))).rejects.toThrow();
+    ingest.applyEventRules([
+      {
+        location_id: device.location_id,
+        camera_id: device.device_id,
+        action: "drop",
+      },
+    ]);
+    await ingest.pairedRecording(intake(device.device_id));
+    expect((await store.eventBacklog(signal)).count).toBe(0);
+    const codes = lines.filter((l) => l.includes("ingest_callback_discarded"));
+    expect(codes).toHaveLength(3);
+    expect(codes[1]).toContain("camera_unknown");
+    expect(codes[2]).toContain("dropped_by_rule");
+  });
+
   it("starts tracking at its first run, and recovers nothing then", async () => {
     const store = await openStore();
     const history = new FakeHistory();

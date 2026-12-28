@@ -1,11 +1,11 @@
 // The official client behind the shared gate (iteration 005, R02; FR-026, K15).
 import { expect, it } from "vitest";
-import { FakeClock } from "../../../utilities/clock/index.ts";
+import { FakeClock } from "../../src/utilities/clock/index.ts";
 import {
   OFFICIAL_CALL_LIMITS,
   RingCallGate,
-} from "../ring-adapter/call-limits.ts";
-import { ringClient } from "./client.ts";
+} from "../../src/connector/access/ring-adapter/call-limits.ts";
+import { ringClient } from "../../src/connector/access/ring-partner/client.ts";
 
 const signal = new AbortController().signal;
 

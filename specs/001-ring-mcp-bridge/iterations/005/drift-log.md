@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 4
-**Resolution rate**: 100% (4/4 resolved)
+**Total drift events**: 5
+**Resolution rate**: 100% (5/5 resolved)
 **Specification drift**: DRIFT-005-01 extends FR-013 to delayed callbacks
 
 ## Events
@@ -53,8 +53,15 @@
 
 - **Observed**: The D01 scenario "history lists it only after the first scan" was marked as an expected failure. It failed because its helper refuses to wait longer than 10 minutes in one piece, not because of the bridge. It therefore never showed the K16 defect on the unfixed code.
 - **Requirement citation**: FR-042, SC-002.
-- **Resolution**: R02 fixed the helper and the scenario passes. V03 must run the corrected scenario on the unfixed revision, so that its failure there is shown.
+- **Resolution**: R02 fixed the helper and the scenario passes. The corrected scenario was then run on the unfixed revision `34510cd`, with only its wait helper changed. All seven controls fail there on a missing or live press, this one included.
 - **Class closure**: NONE — the other six controls were turned into plain tests in the same change, so no expected failure is left in this file.
+
+### DRIFT-005-05 — R02 was marked done before the K6 clip test existed
+
+- **Observed**: K6 requires the clip of a press that only history showed. No test asked for it when R02 was marked done, and the home answered "missing" for every such clip, because it compared the event ID with one derived from another rule. A second gap let a press count as dropped by a rule while the home's inventory lacked the camera.
+- **Requirement citation**: FR-018, FR-042, FR-046.
+- **Resolution**: Both are fixed, each with a test that failed first: `paired-callbacks.test.ts` (K6), `recovery.test.ts` and `ingest.test.ts`.
+- **Class closure**: NONE — V03 lists the test for each hazard row by name, so that a missing one shows.
 
 <!--
   Every new ### DRIFT-... event includes:

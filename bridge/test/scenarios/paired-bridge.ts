@@ -1,13 +1,14 @@
 // A whole bridge in hybrid form on one fake clock (iteration 005, D01), over disposable files: the
 // real core and home assemblies and the real partner webhook, against the simulated Ring cloud. The
 // core can be stopped with its database kept, and the link can be cut, while the home keeps running.
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { OutboxStore } from "../../src/connector/access/outbox-store/index.ts";
 import { partnerConfig } from "../../src/connector/access/ring-partner/index.ts";
 import { PilotLinks } from "../../src/connector/access/ring-partner/links.ts";
+import type { HomeMediaSource } from "../../src/connector/clients/core-link/index.ts";
 import type { EventTopics } from "../../src/core/managers/event/index.ts";
 import type { InquiryManager } from "../../src/core/managers/inquiry/index.ts";
 import { assembleCore } from "../../src/host/core-assembly.ts";
@@ -32,6 +33,7 @@ import {
 } from "../../src/utilities/security/index.ts";
 import { freePort } from "../host/core-fixture.ts";
 import { driveFor, driveUntil } from "../support/index.ts";
+import { DRIVE_STEP_MS } from "../support/drive-clock.ts";
 import { ScenarioEngine } from "./scenario-engine.ts";
 import { SimulatedRingCloud } from "./simulated-ring-cloud.ts";
 import type { CloudDoorbell, SignedCallback } from "./simulated-ring-cloud.ts";
@@ -97,6 +99,8 @@ export interface PairedBridge {
   setContact(open: boolean): void;
   /** Posts a callback to the core's public address and resolves with the HTTP status. */
   post(callback: SignedCallback): Promise<number>;
+  /** Asks the home for the clip of a paired doorbell's event, as the core does. */
+  clip(eventId: string): ReturnType<HomeMediaSource>;
   stopCore(): Promise<void>;
   startCore(): Promise<void>;
   cutLink(): void;
@@ -340,6 +344,28 @@ export async function startPairedBridge(
       await driveUntil(clock, () => status !== undefined);
       await answered;
       return status ?? 0;
+    },
+    clip: async (eventId) => {
+      const work = webhook.mediaSource(
+        {
+          requestId: randomUUID(),
+          householdId: HOME_ID,
+          cameraId: PAIRED.deviceId,
+          eventId,
+          kind: "clip",
+          hasSound: false,
+        },
+        signal,
+      );
+      // The requests wait on the fake clock, and measuring the video takes real time.
+      for (;;) {
+        const pause = new Promise<undefined>((resolve) =>
+          setTimeout(resolve, 5, undefined),
+        );
+        const answer = await Promise.race([work, pause]);
+        if (answer) return answer;
+        await clock.advance(DRIVE_STEP_MS);
+      }
     },
     stopCore,
     startCore,

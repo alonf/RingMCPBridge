@@ -34,7 +34,8 @@ import type {
 import { eventBody } from "./event-body.ts";
 import type { NormalizedEvent } from "../../engines/normalize/index.ts";
 import type { HomeView } from "./home-view.ts";
-import { pairedEvent } from "./paired-event.ts";
+import { pairedCamera, pairedEvent } from "./paired-event.ts";
+import type { PairedCamera } from "./paired-event.ts";
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
@@ -90,6 +91,14 @@ class LinkChangedError extends Error {
   }
 }
 
+/** The home stopped listing the camera while its history was read. */
+class CameraUnknownError extends Error {
+  constructor() {
+    super("The home does not list the camera.");
+    this.name = "CameraUnknownError";
+  }
+}
+
 /** The home's recovery passes. One per connector process. */
 export class Recovery {
   readonly #parts: RecoveryParts;
@@ -132,8 +141,8 @@ export class Recovery {
       await step(() => outbox.forgetExpiredObservations(signal));
     } catch (error) {
       signal.throwIfAborted();
-      if (!(error instanceof OutboxStoreError)) throw error;
       this.#dueIn(MINUTE_MS);
+      if (!(error instanceof OutboxStoreError)) throw error;
       this.#fail("recovery_not_kept", "outbox_unavailable", error);
     }
     return true;
@@ -221,8 +230,16 @@ export class Recovery {
   ): Promise<{ state: SourceState; isHeld: boolean }> {
     const { pairedHistory, view } = this.#parts;
     const failed = { state: "failed", isHeld: false } as const;
-    // Without the home's inventory nobody knows the camera yet.
-    if (!pairedHistory || !view()) return failed;
+    if (!pairedHistory) return failed;
+    if (!pairedCamera(view(), pair)) {
+      this.#fail(
+        "recovery_history_not_read",
+        "camera_unknown",
+        undefined,
+        pair,
+      );
+      return failed;
+    }
     try {
       const link = await pairedHistory(pair, signal);
       if (!link) return { state: "gone", isHeld: false };
@@ -337,17 +354,14 @@ export class Recovery {
       eventId: sourceId,
       time: startedAt,
     };
-    const view = this.#parts.view();
-    const event =
-      view &&
-      pairedEvent(view, pair, {
-        eventId: historyEventId(reference),
-        kind,
-        at: startedAt,
-        subType,
-        recording,
-      });
-    if (!event || !keeps(event)) return undefined;
+    const event = pairedEvent(this.#camera(pair), {
+      eventId: historyEventId(reference),
+      kind,
+      at: startedAt,
+      subType,
+      recording,
+    });
+    if (!keeps(event)) return undefined;
     return {
       eventId: event.event_id,
       body: eventBody(event, clock.now(), true),
@@ -364,13 +378,12 @@ export class Recovery {
     since: number,
     signal: AbortSignal,
   ): Promise<void> {
-    const { clock, keeps, outbox, step, view } = this.#parts;
+    const { clock, keeps, outbox, step } = this.#parts;
     for (const { eventId, reference } of link.callbacks(since)) {
       const { kind, time, subType, components } = reference;
-      const home = view();
       const evidence = { eventId, kind, at: time, subType };
-      const event = home && pairedEvent(home, pair, evidence);
-      if (!event || !keeps(event)) continue;
+      const event = pairedEvent(this.#camera(pair), evidence);
+      if (!keeps(event)) continue;
       const now = clock.now();
       const outcome = await step(() =>
         outbox.recordings.storeCallback(
@@ -398,6 +411,13 @@ export class Recovery {
           event_id: eventId,
         });
     }
+  }
+
+  // A recording must not count as dropped by a rule because the camera is not listed for a while.
+  #camera(pair: CameraPair): PairedCamera {
+    const camera = pairedCamera(this.#parts.view(), pair);
+    if (!camera) throw new CameraUnknownError();
+    return camera;
   }
 
   // The household's event for history that could not be read. A shared household's rules may

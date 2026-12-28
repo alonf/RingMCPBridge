@@ -3,6 +3,7 @@
 import { formatUtc } from "../../../utilities/clock/index.ts";
 import type { NormalizedEvent } from "../../engines/normalize/index.ts";
 import type { CameraPair } from "../../access/ring-partner/index.ts";
+import type { RingDevice } from "../../access/ring-adapter/index.ts";
 import type { HomeView } from "./home-view.ts";
 
 /** What Ring said about the press or motion. */
@@ -18,25 +19,39 @@ export interface PairedEvidence {
 
 const PERSON = "human";
 
-/** The event, or `undefined` when the home no longer has the camera where it was paired. */
-export function pairedEvent(
-  view: HomeView,
+/** A paired camera as the home lists it now. */
+export interface PairedCamera extends RingDevice {
+  readonly type: "camera" | "doorbell";
+}
+
+/**
+ * The paired camera, or `undefined` while the home does not list it where it was paired. That can
+ * pass, for example when a read of the home was incomplete, so nothing may be dropped for it.
+ */
+export function pairedCamera(
+  view: HomeView | undefined,
   pair: CameraPair,
-  evidence: PairedEvidence,
-): NormalizedEvent | undefined {
-  const device = view.device(pair.deviceId);
-  const location = view.location(pair.locationId);
+): PairedCamera | undefined {
+  const device = view?.device(pair.deviceId);
   if (
-    !location ||
-    device?.location_id !== pair.locationId ||
+    !device ||
+    !view?.location(pair.locationId) ||
+    device.location_id !== pair.locationId ||
     (device.type !== "camera" && device.type !== "doorbell")
   )
     return undefined;
+  return { ...device, type: device.type };
+}
+
+export function pairedEvent(
+  device: PairedCamera,
+  evidence: PairedEvidence,
+): NormalizedEvent {
   const { kind, subType, recording } = evidence;
   const summary = summaryOf(device.name, evidence);
   return {
     event_id: evidence.eventId,
-    location_id: location.location_id,
+    location_id: device.location_id,
     device_id: device.device_id,
     device_type: device.type,
     name: device.name,

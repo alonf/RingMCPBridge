@@ -47,8 +47,6 @@ const inventory = z.object({
 const HTTP_TOO_MANY_REQUESTS = 429;
 const HTTP_SERVER_ERROR_MIN = 500;
 const TIMEOUT_MS = 8_000;
-/** A history read ends sooner, so that it never makes a signed callback miss its 4 seconds. */
-const BACKGROUND_TIMEOUT_MS = 2_500;
 const UNCANCELLED = new AbortController().signal;
 
 const saysRingIsFailing = ({ status }: Response) =>
@@ -67,14 +65,12 @@ export function ringClient(
     init: RequestInit,
     priority: RingCallPriority = "normal",
   ): Promise<Response> {
-    if (!gate) return sendNow(url, init, TIMEOUT_MS);
+    if (!gate) return sendNow(url, init);
     const signal = init.signal ?? UNCANCELLED;
-    const timeoutMs =
-      priority === "background" ? BACKGROUND_TIMEOUT_MS : TIMEOUT_MS;
     return gate.call(
       signal,
       () =>
-        sendNow(url, init, timeoutMs).catch((error: unknown) => {
+        sendNow(url, init).catch((error: unknown) => {
           signal.throwIfAborted();
           throw new RingAdapterError(
             "ring_unavailable",
@@ -85,7 +81,7 @@ export function ringClient(
       { priority, isFailure: saysRingIsFailing },
     );
   }
-  async function sendNow(url: string, init: RequestInit, timeoutMs: number) {
+  async function sendNow(url: string, init: RequestInit) {
     const headers = new Headers(init.headers);
     headers.set("User-Agent", "RingBridgePilot/1.0");
     headers.set("Hardware_Id", hardware);
@@ -94,8 +90,8 @@ export function ringClient(
       headers,
       redirect: "manual",
       signal: init.signal
-        ? AbortSignal.any([init.signal, AbortSignal.timeout(timeoutMs)])
-        : AbortSignal.timeout(timeoutMs),
+        ? AbortSignal.any([init.signal, AbortSignal.timeout(TIMEOUT_MS)])
+        : AbortSignal.timeout(TIMEOUT_MS),
     });
   }
   async function request(url: string, init: RequestInit) {

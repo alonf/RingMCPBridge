@@ -92,7 +92,7 @@ import type {
   PairedHistory,
 } from "../../access/ring-partner/index.ts";
 import { eventBody } from "./event-body.ts";
-import { pairedEvent } from "./paired-event.ts";
+import { pairedCamera, pairedEvent } from "./paired-event.ts";
 import {
   CALLBACK_LIVE_FOR_MS,
   HISTORY_OVERLAP_MS,
@@ -356,12 +356,18 @@ export class Ingest {
    */
   async pairedRecording(intake: CallbackIntake): Promise<void> {
     const now = this.#clock.now();
-    const view = this.#latest?.view;
-    if (!view) throw new Error("Waiting for home inventory.");
     const { pair, receipt, eventId } = intake;
+    const camera = pairedCamera(this.#latest?.view, pair);
+    if (!camera) {
+      this.callbackDiscarded("camera_unknown");
+      throw new Error("The home does not list the camera yet.");
+    }
     const { kind, time, subType } = receipt;
-    const event = pairedEvent(view, pair, { eventId, kind, at: time, subType });
-    if (!event || !this.#keeps(event)) return;
+    const event = pairedEvent(camera, { eventId, kind, at: time, subType });
+    if (!this.#keeps(event)) {
+      this.callbackDiscarded("dropped_by_rule");
+      return;
+    }
     const delayed = now - time > CALLBACK_LIVE_FOR_MS;
     const outcome = await this.#step(() =>
       this.#outbox.recordings.storeCallback(
@@ -422,12 +428,14 @@ export class Ingest {
         : result.outcome === "recovered"
           ? result.incompleteCameras
           : [];
+    const isBeforeInventory =
+      result.outcome === "ring_unavailable" && this.#latest === undefined;
     const households = missed.flatMap(
       (id) => this.#latest?.view.device(id)?.location_id ?? [],
     );
     return {
       // Without an unpaired camera, nothing depends on this history.
-      state: missed.length > 0 ? "failed" : "read",
+      state: missed.length > 0 || isBeforeInventory ? "failed" : "read",
       missedHouseholds: households,
     };
   }

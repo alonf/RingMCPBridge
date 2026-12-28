@@ -1,5 +1,10 @@
 // Ring's signed callbacks for a paired doorbell, from the public address to the agent, while the
 // home also reads Ring's official history (iteration 005, R02; K2, K8, K9, K15).
+import { execFile } from "node:child_process";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { driveFor, driveUntil } from "../support/index.ts";
 import { PAIRED, startPairedBridge } from "./paired-bridge.ts";
@@ -9,6 +14,22 @@ const START = Date.UTC(2026, 11, 7, 9, 0, 0);
 const MINUTE_MS = 60_000;
 const NEVER_LISTED = 24 * 60 * MINUTE_MS;
 const SCENARIO_TIMEOUT_MS = 60_000;
+
+/** Longer than a callback may take, and shorter than a request's own limit. */
+const SLOW_READ_MS = 6_000;
+
+/** One second of video without sound. */
+async function silentClip(): Promise<Uint8Array<ArrayBuffer>> {
+  const folder = await mkdtemp(join(tmpdir(), "paired-clip-"));
+  const path = join(folder, "clip.mp4");
+  const input = "-v error -f lavfi -i testsrc2=s=96x64:r=10 -t 1 -c:v libx264";
+  try {
+    await promisify(execFile)("ffmpeg", [...input.split(" "), "-an", path]);
+    return Uint8Array.from(await readFile(path));
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+}
 
 let bridge: PairedBridge;
 let agent: Reader;
@@ -78,8 +99,30 @@ describe("a signed callback", () => {
     expect(presses()).toMatchObject([{ event: { late: false } }]);
   });
 
+  it(
+    "leaves the clip of a press that history showed first, before it and after it (K6)",
+    async () => {
+      bridge.cloud.clip = await silentClip();
+      const press = bridge.cloud.press(PAIRED);
+      await wait(9 * MINUTE_MS);
+      const [recovered] = presses();
+      expect(recovered).toMatchObject({ event: { late: true } });
+      const eventId = recovered?.event.event_id ?? "";
+      const available = {
+        status: "available",
+        capturedAt: press.startedAt,
+      };
+      expect(await bridge.clip(eventId)).toMatchObject(available);
+      expect(await bridge.post(bridge.cloud.callback(press))).toBe(200);
+      await wait(MINUTE_MS);
+      expect(await bridge.clip(eventId)).toMatchObject(available);
+      expect(presses()).toHaveLength(1);
+    },
+    SCENARIO_TIMEOUT_MS,
+  );
+
   it("comes live beside another one while a slow history read runs (K15)", async () => {
-    bridge.cloud.answersAfterMs.history = 2_400;
+    bridge.cloud.answersAfterMs.history = SLOW_READ_MS;
     const reads = bridge.cloud.reads.official;
     await driveUntil(bridge.clock, () => bridge.cloud.reads.official > reads);
     // The other kind is being read now.
@@ -89,7 +132,7 @@ describe("a signed callback", () => {
       two.map((press) => bridge.post(bridge.cloud.callback(press))),
     );
     expect(statuses).toEqual([200, 200]);
-    expect(bridge.clock.now() - from).toBeLessThan(2_400);
+    expect(bridge.clock.now() - from).toBeLessThan(4_000);
     await driveUntil(bridge.clock, () => presses().length === 2);
     for (const { event } of presses()) expect(event.late).toBe(false);
   });

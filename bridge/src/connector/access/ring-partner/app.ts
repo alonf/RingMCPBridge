@@ -19,7 +19,7 @@ import {
 import type { CameraPair } from "./pairings.ts";
 
 /**
- * Why a correctly signed recording callback was not kept (K8). Except for the last two, Ring gets
+ * Why a correctly signed recording callback was not kept (K8). Where nothing else is said, Ring gets
  * a 200, because sending it again could not help:
  * - `unreadable`: a payload in a shape this bridge does not know (Ring gets a 400);
  * - `not_linked`: no Ring account is linked for it, or the link was removed meanwhile;
@@ -27,7 +27,9 @@ import type { CameraPair } from "./pairings.ts";
  * - `too_old`: past the time a recording's reference is kept;
  * - `household_mismatch`: the camera is not in the paired household any more;
  * - `link_pending`: the owner has not confirmed the link yet (503, so Ring tries again);
- * - `ahead_of_clock`: later than the home's clock (503, so Ring tries again).
+ * - `ahead_of_clock`: later than the home's clock (503, so Ring tries again);
+ * - `camera_unknown`: the home does not list the camera now (503, so Ring tries again);
+ * - `dropped_by_rule`: a household rule drops such events.
  * A callback for a camera nobody paired is not counted: the owner chose that.
  */
 export type CallbackDiscard =
@@ -37,7 +39,9 @@ export type CallbackDiscard =
   | "too_old"
   | "household_mismatch"
   | "link_pending"
-  | "ahead_of_clock";
+  | "ahead_of_clock"
+  | "camera_unknown"
+  | "dropped_by_rule";
 
 const WORTH_RETRYING: ReadonlySet<CallbackDiscard> = new Set([
   "link_pending",
