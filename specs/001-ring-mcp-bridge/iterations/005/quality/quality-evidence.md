@@ -294,7 +294,7 @@ For this run SQL Server kept its data files in memory. An earlier full run, befo
 | Does it also work on a normal disk? | At `55fdddb` the whole matrix ran on Docker's disk. Every SQL Server test passed. The only failure was a missing folder of schemas. No product file changed since. At `6de125a` the event log, settings, query and migration tests passed again on disk (73). | |
 | Does data survive a crash of the database? | Not tested here. | In-memory data cannot show it. It relies on SQL Server and Azure. |
 | Is it fast enough in production? | No. The local p95 of 5.5 ms does not use Azure SQL. | The database has the Basic size with 5 DTU. Neither its speed under a recovery burst nor its limits were tested. |
-| Does the upgrade work on the live data? | Migrations run on empty test databases and between versions. Migration 0030 only adds an empty column. | The live database has 18 migrations and gets 12 more. They have not run on a copy of it. |
+| Does the upgrade work on the live data? | Only partly. The upgrade test starts from schema 5 with rows, not from the deployed schema 18 (`52ea1db4`). Migration 0030 only adds an empty column. | The live database has 18 migrations and gets 12 more. They have not run on a copy of it. |
 
 The last two rows need a check at deployment, which the owner has not authorized.
 
@@ -312,7 +312,29 @@ Working with the released version is not the same as being able to undo the upgr
 
 **Since the run at `7e20a12` only tests changed.** The overlap scenario now covers all six callback orders, and all six pass. One new photo check failed in about half of its runs, because it replaced the stored photo of another camera with the same picture. It now replaces every copy and passed 12 runs in a row. It still fails when the size limit is removed.
 
-The independent review of these fixes is outstanding.
+The [third review](#third-review-of-28-december) checked these fixes and found three of them incomplete.
+
+## Third review of 28 December
+
+Codex reviewed `d43c21e` in run `run-20261228-191004507-c5cb5218`. Its seven commands passed. The verdict is `findings`: 10 new ones, three earlier corrections incomplete, and the five deferred defects still open. **Nothing below is fixed yet, and the iteration is not ready for sign-off.**
+
+"Reproduced" means that a temporary test showed it. "Read" means that the Implementer found it in the code and has not run it.
+
+| Finding | Severity | Defect | Checked | In `77cf043` too |
+| --- | --- | --- | --- | --- |
+| `1160b79c` | blocking | Two presses become three when Ring lists the second of two overlapping recordings only in a later scan | Reproduced | no |
+| `b88f4dea` | major | The first scan after the upgrade can repeat a press that is about 24 hours old | Read | no |
+| `9f822330` | major | A restart before the batch ends loses the notice about unclear recordings | Reproduced | no |
+| `8e26348b` | major | A batch can close before the core has saved the new household, so its summary comes late | Read | the marker rule, yes |
+| `d28f2c0a` | major | `get_motion` gives the start of a recovered recording as the exact time of the motion | Read | no |
+| `b2001ac8` | major | A camera that lists another component before its lens gets a photo in the wrong proportions | Read | no |
+| `6b469a84` | major | One unpaired camera that fails discards what the others returned | Read | yes |
+| `460be75e` | major | An empty page with a next page counts as the end, for unpaired cameras | Read | yes |
+| `a740074d` | minor | A service that shares a small photo with itself also gets it inline | Read | no |
+| `52ea1db4` | minor | The upgrade test starts from schema 5 instead of the deployed 18 | Read | yes |
+| `27d82355` | incomplete | Reading still stops at the second page if that one is old. It loses a press only if Ring breaks its documented order. | Read | no |
+| `3d44b0c6` | incomplete | The event ID names the time of the account link but not the account | Read | no |
+| `b11ccc47` | incomplete | A recording with equal start and end gives a request one millisecond too long | Read | no |
 
 ## Evidence still required
 
