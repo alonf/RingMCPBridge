@@ -103,6 +103,7 @@ function scan(
     scannedTo: clock.now(),
     holdAfter: clock.now() - 3 * 60_000,
     publish: ({ sourceId }) => draft("event-" + sourceId),
+    unclear: () => undefined,
     ...changes,
   };
 }
@@ -231,6 +232,47 @@ describe("what the evidence cannot decide", () => {
       ambiguous: 2,
     });
     expect(await store.recordings.storeScan(both, signal)).toEqual(NOTHING);
+    expect(await eventIds(store)).toEqual(["event-a"]);
+  });
+
+  it("writes the notice with the observation, so that a restart cannot lose it", async () => {
+    let store = await open();
+    await store.recordings.storeCallback(callback("a"), signal);
+    const both = scan([RECORDING, overlapping], {
+      unclear: () => (batchId) => ({
+        eventId: "notice-" + batchId,
+        body: { kind: "health.history_incomplete" },
+      }),
+    });
+    await store.recordings.storeScan(both, signal);
+    await closeAll();
+    store = await open();
+    await store.recordings.storeScan(both, signal);
+    await store.endRecoveryBatch([], signal);
+    const kinds = (await events(store)).map(({ body }) => body.kind);
+    expect(kinds).toEqual([undefined, "health.history_incomplete"]);
+  });
+
+  it("holds a recent one back, because its callback may still come", async () => {
+    const store = await open();
+    await store.recordings.storeCallback(callback("a"), signal);
+    const recent = scan([RECORDING, overlapping], {
+      holdAfter: RECORDING.startedAt,
+    });
+    expect(await store.recordings.storeScan(recent, signal)).toEqual({
+      ...NOTHING,
+      held: 2,
+      heldSince: RECORDING.startedAt,
+    });
+  });
+
+  it("gives the same answer when Ring lists the second one later", async () => {
+    const store = await open();
+    await store.recordings.storeCallback(callback("a"), signal);
+    await store.recordings.storeScan(scan([RECORDING]), signal);
+    expect(
+      await store.recordings.storeScan(scan([RECORDING, overlapping]), signal),
+    ).toEqual({ ...NOTHING, ambiguous: 1 });
     expect(await eventIds(store)).toEqual(["event-a"]);
   });
 

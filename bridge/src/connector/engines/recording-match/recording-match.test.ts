@@ -1,117 +1,145 @@
-// The Recording Match engine (iteration 005, R01; K1, K18): Ring's own rule, and what it does when
-// recordings overlap.
+// The Recording Match engine (iteration 005, R01, RW; K1, K18): Ring's own rule, and what it does
+// when recordings overlap. The Outbox Store's tests run it through every order of the evidence.
 import { describe, expect, it } from "vitest";
-import { matchRecordings, recordingsFor } from "./index.ts";
-import type { RecordingSpan, Trigger } from "./index.ts";
+import { judgeRecording, recordingsFor } from "./index.ts";
+import type { KnownCallback, KnownRecording } from "./index.ts";
 
-function span(
+function recording(
   key: string,
   startedAt: number,
   endedAt: number,
+  state: KnownRecording["state"] = "open",
   lens?: string,
-): RecordingSpan {
-  return { key, startedAt, endedAt, lens };
+): KnownRecording {
+  return { key, startedAt, endedAt, state, lens };
 }
 
-function press(key: string, at: number, lens?: string): Trigger {
-  return { key, at, lens };
-}
-
-function result(
-  recordings: readonly RecordingSpan[],
-  triggers: readonly Trigger[],
-) {
-  const { matched, ...rest } = matchRecordings(recordings, triggers);
-  return { matched: Object.fromEntries(matched), ...rest };
-}
+const sent = (at: number, lens?: string): KnownCallback => ({
+  key: String(at),
+  at,
+  lens,
+  isSent: true,
+});
+const silent = (at: number): KnownCallback => ({ ...sent(at), isSent: false });
 
 describe("recordingsFor", () => {
-  const recordings = [span("a", 100, 130), span("b", 120, 150)];
+  const published = [
+    recording("a", 100, 130, "published"),
+    recording("b", 120, 150, "published"),
+  ];
 
   it.each([
-    ["both, when nothing waits", 125, [], ["a", "b"]],
-    ["both, when another still finds one", 125, [122], ["a", "b"]],
-    ["none, when the others need both", 125, [122, 123], []],
-    ["the one that no other needs", 105, [122], ["a"]],
+    ["both, when nothing else needs one", 125, [], ["a", "b"]],
+    [
+      "both, when another callback still finds one",
+      125,
+      [silent(122)],
+      ["a", "b"],
+    ],
+    ["none, when the others need both", 125, [silent(122), silent(123)], []],
+    ["the one that no other needs", 105, [silent(122)], ["a"]],
     ["none outside the recordings", 99, [], []],
     [
-      "the one it falls into, beside a callback with no recording",
-      105,
-      [500],
-      ["a"],
+      "both, beside a callback with its own event",
+      125,
+      [sent(122)],
+      ["a", "b"],
     ],
-  ])("gives %s", (_title, at, waiting, expected) => {
-    const others = waiting.map((w) => press(String(w), w));
-    expect(recordingsFor(press("new", at), recordings, others)).toEqual(
-      expected,
+  ])("gives %s", (_title, at, callbacks, expected) => {
+    const found = recordingsFor(
+      { key: "new", at },
+      { callbacks, recordings: published },
     );
+    expect(found).toEqual(expected);
+  });
+
+  it("never gives a recording without an event of its own", () => {
+    const recordings = [
+      recording("a", 100, 130, "explained"),
+      recording("b", 100, 130),
+    ];
+    expect(
+      recordingsFor({ key: "new", at: 110 }, { callbacks: [], recordings }),
+    ).toEqual([]);
   });
 });
 
-describe("matchRecordings", () => {
-  it.each([
-    ["at the start", 100],
-    ["inside", 120],
-    ["at the end", 130],
-  ])("matches a callback %s of the recording", (_title, at) => {
-    expect(result([span("r", 100, 130)], [press("p", at)])).toEqual({
-      matched: { r: ["p"] },
-      ambiguous: [],
-      unmatched: [],
-    });
+describe("judgeRecording", () => {
+  const a = recording("a", 100, 130);
+  const b = recording("b", 120, 150);
+  const as = (one: KnownRecording, state: KnownRecording["state"]) => ({
+    ...one,
+    state,
   });
 
   it.each([
-    ["before the start", 99],
-    ["after the end", 131],
-  ])("leaves a callback %s alone", (_title, at) => {
-    expect(result([span("r", 100, 130)], [press("p", at)])).toEqual({
-      matched: {},
-      ambiguous: [],
-      unmatched: ["r"],
-    });
-  });
+    ["explained by a callback at its start", a, [], [sent(100)], "explained"],
+    ["explained by a callback at its end", a, [], [sent(130)], "explained"],
+    ["missing with a callback before it", a, [], [sent(99)], "missing"],
+    ["missing with a callback after it", a, [], [sent(131)], "missing"],
+    ["missing without callbacks", a, [b], [], "missing"],
+    [
+      "unclear when another could own the only callback",
+      a,
+      [b],
+      [sent(125)],
+      "unclear",
+    ],
+    [
+      "unclear when the other one was explained before",
+      b,
+      [as(a, "explained")],
+      [sent(125)],
+      "unclear",
+    ],
+    [
+      "explained when the other has a callback of its own",
+      b,
+      [a],
+      [sent(105), sent(125)],
+      "explained",
+    ],
+    [
+      "explained when both share two callbacks",
+      a,
+      [b],
+      [sent(125), sent(126)],
+      "explained",
+    ],
+    [
+      "missing when the other one's event stands for the callback",
+      b,
+      [as(a, "published")],
+      [silent(125)],
+      "missing",
+    ],
+    [
+      "explained when the callback behind that event can move",
+      b,
+      [as(a, "published")],
+      [silent(125), sent(105)],
+      "explained",
+    ],
+  ] as const)(
+    "finds a recording %s",
+    (_title, one, others, callbacks, expected) => {
+      expect(
+        judgeRecording(one, { callbacks, recordings: [one, ...others] }),
+      ).toBe(expected);
+    },
+  );
 
-  it("gives a recording every press made while it ran, earliest first", () => {
-    const triggers = [press("second", 125), press("first", 105)];
-    expect(result([span("r", 100, 130)], triggers).matched).toEqual({
-      r: ["first", "second"],
-    });
-  });
-
-  it("gives a shared press to the recording that has none of its own", () => {
-    const recordings = [span("a", 100, 130), span("b", 120, 150)];
-    const triggers = [press("only-a", 105), press("shared", 125)];
-    expect(result(recordings, triggers)).toEqual({
-      matched: { a: ["only-a"], b: ["shared"] },
-      ambiguous: [],
-      unmatched: [],
-    });
-  });
-
-  it("assigns no press that two recordings share with nothing to tell them apart", () => {
-    const recordings = [span("a", 100, 130), span("b", 120, 150)];
-    expect(result(recordings, [press("shared", 125)])).toEqual({
-      matched: {},
-      ambiguous: ["a", "b"],
-      unmatched: [],
-    });
-  });
-
-  it("does not match another lens, and matches when Ring names only one of the two", () => {
+  it.each([
+    ["another lens", "right", "missing"],
+    ["the same lens", "left", "explained"],
+    ["a lens that Ring does not name", undefined, "explained"],
+  ] as const)("compares %s", (_title, lens, expected) => {
+    const left = recording("r", 100, 130, "open", "left");
     expect(
-      result([span("r", 100, 130, "left")], [press("p", 110, "right")]),
-    ).toMatchObject({ unmatched: ["r"] });
-    expect(
-      result([span("r", 100, 130)], [press("p", 110, "right")]),
-    ).toMatchObject({ matched: { r: ["p"] } });
-  });
-
-  it("reports every recording when there are no callbacks at all", () => {
-    expect(result([span("a", 1, 2), span("b", 3, 4)], [])).toEqual({
-      matched: {},
-      ambiguous: [],
-      unmatched: ["a", "b"],
-    });
+      judgeRecording(left, {
+        callbacks: [sent(110, lens)],
+        recordings: [left],
+      }),
+    ).toBe(expected);
   });
 });
