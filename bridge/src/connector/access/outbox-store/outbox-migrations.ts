@@ -118,6 +118,7 @@ export const OUTBOX_MIGRATIONS: readonly Migration<"sqlite">[] = [
   // outbox row is gone. Additive: new tables only, so the release before still runs on this file.
   // - `source_observation`: each callback and each official recording the home has used, and the
   //   bridge event it belongs to. The keys are hashes; Ring's own ids stay in the sealed link file.
+  //   A recording that is held keeps its subtype too, because Ring may not list it again.
   // - `official_history_progress`: how far each paired camera's official history was read.
   // - `recovery_batch`: the open batch, at most one. Its ID becomes the marker's `message_id`.
   // - `camera_event_seen`: camera events already queued, so that a reread of the community history
@@ -137,6 +138,7 @@ export const OUTBOX_MIGRATIONS: readonly Migration<"sqlite">[] = [
           ended_at INTEGER NOT NULL,
           outcome TEXT NOT NULL,
           event_id TEXT,
+          sub_type TEXT,
           expires_at INTEGER NOT NULL,
           CONSTRAINT source_observation_pk PRIMARY KEY (source_key)
         ) STRICT`,

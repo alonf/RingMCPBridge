@@ -10,6 +10,8 @@
 //   Ring id seen under two links or as two kinds stays two observations. The ids themselves stay
 //   in the sealed link file. The caller saves them there through `remember`, just before the
 //   event's row is written, so an event in the outbox always has its private reference.
+// - **A held recording is kept.** One whose callback may still come is written down at once, with its
+//   private reference in the sealed file. It is decided later even if Ring stops listing it.
 // - **A published event never changes.** A later callback or a revised recording updates only the
 //   observation.
 // - **Every press gets one event, in any order of the evidence.** The Recording Match engine decides
@@ -89,7 +91,21 @@ export interface OfficialRecording {
   readonly lens?: string | undefined;
 }
 
-/** A complete read of one camera's history for one kind. */
+/** What a held recording will need when Ring no longer lists it. */
+export interface HeldReference {
+  readonly eventId: string;
+  readonly subType?: string | undefined;
+  /** Saves the private reference, before the recording is written down as held. */
+  readonly remember: () => void;
+}
+
+/** A recording that was held, as this file knows it. */
+export interface HeldRecording extends Omit<OfficialRecording, "sourceId"> {
+  readonly eventId: string;
+  readonly subType?: string | undefined;
+}
+
+/** A read of one camera's history for one kind. */
 export interface HistoryScan {
   readonly route: RecordingRoute;
   readonly kind: RecordingKind;
@@ -102,8 +118,12 @@ export interface HistoryScan {
   readonly gap?: BatchReport | undefined;
   /** What must be told when a recording's press may be missing. Kept together with the finding. */
   readonly unclear: () => BatchReport | undefined;
+  /** What to keep of a recording that is held back. */
+  readonly hold: (recording: OfficialRecording) => HeldReference;
   /** The event for a recording that no callback explains, or `undefined` when a rule drops it. */
   readonly publish: (recording: OfficialRecording) => EventDraft | undefined;
+  /** The same for a held one that this read does not list. */
+  readonly publishHeld: (recording: HeldRecording) => EventDraft | undefined;
 }
 
 /** What a scan did, in numbers of recordings. */
@@ -124,7 +144,8 @@ export interface ScanOutcome {
 /** How long an observation is kept: as long as the event and its private reference. */
 const KEPT_MS = 30 * 86_400_000;
 
-type Outcome = "event" | "published" | "matched" | "ambiguous" | "dropped";
+type Outcome =
+  "event" | "published" | "matched" | "ambiguous" | "dropped" | "held";
 
 interface Observation {
   readonly sourceKey: string;
@@ -133,6 +154,10 @@ interface Observation {
   readonly startedAt: number;
   readonly endedAt: number;
   readonly lens: string | undefined;
+  /** The event it became, or that a held recording would become. */
+  readonly eventId?: string | undefined;
+  /** Of a held recording only. */
+  readonly subType?: string | undefined;
 }
 
 interface Scope {
@@ -140,16 +165,16 @@ interface Scope {
   readonly kind: RecordingKind;
 }
 
-interface NewObservation extends Observation, Scope {
-  /** Its own event, when it became one. */
-  readonly eventId?: string | undefined;
-}
+type NewObservation = Observation & Scope;
 
-/** A recording of the scan that has no event and no explanation yet. */
+/** A recording that has no event and no explanation yet: listed by the scan, or held before. */
 interface OpenRecording {
-  readonly recording: OfficialRecording;
-  /** Never seen before. One seen before was reported as unclear. */
-  readonly isNew: boolean;
+  readonly recording: Omit<OfficialRecording, "sourceId">;
+  /** It was reported as unclear already. */
+  readonly isTold: boolean;
+  /** What to keep while it is held. A recording the scan does not list has kept it already. */
+  readonly hold?: () => HeldReference;
+  readonly publish: () => EventDraft | undefined;
 }
 
 /** The part of time to look at. */
@@ -164,8 +189,10 @@ const OUTCOMES: ReadonlySet<unknown> = new Set<Outcome>([
   "matched",
   "ambiguous",
   "dropped",
+  "held",
 ]);
-const COLUMNS = "source_key, source, outcome, started_at, ended_at, lens";
+const COLUMNS =
+  "source_key, source, outcome, started_at, ended_at, lens, event_id, sub_type";
 
 /** Runs the store's work and turns a failed query into the Outbox Store's own error. */
 export type StoreGuard = <T>(
@@ -230,7 +257,7 @@ export class RecordingJournal {
     );
   }
 
-  /** Records a complete history read: what it publishes, what it matches and how far it came. */
+  /** Records a history read: what it publishes, what it matches and how far it came. */
   async storeScan(
     scan: HistoryScan,
     signal: AbortSignal,
@@ -269,6 +296,28 @@ export class RecordingJournal {
     return row === undefined ? undefined : numberIn(row.scanned_to);
   }
 
+  /**
+   * Notes from when this camera's history is wanted, if nothing is noted yet. A first read that
+   * fails then leaves a gap that a later one can see.
+   */
+  async startAt(
+    route: RecordingRoute,
+    kind: RecordingKind,
+    at: number,
+    signal: AbortSignal,
+  ): Promise<void> {
+    const progress = { routeKey: keyOf(routeParts(route)), kind, at };
+    await this.#guard(signal, NOT_WRITTEN, () =>
+      this.#layer.run(
+        statement(
+          "INSERT INTO official_history_progress (route_key, kind, scanned_to) VALUES (@routeKey, @kind, @at) ON CONFLICT (route_key, kind) DO NOTHING",
+          progress,
+        ),
+        signal,
+      ),
+    );
+  }
+
   /** Forgets observations whose event and private reference are past their 30 days. */
   async forgetExpired(signal: AbortSignal): Promise<void> {
     await this.#layer.run(
@@ -301,12 +350,15 @@ export class RecordingJournal {
       dropped: 0,
     };
     let heldSince: number | undefined;
-    for (const [key, { recording, isNew }] of open) {
+    for (const [key, { recording, isTold, hold, publish }] of open) {
       const current = present(recordings.get(key));
-      const save = (outcome: Outcome, eventId?: string) =>
+      const save = (outcome: Outcome, kept: Partial<HeldReference> = {}) =>
         insertObservation(
           session,
-          { ...scope, ...observed(key, recording), outcome, eventId },
+          {
+            ...{ ...scope, ...observed(key, recording), outcome },
+            ...{ eventId: kept.eventId, subType: kept.subType },
+          },
           signal,
         );
       const verdict = judgeRecording(current, {
@@ -318,14 +370,19 @@ export class RecordingJournal {
         recordings.set(key, { ...current, state: "explained" });
         counts.matched += 1;
       } else if (recording.endedAt > scan.holdAfter) {
+        if (hold && !isTold) {
+          const reference = hold();
+          reference.remember();
+          await save("held", reference);
+        }
         counts.held += 1;
         heldSince = Math.min(heldSince ?? Infinity, recording.startedAt);
       } else if (verdict === "unclear") {
-        if (!isNew) continue;
+        if (isTold) continue;
         await save("ambiguous");
         counts.ambiguous += 1;
       } else {
-        const event = scan.publish(recording);
+        const event = publish();
         if (event === undefined) {
           await save("dropped");
           recordings.delete(key);
@@ -334,7 +391,7 @@ export class RecordingJournal {
         }
         await openBatch(session, signal);
         await this.#publish(session, event, false, signal);
-        await save("published", event.eventId);
+        await save("published", { eventId: event.eventId });
         recordings.set(key, { ...current, state: "published" });
         counts.published += 1;
       }
@@ -389,24 +446,87 @@ async function observationOf(
   return row === undefined ? undefined : observationIn(row);
 }
 
-// The scan's recordings without an event or an explanation. One seen before keeps the widest
-// interval that Ring gave it, because pre-roll video can move a recording's start (K18).
+// The scan's recordings without an event or an explanation, and the held ones it does not list.
+// One seen before keeps the widest interval that Ring gave it, because pre-roll video can move a
+// recording's start (K18).
 async function openRecordings(
   session: SqlSession,
   scan: HistoryScan,
-  { kind }: Scope,
+  scope: Scope,
   signal: AbortSignal,
 ): Promise<ReadonlyMap<string, OpenRecording>> {
   const open = new Map<string, OpenRecording>();
-  for (const recording of scan.recordings) {
+  const listed = new Set<string>();
+  for (const recording of widest(scan.recordings)) {
     const { sourceId } = recording;
-    const key = keyOf([...routeParts(scan.route), "history", kind, sourceId]);
+    const key = keyOf([
+      ...routeParts(scan.route),
+      "history",
+      scope.kind,
+      sourceId,
+    ]);
+    listed.add(key);
     const seen = await observationOf(session, key, signal);
     if (seen) await widenInterval(session, key, recording, signal);
-    if (seen === undefined || seen.outcome === "ambiguous")
-      open.set(key, { recording, isNew: seen === undefined });
+    if (seen && !isOpen(seen)) continue;
+    open.set(key, {
+      recording,
+      isTold: seen?.outcome === "ambiguous",
+      hold: () => scan.hold(recording),
+      publish: () => scan.publish(recording),
+    });
+  }
+  for (const held of await heldRecordings(session, scope, signal)) {
+    const { sourceKey, eventId, startedAt, endedAt, lens, subType } = held;
+    if (listed.has(sourceKey)) continue;
+    const recording = { startedAt, endedAt, lens };
+    open.set(sourceKey, {
+      recording,
+      isTold: false,
+      publish: () =>
+        scan.publishHeld({ ...recording, eventId: present(eventId), subType }),
+    });
   }
   return open;
+}
+
+function isOpen({ outcome }: Observation): boolean {
+  return outcome === "ambiguous" || outcome === "held";
+}
+
+// Ring's pages can list one recording twice, with two intervals.
+function widest(
+  recordings: readonly OfficialRecording[],
+): Iterable<OfficialRecording> {
+  const found = new Map<string, OfficialRecording>();
+  for (const recording of recordings) {
+    const { sourceId, startedAt, endedAt, lens } = recording;
+    const other = found.get(sourceId) ?? recording;
+    found.set(sourceId, {
+      sourceId,
+      startedAt: Math.min(startedAt, other.startedAt),
+      endedAt: Math.max(endedAt, other.endedAt),
+      lens: lens ?? other.lens,
+    });
+  }
+  return found.values();
+}
+
+async function heldRecordings(
+  session: SqlSession,
+  { routeKey, kind }: Scope,
+  signal: AbortSignal,
+): Promise<readonly Observation[]> {
+  const rows = await session.all(
+    statement(
+      `SELECT ${COLUMNS} FROM source_observation
+       WHERE route_key = @routeKey AND kind = @kind AND outcome = 'held'
+       ORDER BY started_at, source_key`,
+      { routeKey, kind },
+    ),
+    signal,
+  );
+  return rows.map(observationIn);
 }
 
 // What the file knows around the open recordings, together with those recordings.
@@ -491,29 +611,31 @@ function stateOf(outcome: Outcome): KnownRecording["state"] {
   return outcome === "matched" ? "explained" : "open";
 }
 
-function observed(sourceKey: string, recording: OfficialRecording) {
+function observed(sourceKey: string, recording: OpenRecording["recording"]) {
   const { startedAt, endedAt, lens } = recording;
   return { sourceKey, source: "history", startedAt, endedAt, lens } as const;
 }
 
-// Only an ambiguous recording is ever saved again, once later evidence decides about it.
+// Only a held or an ambiguous recording is ever saved again, once later evidence decides about it.
 async function insertObservation(
   session: SqlSession,
   observation: NewObservation,
   signal: AbortSignal,
 ): Promise<void> {
-  const { lens, eventId, ...fields } = observation;
+  const { lens, eventId, subType, ...fields } = observation;
   await session.run(
     statement(
       `INSERT INTO source_observation
-         (source_key, source, route_key, kind, lens, started_at, ended_at, outcome, event_id, expires_at)
-       VALUES (@sourceKey, @source, @routeKey, @kind, @lens, @startedAt, @endedAt, @outcome, @eventId, @expiresAt)
-       ON CONFLICT (source_key) DO UPDATE SET outcome = excluded.outcome, event_id = excluded.event_id
-         WHERE outcome = 'ambiguous'`,
+         (source_key, source, route_key, kind, lens, started_at, ended_at, outcome, event_id, sub_type, expires_at)
+       VALUES (@sourceKey, @source, @routeKey, @kind, @lens, @startedAt, @endedAt, @outcome, @eventId, @subType, @expiresAt)
+       ON CONFLICT (source_key) DO UPDATE
+         SET outcome = excluded.outcome, event_id = excluded.event_id, sub_type = excluded.sub_type
+         WHERE outcome IN ('ambiguous', 'held')`,
       {
         ...fields,
         lens: lens ?? null,
         eventId: eventId ?? null,
+        subType: subType ?? null,
         expiresAt: observation.startedAt + KEPT_MS,
       },
     ),
@@ -564,6 +686,8 @@ function observationIn(row: SqlRow): Observation {
     startedAt: numberIn(row.started_at),
     endedAt: numberIn(row.ended_at),
     lens: textIn(row.lens),
+    eventId: textIn(row.event_id),
+    subType: textIn(row.sub_type),
   };
 }
 

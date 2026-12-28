@@ -6,6 +6,8 @@
 // - **The page limit.** A long history has more pages than one read takes. The read is still complete
 //   when all its rows ran from new to old, as Ring documents, and its last page was past the time
 //   asked.
+// - **A page that fails** after the first one ends the read. What came before it is kept, and the
+//   read is not complete.
 // - **One bad row** never fails a page, and neither does a recording that ends before it starts.
 //   The read reports it, so that nobody takes the read for a complete one.
 // - Ring lists a recording once it has ended. A row without an end is still running.
@@ -39,6 +41,8 @@ export interface RecordingRead {
   readonly isComplete: boolean;
   /** The start of the earliest recording still running, if there is one. */
   readonly runningSince: number | undefined;
+  /** Why the read ended before its last page. */
+  readonly failure?: RecordingHistoryError | undefined;
 }
 
 /** One request to Ring for a history page. */
@@ -99,8 +103,13 @@ export async function readRecordings(
   let next: URL | undefined = new URL(
     `${api}/history/devices/${encodeURIComponent(deviceId)}/events?event_types=${kind}`,
   );
+  let failure: RecordingHistoryError | undefined;
   for (let page = 0; next && page < MAX_PAGES; page += 1) {
-    const answer = await readPage(next, request);
+    const answer = await laterPage(next, request, page > 0);
+    if (answer instanceof RecordingHistoryError) {
+      failure = answer;
+      break;
+    }
     const parsed = answer.data.map((row) => historyRow.safeParse(row));
     const readable = parsed.flatMap((row) =>
       row.success && !isReversed(row.data) ? [row.data] : [],
@@ -108,7 +117,9 @@ export async function readRecordings(
     unreadable += parsed.length - readable.length;
     rows.push(...readable);
     lastPage = readable;
-    next = nextPage(next, answer.links?.next);
+    const following = nextPage(next, answer.links?.next);
+    if (following instanceof RecordingHistoryError) failure = following;
+    next = following instanceof URL ? following : undefined;
   }
   const ours = rows.filter(
     ({ attributes, relationships }) =>
@@ -122,9 +133,26 @@ export async function readRecordings(
     recordings: ours.flatMap((row) => recordingIn(row, since)),
     isComplete:
       unreadable === 0 &&
+      failure === undefined &&
       (next === undefined || (isNewestFirst(rows) && isPast(lastPage, since))),
     runningSince: running.length === 0 ? undefined : Math.min(...running),
+    failure,
   };
+}
+
+// A failed first page fails the read. A later one gives its failure back, so that the pages before
+// it are kept.
+async function laterPage(url: URL, request: PageRequest, isLater: boolean) {
+  try {
+    return await readPage(url, request);
+  } catch (error) {
+    if (!isLater) throw error;
+    return error instanceof RecordingHistoryError
+      ? error
+      : new RecordingHistoryError("A later history page could not be read.", {
+          cause: error,
+        });
+  }
 }
 
 async function readPage(url: URL, request: PageRequest) {
@@ -145,7 +173,7 @@ async function readPage(url: URL, request: PageRequest) {
 function nextPage(
   current: URL,
   link: string | null | undefined,
-): URL | undefined {
+): URL | RecordingHistoryError | undefined {
   if (!link) return undefined;
   const next = URL.canParse(link, current.href)
     ? new URL(link, current.href)
@@ -155,7 +183,7 @@ function nextPage(
     next.pathname !== current.pathname ||
     next.href === current.href
   )
-    throw new RecordingHistoryError("Ring history named an unexpected page.");
+    return new RecordingHistoryError("Ring history named an unexpected page.");
   return next;
 }
 

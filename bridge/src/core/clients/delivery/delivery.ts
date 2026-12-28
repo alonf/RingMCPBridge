@@ -212,6 +212,8 @@ export class Delivery {
   readonly #inFlight = new Set<Promise<void>>();
   // The kept pushes being sent now, by event id: one offered again meanwhile is left alone.
   readonly #keptInFlight = new Set<string>();
+  // Which streams and subscriptions a kept push has finished with, while it is not finished itself.
+  readonly #keptReached = new Map<string, Set<unknown>>();
   readonly #eventType: EventTypeDescription;
   readonly #listeners = new Map<
     (event: BridgeEvent) => void,
@@ -334,11 +336,12 @@ export class Delivery {
     ) {
       return;
     }
-    const deliver = () =>
+    const deliver = (reached = new Set<unknown>()) =>
       this.#deliverEvent(
         event,
         message.shared === true,
         message.action === "push" || PUSHED.has(event.priority),
+        reached,
       );
     if (message.pushKept !== true) {
       this.#track(deliver());
@@ -347,15 +350,19 @@ export class Delivery {
     }
   }
 
-  // A push cut off by a stop, or by a database it could not read, stays saved.
+  // A push cut off by a stop, or by a database it could not read, stays saved. The next try leaves
+  // out who was reached already.
   async #deliverKept(
     eventId: string,
-    deliver: () => Promise<boolean>,
+    deliver: (reached: Set<unknown>) => Promise<boolean>,
   ): Promise<void> {
     this.#keptInFlight.add(eventId);
+    const reached = this.#keptReached.get(eventId) ?? new Set();
+    this.#keptReached.set(eventId, reached);
     try {
-      if ((await deliver()) && !this.#stopping.signal.aborted)
-        await this.#options.pushFinished?.(eventId, this.#stopping.signal);
+      if (!(await deliver(reached)) || this.#stopping.signal.aborted) return;
+      await this.#options.pushFinished?.(eventId, this.#stopping.signal);
+      this.#keptReached.delete(eventId);
     } finally {
       this.#keptInFlight.delete(eventId);
     }
@@ -536,10 +543,12 @@ export class Delivery {
   }
 
   // False when it could not read what it needs, so that nobody can say the push is finished.
+  // `reached` gathers the streams and subscriptions that are done with, and leaves them out.
   async #deliverEvent(
     event: StoredEvent,
     sharedAtIngest: boolean,
     fallback: boolean,
+    reached: Set<unknown>,
   ): Promise<boolean> {
     const signal = this.#stopping.signal;
     const mayPush = () =>
@@ -605,7 +614,9 @@ export class Delivery {
                   },
                 )
               : fallback;
-          if (wanted && !signal.aborted && stillListening()) {
+          const isOpen = !signal.aborted && stillListening();
+          if (wanted && isOpen && !reached.has(registration)) {
+            reached.add(registration);
             listener(payload.data);
           }
         } catch (error) {
@@ -623,6 +634,7 @@ export class Delivery {
         payload.body,
         fallback,
         mayPush,
+        reached,
       );
     } finally {
       await streams;
@@ -634,6 +646,7 @@ export class Delivery {
     body: string,
     fallback: boolean,
     mayPush: () => Promise<boolean>,
+    reached: Set<unknown>,
   ): Promise<boolean> {
     const subscriptions = await this.#retryLookup(
       event,
@@ -647,12 +660,22 @@ export class Delivery {
       },
     );
     if (subscriptions === undefined) return false;
-    await Promise.allSettled(
-      subscriptions.map((subscription) =>
-        this.#deliverTo(subscription, event, body, fallback, mayPush),
-      ),
+    const outcomes = await Promise.all(
+      subscriptions
+        .filter(({ sub_id: id }) => !reached.has(id))
+        .map(async (subscription) => {
+          const isDone = await this.#deliverTo(
+            subscription,
+            event,
+            body,
+            fallback,
+            mayPush,
+          );
+          if (isDone) reached.add(subscription.sub_id);
+          return isDone;
+        }),
     );
-    return true;
+    return !outcomes.includes(false);
   }
 
   // Retry only the failed read. A retry never repeats a stream hint or a webhook send.
@@ -732,16 +755,17 @@ export class Delivery {
     return { data, body };
   }
 
-  // One subscription's sends of one event, with its retries; it never throws.
+  // One subscription's sends of one event, with its retries; it never throws. False when its last
+  // try could not look the subscription up, so nobody knows whether it should have been sent.
   async #deliverTo(
     subscription: WebhookSubscription,
     event: StoredEvent,
     body: string,
     fallback: boolean,
     mayPush: () => Promise<boolean>,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const signal = this.#stopping.signal;
-    for (let attempt = 1; attempt <= RETRY_DELAYS_MS.length + 1; attempt += 1) {
+    for (let attempt = 1; ; attempt += 1) {
       const outcome = await this.#deliverAttempt(
         subscription,
         event,
@@ -750,16 +774,16 @@ export class Delivery {
         attempt,
         mayPush,
       );
-      if (outcome !== "retry") {
+      if (outcome !== "retry" && outcome !== "unknown") {
         if (outcome === "gone") {
           await this.#options.subscriptions
             .forget(subscription.sub_id, signal)
             .catch(() => undefined);
         }
-        return;
+        return true;
       }
       const wait = RETRY_DELAYS_MS[attempt - 1];
-      if (wait === undefined || signal.aborted) return;
+      if (wait === undefined || signal.aborted) return outcome === "retry";
       await this.#options.clock.sleep(wait, signal).catch(() => undefined);
     }
   }
@@ -807,7 +831,7 @@ export class Delivery {
         attempt,
         outcome: "lookup_failed",
       });
-      return "retry";
+      return "unknown";
     }
     return this.#attempt(current, event, body, attempt);
   }

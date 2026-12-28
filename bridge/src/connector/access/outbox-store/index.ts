@@ -32,6 +32,8 @@ export type {
   CallbackOutcome,
   EventDraft,
   HistoryScan,
+  HeldRecording,
+  HeldReference,
   OfficialRecording,
   RecordingKind,
   RecordingRoute,

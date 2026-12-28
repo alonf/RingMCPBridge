@@ -7,18 +7,22 @@
 //   because Ring lists some recordings late (K5), then once an hour. A failed pass runs again after
 //   a growing wait.
 // - **Before official recordings are stored**, the callbacks this home kept in the last day, or since
-//   the start of the earliest recording read, are put through the journal again. One whose event was lost between the two files is sent then, under
-//   its own ID, and none of them can come back as a second press (K1, K6).
+//   the start of the earliest recording read, are put through the journal again. One whose event was
+//   lost between the two files is sent then, under its own ID, and none of them can come back as a
+//   second press (K1, K6).
 // - **The household is checked** after the reads and before anything is stored, for callbacks and
 //   recordings alike (K7). One kind's failed read does not hold back the other kind.
 // - **Held evidence.** A recording that ended less than 3 minutes ago may still get its callback,
-//   which is live. It waits (K2).
+//   which is live. It waits (K2). The journal keeps it, so it is sent even if Ring stops listing it.
 // - **The batch ends** when a session is open with its inventory queued, every read succeeded, and
 //   nothing from before the session is held. A source that keeps failing for 15 minutes, or whose
 //   account link is gone, no longer holds the batch: its household gets one
-//   `health.history_incomplete`, and its progress stays where it was (K4).
+//   `health.history_incomplete`, and its progress stays where it was (K4). Each unpaired camera is a
+//   source of its own, so one that keeps failing does not hide another.
 // - **A gap of more than 24 hours** is not read in full. The household gets the same event, written
-//   together with the progress that leaves the gap behind.
+//   together with the progress that leaves the gap behind. A read goes up to an hour further back
+//   when the last one came that far, so a few failed tries lose nothing. That counts from the first
+//   try, also when it failed.
 import { createHash } from "node:crypto";
 import type { Clock } from "../../../utilities/clock/index.ts";
 import type { Logger } from "../../../utilities/logging/index.ts";
@@ -26,6 +30,8 @@ import { OutboxStoreError } from "../../access/outbox-store/index.ts";
 import type {
   BatchReport,
   EventDraft,
+  HeldRecording,
+  HeldReference,
   OfficialRecording,
   OutboxStore,
   RecordingKind,
@@ -47,10 +53,14 @@ const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 /** How far back any history is read (FR-042). */
 export const HISTORY_WINDOW_MS = 24 * HOUR_MS;
+/** How much further back a read goes when tries failed meanwhile [P]. */
+const RETRY_REACH_MS = HOUR_MS;
 /** How much of what was read already is read again, for recordings Ring listed late (K5) [P]. */
 export const HISTORY_OVERLAP_MS = 15 * MINUTE_MS;
 /** How long after its end a recording may still get its callback (K2, K9) [P]. */
 export const CALLBACK_LIVE_FOR_MS = 3 * MINUTE_MS;
+/** How far Ring's clock may be ahead of the home's. A recording that ends later is not one [P]. */
+const CLOCK_TOLERANCE_MS = MINUTE_MS;
 /** Reads repeat this often until this long after a session opened (K5) [P]. */
 const FOLLOW_UP_EVERY_MS = 3 * MINUTE_MS;
 const FOLLOW_UP_FOR_MS = 15 * MINUTE_MS;
@@ -59,14 +69,19 @@ const GIVE_UP_AFTER_MS = 15 * MINUTE_MS;
 const KINDS: readonly RecordingKind[] = ["ding", "motion"];
 const INVENTORY = "inventory";
 const COMMUNITY = "community";
+const COMMUNITY_CAMERA = "community-camera:";
 
 /** What a read of one source gave: `gone` when no account link is left to read it with. */
 type SourceState = "read" | "failed" | "gone";
 
-/** What the community history's read gave, and the households whose cameras it did not cover. */
+/** What the community history's read gave, and the cameras it did not cover. */
 export interface CommunityRead {
   readonly state: "read" | "failed" | "outbox_unavailable";
-  readonly missedHouseholds: readonly string[];
+  readonly missedCameras: readonly {
+    readonly cameraId: string;
+    /** The camera's household, when the home's inventory names it. */
+    readonly locationId: string | undefined;
+  }[];
 }
 
 /** What recovery needs from Ingest. */
@@ -149,6 +164,8 @@ export class Recovery {
   // Since when each source has failed with a session open; `undefined` until it did.
   readonly #failingSince = new Map<string, number | undefined>();
   readonly #givenUp = new Set<string>();
+  // When each paired camera's history was first wanted.
+  readonly #firstTried = new Map<string, number>();
   // The households whose missing history the batch's end must report, by source.
   readonly #incomplete = new Map<string, readonly string[]>();
 
@@ -193,7 +210,7 @@ export class Recovery {
     const community = await this.#parts.readCommunity(signal);
     if (community.state === "outbox_unavailable")
       throw new OutboxStoreError("unavailable", "The events were not kept.");
-    this.#settle(COMMUNITY, community.state, community.missedHouseholds);
+    this.#settleCommunity(community);
     let isHeld = false;
     if (this.#parts.pairedHistory) {
       for (const pair of this.#parts.pairs) {
@@ -203,6 +220,23 @@ export class Recovery {
       }
     }
     return isHeld;
+  }
+
+  // Each camera the read missed is a source of its own. Without any, a failure is the whole read's.
+  #settleCommunity({ state, missedCameras }: CommunityRead): void {
+    const missed = new Map(
+      missedCameras.map(({ cameraId, locationId }) => [
+        COMMUNITY_CAMERA + cameraId,
+        locationId === undefined ? [] : [locationId],
+      ]),
+    );
+    for (const source of [...this.#failingSince.keys()])
+      if (source.startsWith(COMMUNITY_CAMERA) && !missed.has(source))
+        this.#settle(source, "read", []);
+    const isRead = state === "read" || missed.size > 0;
+    this.#settle(COMMUNITY, isRead ? "read" : "failed", []);
+    for (const [source, households] of missed)
+      this.#settle(source, "failed", households);
   }
 
   // Remembers how a source did, and gives up on one that failed for too long. Failures without a
@@ -274,6 +308,9 @@ export class Recovery {
     const { pairedHistory, view } = this.#parts;
     const failed = { state: "failed", isHeld: false } as const;
     if (!pairedHistory) return failed;
+    const firstTried =
+      this.#firstTried.get(pair.deviceId) ?? this.#parts.clock.now();
+    this.#firstTried.set(pair.deviceId, firstTried);
     if (!pairedCamera(view(), pair)) {
       this.#fail(
         "recovery_history_not_read",
@@ -288,9 +325,11 @@ export class Recovery {
       if (!link) return { state: "gone", isHeld: false };
       const startedAt = this.#parts.clock.now();
       const floor = Math.max(link.activeSince, startedAt - HISTORY_WINDOW_MS);
+      const from = Math.max(link.activeSince, firstTried - HISTORY_WINDOW_MS);
       const reads: KindRead[] = [];
       for (const kind of KINDS) {
-        const read = await this.#tryKind(pair, link, { kind, floor }, signal);
+        const wanted = { kind, floor, from };
+        const read = await this.#tryKind(pair, link, wanted, signal);
         if (read) reads.push(read);
       }
       // Asked after the reads, so a camera that moved meanwhile gives nothing (K7).
@@ -320,11 +359,20 @@ export class Recovery {
   async #tryKind(
     pair: CameraPair,
     link: PairedCameraLink,
-    wanted: { readonly kind: RecordingKind; readonly floor: number },
+    wanted: KindWanted,
     signal: AbortSignal,
   ): Promise<KindRead | undefined> {
     try {
-      return await this.#readKind(link, wanted, signal);
+      const read = await this.#readKind(link, wanted, signal);
+      const { failure } = read.found;
+      if (failure)
+        this.#fail(
+          "recovery_history_not_read",
+          "ring_unavailable",
+          failure,
+          pair,
+        );
+      return read;
     } catch (error) {
       signal.throwIfAborted();
       if (error instanceof OutboxStoreError) throw error;
@@ -335,13 +383,22 @@ export class Recovery {
 
   async #readKind(
     link: PairedCameraLink,
-    { kind, floor }: { readonly kind: RecordingKind; readonly floor: number },
+    { kind, floor, from }: KindWanted,
     signal: AbortSignal,
   ): Promise<KindRead> {
-    const { recordings } = this.#parts.outbox;
+    const { clock, outbox, step } = this.#parts;
+    const { recordings } = outbox;
+    await step(() => recordings.startAt(link.route, kind, from, signal));
     const previous = await recordings.scannedTo(link.route, kind, signal);
-    const since = Math.max(floor, (previous ?? floor) - HISTORY_OVERLAP_MS);
-    const found = await link.recordings(kind, since, signal);
+    const last = previous ?? floor;
+    const isInReach = last < floor && last >= floor - RETRY_REACH_MS;
+    const since = isInReach ? last : Math.max(floor, last - HISTORY_OVERLAP_MS);
+    const read = await link.recordings(kind, since, signal);
+    const latest = clock.now() + CLOCK_TOLERANCE_MS;
+    const past = read.recordings.filter(({ endedAt }) => endedAt <= latest);
+    const isComplete =
+      read.isComplete && past.length === read.recordings.length;
+    const found = { ...read, recordings: past, isComplete };
     return { kind, since, previous, found };
   }
 
@@ -362,12 +419,21 @@ export class Recovery {
     const isPastWindow =
       found.isComplete &&
       link.activeSince < windowStart &&
-      (read.previous ?? windowStart) < windowStart;
+      (read.previous ?? read.since) < read.since;
     // A running recording is read again when it has ended, unless it began before all that is read.
     const running = found.runningSince ?? startedAt;
     const readTo =
       running < read.since ? startedAt : Math.min(startedAt, running);
-    const subTypes = new Map(recordings.map((r) => [r.sourceId, r.subType]));
+    const subTypes = new Map(
+      recordings
+        .filter(({ subType }) => subType !== undefined)
+        .map(({ sourceId, subType }) => [sourceId, subType]),
+    );
+    const typed = (recording: OfficialRecording): TypedRecording => ({
+      ...recording,
+      kind,
+      subType: subTypes.get(recording.sourceId),
+    });
     const kept = await step(() =>
       outbox.recordings.storeScan(
         {
@@ -381,12 +447,17 @@ export class Recovery {
             : undefined,
           unclear: () => incompleteHistoryReport(pair.locationId, this.#parts),
           holdAfter: startedAt - CALLBACK_LIVE_FOR_MS,
-          publish: (recording) =>
-            this.#draft(pair, link, {
-              ...recording,
-              kind,
-              subType: subTypes.get(recording.sourceId),
-            }),
+          hold: (recording) => this.#reference(link, typed(recording)),
+          publish: (recording) => {
+            const { eventId, remember } = this.#reference(
+              link,
+              typed(recording),
+            );
+            const held = { ...typed(recording), eventId };
+            return this.#draft(pair, link, held, remember);
+          },
+          publishHeld: (held) =>
+            this.#draft(pair, link, { ...held, kind }, () => undefined),
         },
         signal,
       ),
@@ -405,42 +476,39 @@ export class Recovery {
     return kept.heldSince !== undefined && kept.heldSince < openedAt;
   }
 
+  // The event ID of a recording, and what saves its private reference in the sealed file.
+  #reference(link: PairedCameraLink, recording: TypedRecording): HeldReference {
+    const { kind, sourceId, startedAt, endedAt, subType, lens } = recording;
+    const reference = {
+      ...link.route,
+      ...{ kind, eventId: sourceId, time: startedAt, endedAt, lens },
+    };
+    return {
+      eventId: historyEventId(reference),
+      subType,
+      remember: () => {
+        if (!link.isCurrent()) throw new LinkChangedError();
+        link.remember(reference);
+      },
+    };
+  }
+
   // The event for a recording that no callback explains, or nothing when a household rule drops
   // it. Runs inside the outbox's transaction, so everything is checked as the event is kept (K7).
   #draft(
     pair: CameraPair,
     link: PairedCameraLink,
-    recording: OfficialRecording & {
-      readonly kind: RecordingKind;
-      readonly subType: string | undefined;
-    },
+    recording: HeldRecording & { readonly kind: RecordingKind },
+    remember: () => void,
   ): EventDraft | undefined {
     if (!link.isCurrent()) throw new LinkChangedError();
     const { clock, keeps } = this.#parts;
-    const { kind, startedAt, endedAt, sourceId, subType, lens } = recording;
-    const reference = {
-      ...link.route,
-      kind,
-      eventId: sourceId,
-      time: startedAt,
-      endedAt,
-      lens,
-    };
-    const event = pairedEvent(this.#camera(pair), {
-      eventId: historyEventId(reference),
-      kind,
-      at: startedAt,
-      subType,
-      recording,
-    });
+    const { eventId, kind, startedAt: at, subType } = recording;
+    const evidence = { eventId, kind, at, subType, recording };
+    const event = pairedEvent(this.#camera(pair), evidence);
     if (!keeps(event)) return undefined;
-    return {
-      eventId: event.event_id,
-      body: eventBody(event, clock.now(), true),
-      remember: () => {
-        link.remember(reference);
-      },
-    };
+    const body = eventBody(event, clock.now(), true);
+    return { eventId, body, remember };
   }
 
   // Puts the kept callbacks through the journal again. It knows nearly all of them already.
@@ -504,6 +572,20 @@ export class Recovery {
       error,
     );
   }
+}
+
+type TypedRecording = OfficialRecording & {
+  readonly kind: RecordingKind;
+  readonly subType: string | undefined;
+};
+
+/** The read wanted of one kind. */
+interface KindWanted {
+  readonly kind: RecordingKind;
+  /** Nothing older is asked for now. */
+  readonly floor: number;
+  /** What was wanted at the first try. */
+  readonly from: number;
 }
 
 /** One kind's read, with where it started and how far the last complete one came. */

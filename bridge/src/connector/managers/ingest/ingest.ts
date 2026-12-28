@@ -422,7 +422,7 @@ export class Ingest {
   async #readCommunity(signal: AbortSignal): Promise<CommunityRead> {
     const result = await this.catchUp(signal);
     if (result.outcome === "outbox_unavailable")
-      return { state: "outbox_unavailable", missedHouseholds: [] };
+      return { state: "outbox_unavailable", missedCameras: [] };
     const missed =
       result.outcome === "ring_unavailable"
         ? this.#unpairedCameras()
@@ -434,7 +434,10 @@ export class Ingest {
     return {
       // Without an unpaired camera, nothing depends on this history.
       state: missed.length > 0 || isBeforeInventory ? "failed" : "read",
-      missedHouseholds: this.#householdsOf(missed),
+      missedCameras: missed.map((cameraId) => ({
+        cameraId,
+        locationId: this.#latest?.view.device(cameraId)?.location_id,
+      })),
     };
   }
 

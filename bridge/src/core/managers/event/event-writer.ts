@@ -155,7 +155,6 @@ export class EventWriter {
     };
     let action = eventAction(rules, location?.ownership ?? "owned", source);
     if (
-      location &&
       event.device_id &&
       event.person &&
       (deviceType === "camera" || deviceType === "doorbell") &&
@@ -171,6 +170,8 @@ export class EventWriter {
       const configured = eventAction(rules, "owned", source);
       if (
         preference !== "inherit" &&
+        // Before the inventory names the household, the owner's choice can only hold back.
+        (location || preference !== "push") &&
         configured !== "drop" &&
         !(configured === "store_only" && preference === "push")
       )
