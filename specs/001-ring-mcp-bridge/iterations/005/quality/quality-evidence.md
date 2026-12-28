@@ -319,7 +319,7 @@ The [third review](#third-review-of-28-december) checked these fixes and found t
 
 ## Third review of 28 December
 
-Codex reviewed `d43c21e` in run `run-20261228-191004507-c5cb5218`. Its seven commands passed. The verdict was `findings`: 10 new ones, three earlier corrections incomplete, and the five deferred defects still open. The Implementer disputes none of the 13. Each now has a correction and a test that failed before it, except `52ea1db4`, which asked for the test itself. No independent reviewer has checked these corrections yet.
+Codex reviewed `d43c21e` in run `run-20261228-191004507-c5cb5218`. Its seven commands passed. The verdict was `findings`: 10 new ones, three earlier corrections incomplete, and the five deferred defects still open. The Implementer disputes none of the 13. Each now has a correction and a test that failed before it, except `52ea1db4`, which asked for the test itself. The [fourth review](#fourth-review-of-28-december) confirmed 9 of the 11 it had to check and called `27d82355` and `460be75e` still open.
 
 | Finding | Severity | Defect | Correction | Tests that failed first | In `77cf043` too |
 | --- | --- | --- | --- | --- | --- |
@@ -346,6 +346,28 @@ Codex reviewed `d43c21e` in run `run-20261228-191004507-c5cb5218`. Its seven com
 **Full matrix at `14d01cb`, 28 December 2026.** All 157 test files passed: 2356 tests passed, 17 were skipped and the two known defects of H01 failed as expected. No test timed out. Coverage is 95.63% of lines and 88.81% of branches. SQL Server kept its data in memory, and the run was split into three parallel parts whose coverage was merged. The 156 browser checks passed before these last two fixes, which do not touch the pages. Types, lint, format, module boundaries, schemas and the secret scan pass.
 
 **With the released version.** The released home with the new core passed all 21 tests. The new home with the released core passed 37 and showed only the two intended differences listed under H01. A first run beside many other tests also had one timeout, and that test passed alone four times. `still-images` with the released home fails the same seven tests as before, and also for the new camera `layered`, because that home always asks for 1280 by 720.
+
+## Fourth review of 28 December
+
+Codex reviewed `dbcc3a0` in run `run-20261228-212818921-f4a1e1a2`. Its seven commands passed. It ran no tests itself, and it notes that the records it saw do not confirm the SQL Server runs. The verdict is `findings`: 11 new ones, two earlier ones still open, and the five deferred defects. **None of the 13 below is fixed, and the iteration is not ready for sign-off.**
+
+"Reproduced" means that a temporary test showed it. "Read" means that the Implementer found it in the code and has not run it. The Implementer disputes none of the 11 new findings.
+
+| Finding | Severity | Defect | Checked | In `77cf043` too |
+| --- | --- | --- | --- | --- |
+| `c1e4b50b` | blocking | A press known only from Ring's list is held for up to 3 minutes, but not written down. If Ring leaves it out of the next reads, it is lost without a report. | Reproduced | Recovery is new |
+| `632de64b` | blocking | If the first read of an account link fails, a press that is almost 24 hours old can pass the limit before the next try. It is lost without a report. | Reproduced | Recovery is new |
+| `ad0cb43f` | major | If one read lists the same recording twice, first with a longer and then with a shorter interval, a press can be sent twice. In the other order it is sent once. | Reproduced | no |
+| `34957115` | major | While one household's unpaired camera keeps failing, a second household is not told about its own missing history. | Reproduced | The notice is new |
+| `b5de4b7a` | major | A recording that ends far in the future holds the recovery summaries of all households. | Reproduced | no |
+| `9bd56a78` | major | An owner's choice to hide people from a camera is ignored for an event that arrives while its household is unknown. | Read | yes |
+| `af674cdb` | major | A recovery summary counts as delivered after the database failed on every try to look up the subscription. | Read | no |
+| `fe5e7be2` | major | A household that becomes known after two batches gets one summary for both. | Read | no |
+| `6e29a6ab` | major | A live press that arrives before its household is known is stored but not pushed. | Read | yes |
+| `73c5df88` | major | An unpaired camera's event with an ID of more than 126 characters is skipped without a report. | Read | yes |
+| `809c0789` | minor | `get_motion` leaves out a recording that began more than an hour before the window. | Read | no |
+| `27d82355` | still open | After 20 pages the read trusts Ring's documented order. A newer recording on a later page would be missed without a report. | Read | no |
+| `460be75e` | still open | Three empty pages in a row count as the end. A press behind them would be missed without a report. | Read | A stricter form, yes |
 
 ## Evidence still required
 
