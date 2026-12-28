@@ -9,7 +9,10 @@ import {
   PROBE_MS,
   probeEventMedia,
 } from "./event-media.ts";
+import { RingAdapterError } from "../ring-adapter/index.ts";
+import type { RingCallGate, RingCallPriority } from "../ring-adapter/index.ts";
 import type { RecordingCallback } from "./camera-callback.ts";
+import { readRecordings } from "./recording-history.ts";
 
 const API = "https://api.amazonvision.com/v1";
 const INTEGRATION = API + "/accounts/me/app-integrations";
@@ -41,13 +44,48 @@ const inventory = z.object({
   ),
 });
 
+const HTTP_TOO_MANY_REQUESTS = 429;
+const HTTP_SERVER_ERROR_MIN = 500;
+const TIMEOUT_MS = 8_000;
+/** A history read ends sooner, so that it never makes a signed callback miss its 4 seconds. */
+const BACKGROUND_TIMEOUT_MS = 2_500;
+const UNCANCELLED = new AbortController().signal;
+
+const saysRingIsFailing = ({ status }: Response) =>
+  status === HTTP_TOO_MANY_REQUESTS || status >= HTTP_SERVER_ERROR_MIN;
+
+/** Ring's official API. With a gate, every request waits its turn there (FR-026, K15). */
 export function ringClient(
   clientId: string,
   secret: string,
   send: typeof fetch = fetch,
+  gate?: Pick<RingCallGate, "call">,
 ) {
   const hardware = randomUUID();
-  function ringRequest(url: string, init: RequestInit) {
+  function ringRequest(
+    url: string,
+    init: RequestInit,
+    priority: RingCallPriority = "normal",
+  ): Promise<Response> {
+    if (!gate) return sendNow(url, init, TIMEOUT_MS);
+    const signal = init.signal ?? UNCANCELLED;
+    const timeoutMs =
+      priority === "background" ? BACKGROUND_TIMEOUT_MS : TIMEOUT_MS;
+    return gate.call(
+      signal,
+      () =>
+        sendNow(url, init, timeoutMs).catch((error: unknown) => {
+          signal.throwIfAborted();
+          throw new RingAdapterError(
+            "ring_unavailable",
+            "Ring's official API did not answer.",
+            { cause: error },
+          );
+        }),
+      { priority, isFailure: saysRingIsFailing },
+    );
+  }
+  async function sendNow(url: string, init: RequestInit, timeoutMs: number) {
     const headers = new Headers(init.headers);
     headers.set("User-Agent", "RingBridgePilot/1.0");
     headers.set("Hardware_Id", hardware);
@@ -56,8 +94,8 @@ export function ringClient(
       headers,
       redirect: "manual",
       signal: init.signal
-        ? AbortSignal.any([init.signal, AbortSignal.timeout(8000)])
-        : AbortSignal.timeout(8000),
+        ? AbortSignal.any([init.signal, AbortSignal.timeout(timeoutMs)])
+        : AbortSignal.timeout(timeoutMs),
     });
   }
   async function request(url: string, init: RequestInit) {
@@ -75,10 +113,12 @@ export function ringClient(
     token: string,
     deviceId: string,
     signal?: AbortSignal,
+    priority?: RingCallPriority,
   ) {
     const result = await ringRequest(
       API + "/devices/" + encodeURIComponent(deviceId),
       { headers: auth(token), ...(signal && { signal }) },
+      priority,
     );
     if (result.status === 403 || result.status === 404) return undefined;
     if (!result.ok)
@@ -131,6 +171,18 @@ export function ringClient(
   return {
     eventCamera,
     currentCameraHousehold,
+    recordings(
+      token: string,
+      deviceId: string,
+      kind: RecordingCallback["kind"],
+      since: number,
+      signal: AbortSignal,
+    ) {
+      const init = { headers: auth(token), signal };
+      return readRecordings({ api: API, deviceId, kind, since }, (url) =>
+        ringRequest(url, init, "background"),
+      );
+    },
     async callbackMedia(
       token: string,
       camera: { deviceId: string; householdId: string },
@@ -191,10 +243,12 @@ export function ringClient(
         client_id: clientId,
         client_secret: secret,
       });
-      const result = await ringRequest("https://oauth.ring.com/oauth/token", {
-        method: "POST",
-        body,
-      });
+      // A signed callback may be waiting for the new token.
+      const result = await ringRequest(
+        "https://oauth.ring.com/oauth/token",
+        { method: "POST", body },
+        "live",
+      );
       if (!result.ok) {
         const error = z
           .object({ error: z.literal("invalid_grant") })

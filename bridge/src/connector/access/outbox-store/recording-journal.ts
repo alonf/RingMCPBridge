@@ -95,6 +95,8 @@ export interface ScanOutcome {
   readonly matched: number;
   /** Too recent to publish: read again later. */
   readonly held: number;
+  /** When the earliest of them began. */
+  readonly heldSince: number | undefined;
   /** Recordings that share a callback which cannot be assigned, seen for the first time. */
   readonly ambiguous: number;
   /** Recordings a household rule drops, seen for the first time. */
@@ -272,10 +274,12 @@ export class RecordingJournal {
         ambiguous += 1;
       }
       const counts = { published: 0, held: 0, dropped: 0 };
+      let heldSince: number | undefined;
       for (const key of matches.unmatched) {
         const { recording } = present(fresh.get(key));
         if (recording.endedAt > scan.holdAfter) {
           counts.held += 1;
+          heldSince = Math.min(heldSince ?? Infinity, recording.startedAt);
           continue;
         }
         const event = scan.publish(recording);
@@ -290,7 +294,8 @@ export class RecordingJournal {
         counts.published += 1;
       }
       await saveProgress(session, { ...scope, at: scan.scannedTo }, signal);
-      return { ...counts, ambiguous, matched: matches.matched.size };
+      const matched = matches.matched.size;
+      return { ...counts, heldSince, ambiguous, matched };
     };
     return this.#guard(signal, NOT_WRITTEN, () =>
       this.#layer.transaction(work, signal),

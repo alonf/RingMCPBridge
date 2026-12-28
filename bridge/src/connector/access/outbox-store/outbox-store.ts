@@ -167,6 +167,12 @@ const MARK_ALL_UNSENT_EVENTS =
 const EVENT_BACKLOG =
   "SELECT COUNT(*) AS waiting, MIN(created_at) AS oldest FROM outbox WHERE kind = 'event'";
 
+/** An event to write as a batch ends, once the batch's ID is known. */
+export type BatchReport = (batchId: string) => {
+  readonly eventId: string;
+  readonly body: OutboxBody;
+};
+
 /** The home's outbox. One instance per connector process, over its own file. */
 export class OutboxStore {
   readonly #layer: QueryLayer;
@@ -560,8 +566,14 @@ export class OutboxStore {
     );
   }
 
-  /** Ends the open recovery batch with its marker. Without one, it does nothing. */
-  async endRecoveryBatch(signal: AbortSignal): Promise<boolean> {
+  /**
+   * Ends the open recovery batch with its marker, and first writes what must be reported with it,
+   * in one transaction. Without an open batch, it does nothing.
+   */
+  async endRecoveryBatch(
+    reports: readonly BatchReport[],
+    signal: AbortSignal,
+  ): Promise<boolean> {
     return this.#guard(
       signal,
       "The recovery marker could not be written.",
@@ -569,12 +581,19 @@ export class OutboxStore {
         this.#layer.transaction(async (session) => {
           const batchId = await currentBatch(session, signal);
           if (batchId === undefined) return false;
+          const createdAt = this.#clock.now();
+          for (const report of reports)
+            await insertEvent(
+              session,
+              { ...report(batchId), createdAt },
+              signal,
+            );
           await session.run(
             statement(INSERT_MESSAGE, {
               message_id: batchId,
               kind: "catchup_done",
               body: "{}",
-              created_at: this.#clock.now(),
+              created_at: createdAt,
             }),
             signal,
           );
@@ -680,21 +699,6 @@ export class OutboxStore {
           `INSERT INTO catchup_mark (mark_id, last_event_at) VALUES (1, @at)
            ON CONFLICT (mark_id) DO NOTHING`,
           { at },
-        ),
-        signal,
-      ),
-    );
-  }
-
-  /** Coalesce repeated checks while a marker already covers the tail of the event queue. */
-  async finishCatchup(signal: AbortSignal): Promise<void> {
-    await this.#guard(signal, "The recovery marker could not be written.", () =>
-      this.#layer.run(
-        statement(
-          `INSERT INTO outbox (message_id,kind,body,created_at)
-         SELECT @id,'catchup_done','{}',@now WHERE COALESCE(
-          (SELECT kind FROM outbox WHERE kind IN ('event','catchup_done') ORDER BY seq DESC LIMIT 1),'') <> 'catchup_done'`,
-          { id: randomUUID(), now: this.#clock.now() },
         ),
         signal,
       ),

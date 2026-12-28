@@ -177,7 +177,13 @@ export interface RingHistoryPort {
     sinceMs: number | ((cameraId: string) => number),
     signal: AbortSignal,
     options?: { readonly maxPages?: number },
-  ): Promise<RingHistoryRead & { readonly completeCameras: readonly string[] }>;
+  ): Promise<
+    RingHistoryRead & {
+      readonly completeCameras: readonly string[];
+      /** The cameras whose history stopped short, or had an entry that could not be read (K16). */
+      readonly incompleteCameras?: readonly string[];
+    }
+  >;
 }
 
 /** Ring's push notifications, apart from `RingPort` so a reader of state need not carry it. */

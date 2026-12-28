@@ -3,9 +3,12 @@
 // A rotated Ring refresh token is written back to the Secrets File (T012). Only the Host's wiring
 // imports this file; the dev script and the tests hand in the scenario engine instead.
 import {
+  OFFICIAL_CALL_LIMITS,
   RING_CALL_LIMITS,
   RingCallGate,
+  RingCallTurns,
 } from "../connector/access/ring-adapter/call-limits.ts";
+import type { RingCallLimits } from "../connector/access/ring-adapter/call-limits.ts";
 import { join } from "node:path";
 import { DirectCapture } from "../connector/access/ring-adapter/direct-capture.ts";
 import { RingAdapterError } from "../connector/access/ring-adapter/ring-adapter-error.ts";
@@ -42,6 +45,9 @@ export async function openRingHome(
 ): Promise<LocalHome> {
   const file = await openHomeSecrets(settings);
   const secrets = file.secrets;
+  const turns = new RingCallTurns(clock);
+  const gate = (limits: RingCallLimits) =>
+    new RingCallGate(clock, limits, Math.random, turns);
   const ring = new RingApiAdapter({
     eventRules: settings.eventRules,
     client: createRingClient({
@@ -49,7 +55,7 @@ export async function openRingHome(
       hardwareId: secrets.ringHardwareId.reveal(),
       ffmpegPath: settings.ffmpegPath,
     }),
-    gate: new RingCallGate(clock, RING_CALL_LIMITS),
+    gate: gate(RING_CALL_LIMITS),
     clock,
     logger,
     saveRefreshToken: (token) => file.update({ ringRefreshToken: token }),
@@ -95,6 +101,7 @@ export async function openRingHome(
     ring,
     push: ring,
     history: ring,
+    officialGate: gate(OFFICIAL_CALL_LIMITS),
     key: secrets.connectorKey,
     ...(secrets.enrollmentCode === undefined
       ? {}

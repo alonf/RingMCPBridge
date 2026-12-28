@@ -9,9 +9,13 @@ import type { DirectHomeRead } from "../connector/clients/core-link/index.ts";
 // and the outbox, Core Link dialing the core, and the scheduler's resends and heartbeats. It
 // reaches no Ring library: the caller hands in the Ring port, the Ring Adapter in production and
 // the scenario engine in development and tests. Hand-wired, with no container (CD3, CD5).
-import type { CameraPair } from "../connector/access/ring-partner/index.ts";
+import type {
+  CameraPair,
+  PairedHistory,
+} from "../connector/access/ring-partner/index.ts";
 import type { OutboxStore } from "../connector/access/outbox-store/index.ts";
 import type {
+  RingCallGate,
   RingHistoryPort,
   RingPort,
   RingPushPort,
@@ -48,6 +52,8 @@ export interface LocalHome {
   readonly push?: RingPushPort;
   /** Ring's camera history, for the catch-up after a gap (T053): the Ring Adapter in production. */
   readonly history?: RingHistoryPort;
+  /** The gate to Ring's official API, in the same queue as the Ring Adapter's calls (FR-026). */
+  readonly officialGate?: Pick<RingCallGate, "call">;
   readonly key: SigningKeyPair;
   /** The code the Setup CLI printed for the key; the connector sends it with `enroll` (T028). */
   readonly enrollmentCode?: string;
@@ -64,6 +70,8 @@ export interface HomeAssemblyOptions {
   readonly mediaSource?: HomeMediaSource | undefined;
   readonly partner?: PartnerHandler | undefined;
   readonly pairedCameras?: readonly CameraPair[] | undefined;
+  /** The paired cameras' own evidence, for recovery after an outage (iteration 005). */
+  readonly pairedHistory?: PairedHistory;
   readonly eventRules?: readonly EventRule[] | undefined;
   readonly ring: RingPort;
   /** Ring's push notifications; with none, no Push Listener is built. */
@@ -106,6 +114,7 @@ export function assembleHome(options: HomeAssemblyOptions): HomeAssembly {
     logger,
     pushOn: options.push !== undefined,
     ...(options.history === undefined ? {} : { history: options.history }),
+    ...(options.pairedHistory && { pairedHistory: options.pairedHistory }),
   });
   const arm = executeArm(
     options.ring,

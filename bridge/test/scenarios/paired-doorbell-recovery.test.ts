@@ -3,18 +3,12 @@
 // arrives. Two readers with saved cursors must each find the press once, late and HIGH, and one
 // summary that counts it.
 //
-// `it.fails` marks what the bridge does wrong today: the test passes only while the check inside it
-// fails. R01 and R02 turn each one into a plain `it`. The preconditions are checked in tests of
-// their own, so that a broken fixture cannot pass as the known failure.
+// It failed until R02: Ring's community history and its official one both had the press, and the
+// home read neither for a paired doorbell.
 import { afterEach, describe, expect, it } from "vitest";
 import { driveFor as drive } from "../support/index.ts";
 import type { FakeClock } from "../../src/utilities/clock/index.ts";
-import {
-  CONTACT_ID,
-  PAIRED,
-  startPairedBridge,
-  UNPAIRED,
-} from "./paired-bridge.ts";
+import { PAIRED, startPairedBridge, UNPAIRED } from "./paired-bridge.ts";
 import type { PairedBridge, ReadEvent } from "./paired-bridge.ts";
 import type { CloudDoorbell, CloudPress } from "./simulated-ring-cloud.ts";
 
@@ -30,7 +24,12 @@ const SCENARIO_TIMEOUT_MS = 60_000;
 const WAIT_STEP_MS = 1_000;
 async function driveFor(clock: FakeClock, ms: number): Promise<void> {
   const until = clock.now() + ms;
-  await drive(clock, ms - (ms % WAIT_STEP_MS), undefined, WAIT_STEP_MS);
+  // The helper refuses to wait longer than 10 minutes in one piece.
+  while (until - clock.now() >= WAIT_STEP_MS) {
+    const left = until - clock.now();
+    const part = Math.min(left - (left % WAIT_STEP_MS), 5 * MINUTE_MS);
+    await drive(clock, part, undefined, WAIT_STEP_MS);
+  }
   await clock.advance(until - clock.now());
 }
 
@@ -132,37 +131,7 @@ describe.each(["core stopped", "link dropped"] as const)(
   "a press on the paired doorbell with the %s and no callback (D01)",
   (outage) => {
     it(
-      "is in both of Ring's histories, and today the readers get only the six LOW events and a LOW summary",
-      async () => {
-        const { bridge, press, readers } = await pressInOutage(outage, {
-          lowEvents: true,
-        });
-        expect(press.pressedAt).toBe(PRESSED_AT);
-        expect(bridge.cloud.reads.community).toBeGreaterThanOrEqual(1);
-        const { entries } = await bridge.cloud.cameraHistory(START);
-        expect(entries).toMatchObject([
-          { kind: "ding", occurred_at: PRESSED_AT, device_id: PAIRED.deviceId },
-        ]);
-        for (const events of readers) {
-          expect(events.filter(isPress)).toEqual([]);
-          const low = events.filter((event) => event.late);
-          expect(low).toHaveLength(LOW_EVENTS);
-          for (const event of low)
-            expect(event).toMatchObject({
-              priority: "LOW",
-              device: { id: CONTACT_ID },
-            });
-          expect(events.filter(isSummary)).toMatchObject([
-            { priority: "LOW", recovered: { count: LOW_EVENTS } },
-          ]);
-        }
-        expect(readers[0]).toEqual(readers[1]);
-      },
-      SCENARIO_TIMEOUT_MS,
-    );
-
-    it.fails(
-      "reaches both readers once, with one HIGH summary of 7 (R02)",
+      "reaches both readers once, with one HIGH summary of 7",
       async () => {
         const { readers } = await pressInOutage(outage, { lowEvents: true });
         for (const events of readers)
@@ -171,8 +140,8 @@ describe.each(["core stopped", "link dropped"] as const)(
       SCENARIO_TIMEOUT_MS,
     );
 
-    it.fails(
-      "alone reaches both readers once, with one HIGH summary of 1 (R02)",
+    it(
+      "alone reaches both readers once, with one HIGH summary of 1",
       async () => {
         const { readers } = await pressInOutage(outage);
         for (const events of readers) expectRecoveredOnce(events, 1);
@@ -194,26 +163,7 @@ async function lateCallback(
 
 describe("a callback that Ring retries 12 minutes after the press (D01)", () => {
   it(
-    "today goes out as a live press, and no summary mentions it",
-    async () => {
-      const { bridge, readers } = await pressInOutage("link dropped", {
-        afterwards: lateCallback,
-      });
-      for (const events of readers) {
-        const presses = events.filter(isPress);
-        expect(presses).toHaveLength(1);
-        expect(presses[0]?.late).not.toBe(true);
-        expect(events.filter(isSummary)).toEqual([]);
-      }
-      expect(
-        bridge.stored.filter(({ event }) => event.kind === "doorbell.ding"),
-      ).toMatchObject([{ event: { late: false } }]);
-    },
-    SCENARIO_TIMEOUT_MS,
-  );
-
-  it.fails(
-    "adds nothing to the press already recovered from history (R02)",
+    "adds nothing to the press already recovered from history",
     async () => {
       const { readers } = await pressInOutage("link dropped", {
         afterwards: lateCallback,
@@ -271,8 +221,8 @@ describe("a press on the unpaired doorbell in the outage (D01)", () => {
     SCENARIO_TIMEOUT_MS,
   );
 
-  it.fails(
-    "reaches both readers when history lists it only after the first scan (R02)",
+  it(
+    "reaches both readers when history lists it only after the first scan",
     async () => {
       const found = await pressInOutage("link dropped", {
         ...unpaired,
@@ -285,8 +235,8 @@ describe("a press on the unpaired doorbell in the outage (D01)", () => {
     SCENARIO_TIMEOUT_MS,
   );
 
-  it.fails(
-    "reaches both readers when its history entry has event_id but no ding_id_str (R02)",
+  it(
+    "reaches both readers when its history entry has event_id but no ding_id_str",
     async () => {
       const found = await pressInOutage("link dropped", {
         ...unpaired,

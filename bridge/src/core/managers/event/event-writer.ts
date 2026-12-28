@@ -30,6 +30,7 @@ import {
   householdRules,
 } from "../../access/settings/index.ts";
 import type { Audit } from "../../access/audit/index.ts";
+import { estimatedRecordingOf } from "../../access/event-log/index.ts";
 import type {
   EventLog,
   EventRecord,
@@ -175,6 +176,7 @@ export class EventWriter {
       )
         action = preference;
     }
+    action = await this.#withoutSubtype(session, event, action, signal);
     if (action === "drop") return { kind: "withheld" };
     if (
       location?.ownership === "shared" &&
@@ -223,6 +225,31 @@ export class EventWriter {
       epoch: appended.epoch,
       ...(device === undefined ? {} : { device }),
     };
+  }
+
+  // A recovered motion whose subtype Ring did not give may show a person. A camera whose owner
+  // hides or only stores people gets the same here, so the missing subtype bypasses nothing (K11).
+  async #withoutSubtype(
+    session: SqlSession,
+    event: IncomingEvent,
+    action: EventAction,
+    signal: AbortSignal,
+  ): Promise<EventAction> {
+    if (
+      event.kind !== "motion" ||
+      event.person !== undefined ||
+      !event.device_id ||
+      !estimatedRecordingOf(event) ||
+      action === "drop"
+    )
+      return action;
+    const person = await cameraPersonActionIn(
+      session,
+      event.location_id,
+      event.device_id,
+      signal,
+    );
+    return person === "drop" || person === "store_only" ? person : action;
   }
 
   // The event as the log holds it, with its priority and late flag from the policy.

@@ -60,6 +60,8 @@ export class SimulatedRingCloud implements RingPushPort, RingHistoryPort {
   readonly #listeners = new Set<(push: RingPush) => void>();
   /** How many times each history was read. */
   readonly reads = { community: 0, official: 0 };
+  /** How long the official API takes to answer each kind of request. */
+  readonly answersAfterMs = { household: 0, history: 0 };
 
   constructor(
     clock: Clock,
@@ -146,8 +148,7 @@ export class SimulatedRingCloud implements RingPushPort, RingHistoryPort {
           : { ding_id_str: press.communityId }),
       };
       const entry = historyEntry(
-        // Ring's real rows can lack the id the type promises.
-        row as Parameters<typeof historyEntry>[0],
+        row,
         {
           id: Number(deviceId),
           name,
@@ -169,7 +170,7 @@ export class SimulatedRingCloud implements RingPushPort, RingHistoryPort {
   }
 
   /** The official API, in place of `fetch`. */
-  readonly fetch = (
+  readonly fetch = async (
     input: string | URL | Request,
     init?: RequestInit,
   ): Promise<Response> => {
@@ -177,13 +178,18 @@ export class SimulatedRingCloud implements RingPushPort, RingHistoryPort {
     if (!url.href.startsWith(OFFICIAL_API))
       throw new Error("The test reached an address it does not simulate.");
     if (!new Headers(init?.headers).get("authorization"))
-      return Promise.resolve(new Response(null, { status: 401 }));
+      return new Response(null, { status: 401 });
     const device = DEVICE_PATH.exec(url.pathname)?.[1];
-    if (device !== undefined) return Promise.resolve(this.#device(device));
+    if (device !== undefined) {
+      await this.#clock.sleep(this.answersAfterMs.household);
+      return this.#device(device);
+    }
     const history = HISTORY_PATH.exec(url.pathname)?.[1];
-    if (history !== undefined)
-      return Promise.resolve(this.#recordings(history, url));
-    return Promise.resolve(new Response(null, { status: 404 }));
+    if (history !== undefined) {
+      await this.#clock.sleep(this.answersAfterMs.history);
+      return this.#recordings(history, url);
+    }
+    return new Response(null, { status: 404 });
   };
 
   #listed(): CloudPress[] {

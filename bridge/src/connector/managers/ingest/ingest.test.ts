@@ -1663,6 +1663,7 @@ describe("Ingest: the catch-up", () => {
       recovered: 3,
       duplicates: 0,
       limited: false,
+      incompleteCameras: [],
     });
     const events = await store.takeDueEvents(signal);
     expect(events.map((event) => event.eventId)).toEqual([

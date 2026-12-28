@@ -266,6 +266,9 @@ export async function startPairedBridge(
     ring: engine,
     push: cloud,
     history: cloud,
+    ...(options.sourceSelection !== false && {
+      pairedHistory: (pair, callSignal) => webhook.history(pair, callSignal),
+    }),
     outbox,
     dial: () => {
       if (!running || linkCut) return Promise.resolve({ kind: "unreachable" });
@@ -323,12 +326,20 @@ export async function startPairedBridge(
     post: async ({ body, signature }) => {
       // A stopped Azure site answers 403 itself, and Ring does not retry a 4xx.
       if (!running) return HTTP_FORBIDDEN;
-      const answer = await ingress.request("/ring/webhook", {
-        method: "POST",
-        headers: { "x-signature": signature },
-        body,
+      let status: number | undefined;
+      const answered = Promise.resolve(
+        ingress.request("/ring/webhook", {
+          method: "POST",
+          headers: { "x-signature": signature },
+          body,
+        }),
+      ).then((answer) => {
+        status = answer.status;
       });
-      return answer.status;
+      // The callback waits for its turn at Ring on the fake clock.
+      await driveUntil(clock, () => status !== undefined);
+      await answered;
+      return status ?? 0;
     },
     stopCore,
     startCore,

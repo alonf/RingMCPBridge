@@ -108,9 +108,9 @@ The 3 minutes apply only to signed callbacks of paired cameras. They keep Ring's
 
 - A batch opens with each new session, with the first recovered or delayed event, and with each hourly history read. The hourly batch closes events that became late on an open link, for example while the core could not write. Each event the home writes while a batch is open carries its ID.
 - The home ends the batch with `catchup_done`, whose `message_id` is the batch ID. It does so when a session is open, every history read the batch depends on has succeeded, and an inventory read in this session is in the outbox. The core therefore knows each household before the marker arrives.
-- A recording that is held back and ended before the current session opened also keeps the batch open. A newer one does not, because on a busy camera there is always one. It goes into a later batch.
+- A recording that is held back and began before the current session opened also keeps the batch open. A newer one does not, because on a busy camera there is always one. It goes into a later batch.
 - A failed history read keeps the batch open, and the home tries again with a growing wait.
-- After 15 minutes of failures, or when the account link is gone, the home writes a `health.history_incomplete` event for each affected household and then ends the batch. It keeps its place in the history, so a later read continues from there. What that read finds goes into a new batch.
+- After 15 minutes of failures with a session open, or when the account link is gone, the home writes a `health.history_incomplete` event for each affected household and then ends the batch. It keeps its place in the history, so a later read continues from there. What that read finds goes into a new batch.
 - While no session is open, the batch stays open. An empty batch gives no summary.
 
 **What the core does with the marker.** In one transaction it closes the late events that carry this batch ID and those that carry none. The second group holds events that waited at home for more than 2 minutes, and everything from a previous connector. It never closes the events of another batch that may still be open. A late event stored more than an hour ago has lost its marker, for example after a connector rollback, and the next marker closes it. Each household with closed events gets one `bridge.events_recovered`. A repeated marker changes nothing.
@@ -128,6 +128,9 @@ The 3 minutes apply only to signed callbacks of paired cameras. They keep Ring's
 | Tolerated difference when a callback is ahead of the home clock                                          | 60 seconds                                                                          |
 | Unacked recovery events at one time, out of the 50 events in flight                                      | 40                                                                                  |
 | Longest wait for a callback before the home answers 503 so that Ring retries                             | 4 seconds                                                                           |
+| Least time between two calls to Ring's official API; the community API keeps its 1 second                | 0.2 seconds                                                                         |
+
+**Calls to Ring.** Both APIs share one queue, one call at a time, with callbacks first and history last. Each API has its own spacing, backoff and circuit, so an outage of one does not stop the other. A callback's household check, and the token refresh it may need, can start beside a running call and passes the backoff and an open circuit. Otherwise a slow recording request would make the callback miss its 4 seconds.
 
 **Official motion without a subtype.** The home stores plain motion and never claims a person. If a household rule would drop either plain motion or a person there, it drops the event and counts it.
 

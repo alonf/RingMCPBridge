@@ -79,9 +79,10 @@ function idsOf(events: readonly OutboxEvent[]): string[] {
 describe("the Outbox Store's events", () => {
   it("holds a marker until its batch is acknowledged, and never holds a later event for it (K14)", async () => {
     const store = await open();
+    await store.openRecoveryBatch(signal);
     await write(store, "first");
-    await store.finishCatchup(signal);
-    await store.finishCatchup(signal);
+    expect(await store.endRecoveryBatch([], signal)).toBe(true);
+    expect(await store.endRecoveryBatch([], signal)).toBe(false);
     await write(store, "next");
     expect(idsOf(await store.takeDueEvents(signal))).toEqual(["first", "next"]);
     expect(await store.takeDue(10, signal)).toEqual([]);

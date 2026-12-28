@@ -2,32 +2,12 @@ import { mediaLocation } from "./media-location.ts";
 import { z } from "zod";
 import { capabilities, readJpeg } from "./snapshot.ts";
 import { clipDurationMs } from "./clip-timing.ts";
+import { historyRow } from "./recording-history.ts";
 import { recordingEventId } from "../../engines/normalize/index.ts";
 
 export class EventProbeError extends Error {}
 
-const stamp = z
-  .union([z.number(), z.string().regex(/^\d+$/)])
-  .transform(Number)
-  .pipe(z.number().int().nonnegative());
-const history = z.object({
-  data: z.array(
-    z.object({
-      type: z.literal("history-events"),
-      id: z.string().min(1),
-      attributes: z.object({
-        event_type: z.string(),
-        start: stamp,
-        end: stamp.nullish(),
-      }),
-      relationships: z.object({
-        source: z.object({
-          data: z.object({ type: z.literal("devices"), id: z.string() }),
-        }),
-      }),
-    }),
-  ),
-});
+const history = z.object({ data: z.array(historyRow) });
 
 type Request = (url: string, init: RequestInit) => Promise<Response>;
 type Result =

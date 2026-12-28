@@ -37,7 +37,7 @@ import { AlarmDevices } from "./alarm-devices.ts";
 import { armPanel } from "./arm-panel.ts";
 import { HubSessions } from "./hub-sessions.ts";
 import { RING_CALL_LIMITS } from "./call-limits.ts";
-import type { RingCallGate } from "./call-limits.ts";
+import type { RingCallGate, RingCallPriority } from "./call-limits.ts";
 import { RingAdapterError } from "./ring-adapter-error.ts";
 import type {
   RingClient,
@@ -490,6 +490,7 @@ export class RingApiAdapter implements RingPort, RingPushPort, RingHistoryPort {
     signal: AbortSignal,
     work: () => Promise<T>,
     reachesRing = true,
+    priority: RingCallPriority = "normal",
   ): Promise<T> {
     if (this.#lost) {
       throw sessionLost();
@@ -498,7 +499,7 @@ export class RingApiAdapter implements RingPort, RingPushPort, RingHistoryPort {
       const value = await this.#gate.call(
         signal,
         () => this.#attempt(signal, work),
-        reachesRing,
+        { reachesRing, priority },
       );
       if (reachesRing) {
         this.#callSucceeded();
@@ -950,6 +951,7 @@ export class RingApiAdapter implements RingPort, RingPushPort, RingHistoryPort {
     options: { readonly maxPages?: number } = {},
   ): ReturnType<RingHistoryPort["cameraHistory"]> {
     const completeCameras: string[] = [];
+    const incompleteCameras: string[] = [];
     if (this.#locations.size === 0) {
       await this.locations(signal);
     }
@@ -974,12 +976,14 @@ export class RingApiAdapter implements RingPort, RingPushPort, RingHistoryPort {
                 ownership: "shared" as const,
               }))),
         );
-        if (!found.truncated) completeCameras.push(String(camera.id));
+        (found.truncated ? incompleteCameras : completeCameras).push(
+          String(camera.id),
+        );
         truncated ||= found.truncated;
       }
     }
     entries.sort((a, b) => b.occurred_at - a.occurred_at);
-    return { entries, truncated, completeCameras };
+    return { entries, truncated, completeCameras, incompleteCameras };
   }
 
   async #cameraPages(
@@ -991,12 +995,19 @@ export class RingApiAdapter implements RingPort, RingPushPort, RingHistoryPort {
   ): Promise<RingHistoryRead> {
     const entries: RingHistoryEntry[] = [];
     let key: string | undefined;
+    // An entry that could not be read may be the press someone missed (K16).
+    let isUnreadable = false;
     for (let page = 0; page < maxPages; page += 1) {
-      const answer = await this.#call(signal, () =>
-        camera.getEvents({
-          limit: HISTORY_PAGE_SIZE,
-          ...(key === undefined ? {} : { pagination_key: key }),
-        }),
+      const pageKey = key;
+      const answer = await this.#call(
+        signal,
+        () =>
+          camera.getEvents({
+            limit: HISTORY_PAGE_SIZE,
+            ...(pageKey === undefined ? {} : { pagination_key: pageKey }),
+          }),
+        true,
+        "background",
       );
       let reached = answer.events.length === 0;
       for (const event of answer.events) {
@@ -1005,13 +1016,12 @@ export class RingApiAdapter implements RingPort, RingPushPort, RingHistoryPort {
           reached = true;
           break;
         }
-        if (entry !== undefined) {
-          entries.push(entry);
-        }
+        if (entry === undefined) isUnreadable = true;
+        else entries.push(entry);
       }
       key = answer.meta?.pagination_key;
       if (reached || key === undefined || key === "") {
-        return { entries, truncated: false };
+        return { entries, truncated: isUnreadable };
       }
     }
     return { entries, truncated: true };

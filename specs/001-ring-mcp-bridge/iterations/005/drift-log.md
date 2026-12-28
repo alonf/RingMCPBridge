@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 2
-**Resolution rate**: 100% (2/2 resolved)
+**Total drift events**: 4
+**Resolution rate**: 100% (4/4 resolved)
 **Specification drift**: DRIFT-005-01 extends FR-013 to delayed callbacks
 
 ## Events
@@ -41,6 +41,20 @@
 - **Requirement citation**: FR-047.
 - **Resolution**: P01 added the two optional event fields to `bridge/src/contract/event.ts` and their cases to `bridge/test/contract/event-shape.test.ts`. They are declarations only. Nothing in the bridge produces these fields yet.
 - **Class closure**: `npm run schemas:check` fails when the module, the planned schema and the published files differ.
+
+### DRIFT-005-03 — Callback calls pass the shared limiter's backoff, and each Ring API has its own spacing
+
+- **Observed**: K15 asks for every official call to go through the shared limiter. Taken literally, one slow recording request would hold the only slot for up to 8 seconds, and an outage of one API would pause the other. A signed callback would then miss its 4 seconds.
+- **Requirement citation**: FR-026, FR-042.
+- **Resolution**: One queue for both APIs, with a spacing, backoff and circuit for each. A callback's household check and token refresh can start beside a running call and pass the backoff. The contract states this under "Calls to Ring". The official spacing of 0.2 seconds is a proposed value for the reviewer.
+- **Class closure**: `bridge/src/connector/access/ring-adapter/call-limits.test.ts` and `bridge/test/scenarios/paired-callbacks.test.ts` fail if a callback waits for a slow call.
+
+### DRIFT-005-04 — One D01 control failed for the wrong reason
+
+- **Observed**: The D01 scenario "history lists it only after the first scan" was marked as an expected failure. It failed because its helper refuses to wait longer than 10 minutes in one piece, not because of the bridge. It therefore never showed the K16 defect on the unfixed code.
+- **Requirement citation**: FR-042, SC-002.
+- **Resolution**: R02 fixed the helper and the scenario passes. V03 must run the corrected scenario on the unfixed revision, so that its failure there is shown.
+- **Class closure**: NONE — the other six controls were turned into plain tests in the same change, so no expected failure is left in this file.
 
 <!--
   Every new ### DRIFT-... event includes:

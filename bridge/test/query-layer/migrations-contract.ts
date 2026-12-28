@@ -251,6 +251,12 @@ const EXPECTED_TABLES: Readonly<
     ["late", true],
     ["data", false],
     ["recovery_pending", false],
+    ["recovery_batch", false],
+    ["recovery_unplaced", false],
+  ],
+  pending_push: [
+    ["event_id", true],
+    ["created_at", true],
   ],
   audit_chain: [
     ["chain", true],

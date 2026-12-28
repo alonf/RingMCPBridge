@@ -160,6 +160,11 @@ export async function startConnector(
         Promise.resolve({ status: "missing" as const }),
     }),
     pairedCameras: partner?.pairs,
+    ...(partner && {
+      // The service starts just below, before the home does.
+      pairedHistory: (pair, signal) =>
+        partnerService?.history(pair, signal) ?? Promise.resolve(undefined),
+    }),
     ring: home.ring,
     eventRules: settings.eventRules,
     ...(home.history === undefined ? {} : { history: home.history }),
@@ -203,6 +208,7 @@ export async function startConnector(
         clock,
         logger,
         parts.partnerFetch,
+        home.officialGate,
       );
   } catch (error) {
     await home.close();

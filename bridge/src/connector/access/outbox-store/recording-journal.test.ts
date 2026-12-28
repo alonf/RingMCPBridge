@@ -267,6 +267,7 @@ describe("the history scan", () => {
     expect(await store.recordings.storeScan(held, signal)).toEqual({
       ...NOTHING,
       held: 1,
+      heldSince: RECORDING.startedAt,
     });
     expect(await store.recordings.storeCallback(callback("a"), signal)).toBe(
       "written",
@@ -334,8 +335,8 @@ describe("recovery batches", () => {
     expect(event?.body).toMatchObject({
       data: { recovery: { batch_id: ANY_ID, delayed: true } },
     });
-    expect(await store.endRecoveryBatch(signal)).toBe(true);
-    expect(await store.endRecoveryBatch(signal)).toBe(false);
+    expect(await store.endRecoveryBatch([], signal)).toBe(true);
+    expect(await store.endRecoveryBatch([], signal)).toBe(false);
     await store.acknowledge("event-a", signal);
     const [marker] = await store.takeDue(10, signal);
     expect(event?.body.data).toMatchObject({
@@ -355,7 +356,7 @@ describe("recovery batches", () => {
     const bodies = (await events(store)).map((event) => event.body);
     expect(bodies).toHaveLength(2);
     expect(bodies[0]).toEqual(bodies[1]);
-    await store.endRecoveryBatch(signal);
+    await store.endRecoveryBatch([], signal);
     await store.appendEvent("third", () => ({}), signal);
     await store.acknowledge("first", signal);
     await store.acknowledge("second", signal);
@@ -379,14 +380,14 @@ describe("a camera event read again from the community history", () => {
     expect((await events(store))[0]?.body).toEqual({ kind: "motion" });
     await store.acknowledge("push", signal);
     expect(await add(true)).toBe("duplicate");
-    expect(await store.endRecoveryBatch(signal)).toBe(false);
+    expect(await store.endRecoveryBatch([], signal)).toBe(false);
     expect(await store.depth(signal)).toBe(0);
   });
 
   it("opens a batch when it was missed", async () => {
     const store = await open();
     await store.appendCameraEvent("lost", {}, { recovered: true }, signal);
-    expect(await store.endRecoveryBatch(signal)).toBe(true);
+    expect(await store.endRecoveryBatch([], signal)).toBe(true);
   });
 });
 
@@ -424,7 +425,7 @@ describe("a failure half way (K6)", () => {
         repair();
       }
       expect(await store.depth(signal)).toBe(0);
-      expect(await store.endRecoveryBatch(signal)).toBe(false);
+      expect(await store.endRecoveryBatch([], signal)).toBe(false);
       expect(
         await store.recordings.scannedTo(ROUTE, "ding", signal),
       ).toBeUndefined();
@@ -472,7 +473,7 @@ describe("a failure half way (K6)", () => {
       ),
     ).rejects.toThrow("Account link changed.");
     expect(await store.depth(signal)).toBe(0);
-    expect(await store.endRecoveryBatch(signal)).toBe(false);
+    expect(await store.endRecoveryBatch([], signal)).toBe(false);
   });
 });
 
@@ -554,7 +555,7 @@ describe("the file", () => {
     await releasedFile("outbox.db");
     let store = await open();
     await store.recordings.storeScan(scan(), signal);
-    await store.endRecoveryBatch(signal);
+    await store.endRecoveryBatch([], signal);
     await closeAll();
     await copyFile(join(folder, "outbox.db"), join(folder, "copy.db"));
 

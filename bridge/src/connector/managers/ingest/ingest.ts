@@ -34,9 +34,10 @@ import { mergeEventRules } from "../../../utilities/config/index.ts";
 // message is sent when it is written, and the 10 s tick sends again what has waited 10 s without
 // its ack (T016).
 //
-// Catch-up (T053): each owned camera resumes from its last complete history scan. The first
-// run sets the installation's starting time. Recovery is bounded to 24 hours and event IDs
-// deduplicate overlapping reads. Pushes and incomplete scans cannot advance a camera checkpoint.
+// Catch-up (T053): each owned camera resumes a little before its last complete history scan. The
+// first run sets the installation's starting time. Recovery is bounded to 24 hours, and an event is
+// written once however often it is read. Pushes and incomplete scans cannot advance a camera's
+// checkpoint. When it runs, and what paired cameras add to it, is in recovery.ts (iteration 005).
 //
 // Events (T044; FR-008, FR-042): each push the Push Listener hands over is normalized (T042) and
 // written to the outbox under its event id, held there until the core's ack for it, then sent.
@@ -57,10 +58,7 @@ import type {
 } from "../../../utilities/link-transport/index.ts";
 import type { Logger, LogFields } from "../../../utilities/logging/index.ts";
 import { HOME_MESSAGE_TYPES } from "../../../core/clients/connector-link/messages/index.ts";
-import type {
-  EventMessage,
-  HeartbeatMessage,
-} from "../../../core/clients/connector-link/messages/index.ts";
+import type { HeartbeatMessage } from "../../../core/clients/connector-link/messages/index.ts";
 import { OutboxStoreError } from "../../access/outbox-store/index.ts";
 import type {
   EventBacklog,
@@ -85,12 +83,23 @@ import {
   historyEvent,
   modeChangeEvent,
   normalizePush,
-  recordingEventId,
 } from "../../engines/normalize/index.ts";
+import { onlyLens } from "../../access/ring-partner/index.ts";
 import type {
+  CallbackDiscard,
+  CallbackIntake,
   CameraPair,
-  RecordingCallback,
+  PairedHistory,
 } from "../../access/ring-partner/index.ts";
+import { eventBody } from "./event-body.ts";
+import { pairedEvent } from "./paired-event.ts";
+import {
+  CALLBACK_LIVE_FOR_MS,
+  HISTORY_OVERLAP_MS,
+  HISTORY_WINDOW_MS,
+  Recovery,
+} from "./recovery.ts";
+import type { CommunityRead } from "./recovery.ts";
 import type { NormalizedEvent } from "../../engines/normalize/index.ts";
 import { deviceEntry, HomeView } from "./home-view.ts";
 import type { TimedChange } from "./home-view.ts";
@@ -124,6 +133,8 @@ export interface IngestOptions {
   readonly pushOn?: boolean;
   /** Ring's camera history, for the catch-up after a gap (T053); none: no catch-up. */
   readonly history?: RingHistoryPort;
+  /** The paired cameras' own evidence for the same (iteration 005); none: not read. */
+  readonly pairedHistory?: PairedHistory;
 }
 
 /** What a catch-up run did. */
@@ -138,11 +149,9 @@ export type CatchUpOutcome =
       readonly duplicates: number;
       /** True when the gap was over 24 hours or Ring's history stopped short: events may be missing. */
       readonly limited: boolean;
+      /** The unpaired cameras whose history was not read to its end. */
+      readonly incompleteCameras: readonly string[];
     };
-
-/** How far back a catch-up reads (FR-042), and how often it is due after its first run. */
-const CATCHUP_WINDOW_MS = 24 * 3_600_000;
-const CATCHUP_EVERY_MS = 3_600_000;
 
 // The newest picture of the home: the number of the read it came from, in the order reads began,
 // and the session open as that read began.
@@ -180,8 +189,7 @@ export class Ingest {
   readonly #logger: Logger;
   readonly #pushOn: boolean;
   readonly #history: RingHistoryPort | undefined;
-  // When the catch-up last ran in this process; none yet.
-  #lastCatchUpAt: number | undefined;
+  readonly #recovery: Recovery;
   // When the home last received a live event from a camera or hub.
   #lastRingEventAt: number | undefined;
   readonly #readsRunning = new Set<TimedChange[]>();
@@ -220,6 +228,23 @@ export class Ingest {
     this.#logger = options.logger.with({ component: "ingest" });
     this.#pushOn = options.pushOn ?? false;
     this.#history = options.history;
+    this.#recovery = new Recovery({
+      pairs: this.#paired,
+      pairedHistory: options.pairedHistory,
+      outbox: options.outbox,
+      clock: options.clock,
+      logger: this.#logger,
+      view: () => this.#latest?.view,
+      keeps: (event) => this.#keeps(event),
+      count: (code) => {
+        this.#count(code);
+      },
+      step: (work) => this.#step(work),
+      readCommunity: (signal) => this.#readCommunity(signal),
+      isSessionOpen: () =>
+        this.#link.current !== undefined && !this.#sessionStarting,
+      isInventoryQueued: () => !this.#inventoryOwed,
+    });
   }
 
   /** Starts taking Ring's changes. The Host calls it before the first session starts. */
@@ -245,7 +270,7 @@ export class Ingest {
    */
   async sessionOpened(sessionId: string, signal: AbortSignal): Promise<void> {
     this.#sessionId = sessionId;
-    this.#lastCatchUpAt = undefined;
+    this.#recovery.sessionOpened();
     this.#inventoryOwed = true;
     this.#sessionStarting = true;
     try {
@@ -309,7 +334,7 @@ export class Ingest {
       !this.#usesCallback(normalized.event) &&
       this.#keeps(normalized.event, push.ownership)
     )
-      this.#queueEvent(normalized.event, receivedAt);
+      this.#queueEvent(normalized.event, receivedAt, "camera");
   }
 
   #usesCallback(event: NormalizedEvent) {
@@ -324,85 +349,96 @@ export class Ingest {
     );
   }
 
-  /** Acknowledge a signed callback only after its private reference and outbox entry are durable. */
-  async pairedRecording(
-    pair: CameraPair,
-    receipt: RecordingCallback,
-    remember: (id: string) => void,
-  ) {
+  /**
+   * Keeps a paired camera's signed callback. It resolves only when the callback's private
+   * reference and its event are durable, so Ring gets its 200 only then. It throws when a later
+   * retry could succeed.
+   */
+  async pairedRecording(intake: CallbackIntake): Promise<void> {
     const now = this.#clock.now();
     const view = this.#latest?.view;
     if (!view) throw new Error("Waiting for home inventory.");
-    const device = view.device(pair.deviceId),
-      location = view.location(pair.locationId);
-    if (
-      !location ||
-      device?.location_id !== pair.locationId ||
-      (device.type !== "camera" && device.type !== "doorbell")
-    )
-      return;
-    const event: NormalizedEvent = {
-      event_id: recordingEventId({
-        householdId: pair.ringHouseholdId,
-        deviceId: receipt.deviceId,
-        eventId: receipt.eventId,
-      }),
-      location_id: location.location_id,
-      device_id: device.device_id,
-      device_type: device.type,
-      name: device.name,
-      occurred_at: receipt.time,
-      kind: receipt.kind === "ding" ? "doorbell.ding" : "motion",
-      ...(receipt.kind === "motion" &&
-        receipt.subType === "human" && { person: true }),
-      summary:
-        receipt.kind === "ding"
-          ? `The doorbell ${device.name} was pressed.`
-          : receipt.subType === "human"
-            ? `A person was seen by ${device.name}.`
-            : `Motion at ${device.name}.`,
-    };
-    if (eventAction(this.#eventRules, location.ownership, event) === "drop")
-      return;
-    await this.#step(async () => {
-      remember(event.event_id);
-      await this.#outbox.appendEvent(
-        event.event_id,
-        () => eventBody(event, now),
+    const { pair, receipt, eventId } = intake;
+    const { kind, time, subType } = receipt;
+    const event = pairedEvent(view, pair, { eventId, kind, at: time, subType });
+    if (!event || !this.#keeps(event)) return;
+    const delayed = now - time > CALLBACK_LIVE_FOR_MS;
+    const outcome = await this.#step(() =>
+      this.#outbox.recordings.storeCallback(
+        {
+          route: {
+            account: receipt.account,
+            linkedAt: intake.linkedAt,
+            householdId: pair.ringHouseholdId,
+            deviceId: receipt.deviceId,
+          },
+          kind,
+          sourceId: receipt.eventId,
+          at: time,
+          lens: onlyLens(receipt.components),
+          delayed,
+          event: {
+            eventId,
+            body: eventBody(event, now),
+            remember: intake.remember,
+          },
+        },
         UNCANCELLED,
-      );
-    });
+      ),
+    );
     this.#lastRingEventAt = now;
+    this.#logger.info("ingest_callback_kept", {
+      event_id: eventId,
+      device_id: pair.deviceId,
+      outcome,
+    });
+    if (delayed && outcome === "written") this.#recovery.batchOpened();
     this.#continueSending();
   }
 
+  /** A signed callback the home could not keep: counted and logged by its reason alone (K8). */
+  callbackDiscarded(reason: CallbackDiscard): void {
+    this.#count("callback_" + reason);
+    this.#logger.warn("ingest_callback_discarded", { error_code: reason });
+  }
+
   /**
-   * Catch-up when it is due: at the first check of a process, then at most once an hour. The
-   * scheduler calls it on a short tick; it never throws.
+   * Recovery when it is due (recovery.ts keeps the times). The scheduler calls it on a short tick.
    */
   async catchUpIfDue(signal: AbortSignal): Promise<void> {
-    const now = this.#clock.now();
-    if (
-      this.#lastCatchUpAt !== undefined &&
-      now - this.#lastCatchUpAt < CATCHUP_EVERY_MS
-    ) {
-      return;
+    if (await this.#recovery.runIfDue(signal)) {
+      await this.#sendDueSafely(signal);
     }
-    this.#lastCatchUpAt = now;
+  }
+
+  // The community history's part of a recovery pass.
+  async #readCommunity(signal: AbortSignal): Promise<CommunityRead> {
     const result = await this.catchUp(signal);
-    if (result.outcome === "outbox_unavailable") {
-      this.#lastCatchUpAt = undefined;
-      return;
-    }
-    try {
-      await this.#step(() => this.#outbox.finishCatchup(signal));
-    } catch (error) {
-      signal.throwIfAborted();
-      this.#lastCatchUpAt = undefined;
-      this.#outboxFailed("ingest_recovery_marker_failed", error);
-      return;
-    }
-    await this.#sendDueSafely(signal);
+    if (result.outcome === "outbox_unavailable")
+      return { state: "outbox_unavailable", missedHouseholds: [] };
+    const missed =
+      result.outcome === "ring_unavailable"
+        ? this.#unpairedCameras()
+        : result.outcome === "recovered"
+          ? result.incompleteCameras
+          : [];
+    const households = missed.flatMap(
+      (id) => this.#latest?.view.device(id)?.location_id ?? [],
+    );
+    return {
+      // Without an unpaired camera, nothing depends on this history.
+      state: missed.length > 0 ? "failed" : "read",
+      missedHouseholds: households,
+    };
+  }
+
+  #isPaired(cameraId: string): boolean {
+    return this.#paired.some((pair) => pair.deviceId === cameraId);
+  }
+
+  #unpairedCameras(): readonly string[] {
+    const cameras = this.#latest?.view.cameraIds() ?? [];
+    return cameras.filter((id) => !this.#isPaired(id));
   }
 
   /**
@@ -422,13 +458,16 @@ export class Ingest {
         await this.#outbox.startCatchup(now, signal);
         return { outcome: "started" };
       }
-      const floor = now - CATCHUP_WINDOW_MS;
+      const floor = now - HISTORY_WINDOW_MS;
       const checkpoints = await this.#outbox.cameraCheckpoints(signal);
       let oldest = now;
       const read = await history.cameraHistory((cameraId) => {
-        const since = checkpoints.get(cameraId) ?? mark;
+        const checkpoint = checkpoints.get(cameraId);
+        const since = checkpoint ?? mark;
         oldest = Math.min(oldest, since);
-        return Math.max(since, floor);
+        // Ring lists some events late, so a part is read again (K16).
+        const from = Math.max(mark, since - HISTORY_OVERLAP_MS);
+        return Math.max(from, floor);
       }, signal);
       const limited = oldest < floor || read.truncated;
       if (limited) {
@@ -451,7 +490,12 @@ export class Ingest {
           continue;
         const body = eventBody(event, now, true);
         const written = await this.#step(() =>
-          this.#outbox.appendEvent(body.event_id, () => body, signal),
+          this.#outbox.appendCameraEvent(
+            body.event_id,
+            body,
+            { recovered: true },
+            signal,
+          ),
         );
         if (written === "written") {
           recovered += 1;
@@ -467,7 +511,17 @@ export class Ingest {
         this.#logger.info("ingest_catchup_done", { recovered, duplicates });
         await this.#sendDueSafely(signal);
       }
-      return { outcome: "recovered", recovered, duplicates, limited };
+      // A paired camera's press comes from its callback or its official history, not from here.
+      const incompleteCameras = (read.incompleteCameras ?? []).filter(
+        (id) => !this.#isPaired(id),
+      );
+      return {
+        outcome: "recovered",
+        recovered,
+        duplicates,
+        limited,
+        incompleteCameras,
+      };
     } catch (error) {
       signal.throwIfAborted();
       if (error instanceof RingAdapterError) {
@@ -495,7 +549,11 @@ export class Ingest {
   }
 
   // Writes an event to the outbox under its id, then sends what is due. It never throws.
-  #queueEvent(event: NormalizedEvent, receivedAt: number): void {
+  #queueEvent(
+    event: NormalizedEvent,
+    receivedAt: number,
+    from: "camera" | "hub" = "hub",
+  ): void {
     this.#lastRingEventAt = receivedAt;
     const body = eventBody(event, receivedAt);
     const fields: LogFields = {
@@ -504,9 +562,16 @@ export class Ingest {
       location_id: event.location_id,
       kind: body.kind,
     };
-    void this.#step(() =>
-      this.#outbox.appendEvent(body.event_id, () => body, UNCANCELLED),
-    ).then(
+    const append = () =>
+      from === "camera"
+        ? this.#outbox.appendCameraEvent(
+            body.event_id,
+            body,
+            { recovered: false },
+            UNCANCELLED,
+          )
+        : this.#outbox.appendEvent(body.event_id, () => body, UNCANCELLED);
+    void this.#step(append).then(
       (written) => {
         this.#logger.info("ingest_event_queued", {
           ...fields,
@@ -1054,31 +1119,6 @@ function inventoryDraft(
     kind: "inventory",
     body: view.inventory(versions, sessionId()),
   });
-}
-
-// The link's `event` message for a normalized push, received at `receivedAt` on the home's clock.
-function eventBody(
-  event: NormalizedEvent,
-  receivedAt: number,
-  fromHistory = false,
-): EventMessage {
-  return {
-    event_id: event.event_id,
-    location_id: event.location_id,
-    kind: event.kind,
-    occurred_at: formatUtc(event.occurred_at),
-    received_at: formatUtc(receivedAt),
-    ...(event.device_id === undefined ? {} : { device_id: event.device_id }),
-    ...(event.device_type === undefined
-      ? {}
-      : { device_type: event.device_type }),
-    summary: event.summary,
-    from_history: fromHistory,
-    ...(event.name === undefined ? {} : { name: event.name }),
-    ...(event.person === undefined ? {} : { person: event.person }),
-    ...(event.data === undefined ? {} : { data: { ...event.data } }),
-    ...(event.armed === undefined ? {} : { armed: event.armed }),
-  };
 }
 
 function ringFailure(error: unknown): InventoryOutcome {

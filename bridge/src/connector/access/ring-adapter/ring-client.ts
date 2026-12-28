@@ -82,7 +82,8 @@ export interface RingClientCameraEvent {
   /** When Ring made it: an ISO time. */
   readonly created_at: string;
   /** Ring's id for the event, as text: the push's own id. */
-  readonly ding_id_str: string;
+  readonly ding_id_str?: string | null;
+  readonly event_id?: string | null;
   /** `motion`, `ding`, or another kind Ring names. */
   readonly kind: string;
   readonly cv_properties?: {

@@ -465,6 +465,48 @@ describe("Event: the event path (T047)", () => {
       ["ordinary-motion", "inherit"],
     ]);
   });
+  it.each([
+    ["drop", undefined],
+    ["store_only", "store_only"],
+    ["push", "inherit"],
+  ] as const)(
+    "gives a recovered motion without a subtype the owner's %s for people, and no more than that (K11)",
+    async (personAction, expected) => {
+      const test = await withHome();
+      await new MediaPermissions(test.layer).save(
+        "loc-1",
+        CAMERA.device_id,
+        "",
+        { enabled: false, sound: false, approved: false, personAction },
+        never,
+      );
+      const recovered = {
+        device_id: CAMERA.device_id,
+        kind: "motion",
+        from_history: true,
+        data: {
+          recording: {
+            started_at: "2026-11-06T08:00:00Z",
+            ended_at: "2026-11-06T08:00:30Z",
+          },
+        },
+      };
+      for (const [id, person] of [
+        ["unknown", undefined],
+        ["nobody", false],
+      ] as const)
+        await test.event.event(
+          event(id, { ...recovered, ...(person === false && { person }) }),
+          SESSION,
+          never,
+        );
+      const actions = new Map(
+        test.stored.map((row) => [row.event.event_id, row.action]),
+      );
+      expect(actions.get("unknown")).toBe(expected);
+      expect(actions.get("nobody")).toBe("inherit");
+    },
+  );
   it("ranks a person at a camera by the device type the push carries, before State holds the camera", async () => {
     const test = await harness();
 

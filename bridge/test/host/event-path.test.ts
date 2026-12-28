@@ -27,7 +27,7 @@ import { assembleCore } from "../../src/host/core-assembly.ts";
 import type { CoreAssembly } from "../../src/host/core-assembly.ts";
 import { assembleHome } from "../../src/host/home-assembly.ts";
 import type { HomeAssembly } from "../../src/host/home-assembly.ts";
-import { FakeClock } from "../../src/utilities/clock/index.ts";
+import { FakeClock, formatUtc } from "../../src/utilities/clock/index.ts";
 import type { CommonSettings } from "../../src/utilities/config/index.ts";
 import { createLinkPair } from "../../src/utilities/link-transport/index.ts";
 import type {
@@ -528,8 +528,28 @@ describe("the event path, home to core", () => {
     );
     await driveUntil(test.clock, async () => (await backlog(test)) === 0);
 
-    // The ack never reached the home: the same event is in its outbox again, as before the ack.
+    // Ring repeats the push: the home knows it, and sends nothing (iteration 005).
     test.push.press(test.doorbellId, "7400000000000000002", test.clock.now());
+    await driveFor(test.clock, 1_000);
+    expect(await backlog(test)).toBe(0);
+
+    // The ack never reached the home: the same event is in its outbox again, as before the ack.
+    const at = formatUtc(test.clock.now());
+    await test.outbox.appendEvent(
+      "7400000000000000002-d",
+      () => ({
+        event_id: "7400000000000000002-d",
+        location_id: STANDARD_LOCATION_ID,
+        device_id: test.doorbellId,
+        device_type: "doorbell",
+        kind: "doorbell.ding",
+        occurred_at: at,
+        received_at: at,
+        summary: "The doorbell was pressed.",
+        from_history: false,
+      }),
+      never(),
+    );
 
     await driveUntil(test.clock, () =>
       test.lines.some((line) =>

@@ -27,6 +27,9 @@ export type {
   StopWatching,
 } from "./ring-port.ts";
 
+/** The gate every call to Ring passes, for the client of Ring's official API (FR-026, K15). */
+export type { RingCallGate, RingCallPriority } from "./call-limits.ts";
+
 /** The error every Ring read throws: `ring_unavailable` or `session_lost`. */
 export { RingAdapterError } from "./ring-adapter-error.ts";
 export type { RingAdapterErrorKind } from "./ring-adapter-error.ts";

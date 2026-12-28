@@ -1,0 +1,447 @@
+// Recovery after an outage (iteration 005, R02; FR-013, FR-042): reads Ring's histories again and
+// closes what it finds as one batch (contracts/connector-link.md "Recovery batches and estimated
+// times").
+//
+// - **A pass** reads the community history for unpaired cameras and the official history for paired
+//   ones, a kind at a time. It runs after each new session, every 3 minutes until 15 minutes later
+//   because Ring lists some recordings late (K5), then once an hour. A failed pass runs again after
+//   a growing wait.
+// - **Before an official read**, the callbacks this home kept in the last day are put through the
+//   journal again. One whose event was lost between the two files is sent then, under its own ID,
+//   and none of them can come back as a second press (K1, K6).
+// - **Held evidence.** A recording that ended less than 3 minutes ago may still get its callback,
+//   which is live. It waits (K2).
+// - **The batch ends** when a session is open with its inventory queued, every read succeeded, and
+//   nothing from before the session is held. A source that keeps failing for 15 minutes, or whose
+//   account link is gone, no longer holds the batch: its household gets one
+//   `health.history_incomplete`, and its progress stays where it was (K4).
+import type { Clock } from "../../../utilities/clock/index.ts";
+import type { Logger } from "../../../utilities/logging/index.ts";
+import { OutboxStoreError } from "../../access/outbox-store/index.ts";
+import type {
+  EventDraft,
+  OfficialRecording,
+  OutboxStore,
+  RecordingKind,
+} from "../../access/outbox-store/index.ts";
+import { historyEventId, onlyLens } from "../../access/ring-partner/index.ts";
+import type {
+  CameraPair,
+  PairedCameraLink,
+  PairedHistory,
+  RecordingRead,
+} from "../../access/ring-partner/index.ts";
+import { eventBody } from "./event-body.ts";
+import type { NormalizedEvent } from "../../engines/normalize/index.ts";
+import type { HomeView } from "./home-view.ts";
+import { pairedEvent } from "./paired-event.ts";
+
+const MINUTE_MS = 60_000;
+const HOUR_MS = 60 * MINUTE_MS;
+/** How far back any history is read (FR-042). */
+export const HISTORY_WINDOW_MS = 24 * HOUR_MS;
+/** How much of what was read already is read again, for recordings Ring listed late (K5) [P]. */
+export const HISTORY_OVERLAP_MS = 15 * MINUTE_MS;
+/** How long after its end a recording may still get its callback (K2, K9) [P]. */
+export const CALLBACK_LIVE_FOR_MS = 3 * MINUTE_MS;
+/** Reads repeat this often until this long after a session opened (K5) [P]. */
+const FOLLOW_UP_EVERY_MS = 3 * MINUTE_MS;
+const FOLLOW_UP_FOR_MS = 15 * MINUTE_MS;
+/** After this long, a source that keeps failing is reported and no longer waited for (K4) [P]. */
+const GIVE_UP_AFTER_MS = 15 * MINUTE_MS;
+const KINDS: readonly RecordingKind[] = ["ding", "motion"];
+const INVENTORY = "inventory";
+const COMMUNITY = "community";
+
+/** What a read of one source gave: `gone` when no account link is left to read it with. */
+type SourceState = "read" | "failed" | "gone";
+
+/** What the community history's read gave, and the households whose cameras it did not cover. */
+export interface CommunityRead {
+  readonly state: "read" | "failed" | "outbox_unavailable";
+  readonly missedHouseholds: readonly string[];
+}
+
+/** What recovery needs from Ingest. */
+export interface RecoveryParts {
+  readonly pairs: readonly CameraPair[];
+  readonly pairedHistory: PairedHistory | undefined;
+  readonly outbox: OutboxStore;
+  readonly clock: Clock;
+  readonly logger: Logger;
+  readonly view: () => HomeView | undefined;
+  readonly keeps: (event: NormalizedEvent) => boolean;
+  readonly count: (code: string) => void;
+  /** Runs work on the outbox in its turn. */
+  readonly step: <T>(work: () => Promise<T>) => Promise<T>;
+  /** Reads the community history and queues what it finds. */
+  readonly readCommunity: (signal: AbortSignal) => Promise<CommunityRead>;
+  /** Whether a session is open and ready to be sent to. */
+  readonly isSessionOpen: () => boolean;
+  /** Whether this session's inventory is in the outbox, before the marker (K13). */
+  readonly isInventoryQueued: () => boolean;
+}
+
+/** The account link changed while its history was read. */
+class LinkChangedError extends Error {
+  constructor() {
+    super("The account link changed during the read.");
+    this.name = "LinkChangedError";
+  }
+}
+
+/** The home's recovery passes. One per connector process. */
+export class Recovery {
+  readonly #parts: RecoveryParts;
+  #dueAt = Number.NEGATIVE_INFINITY;
+  #sessionOpenedAt: number | undefined;
+  // Failed passes in a row, for the growing wait.
+  #failedPasses = 0;
+  // Since when each source has failed with a session open; `undefined` until it did.
+  readonly #failingSince = new Map<string, number | undefined>();
+  readonly #givenUp = new Set<string>();
+  // The households whose missing history the batch's end must report, by source.
+  readonly #incomplete = new Map<string, readonly string[]>();
+
+  constructor(parts: RecoveryParts) {
+    this.#parts = parts;
+  }
+
+  /** A session opened: what the gap lost is read at the next check. */
+  sessionOpened(): void {
+    this.#sessionOpenedAt = this.#parts.clock.now();
+    this.#dueAt = this.#sessionOpenedAt;
+    this.#failedPasses = 0;
+  }
+
+  /** A delayed callback opened a batch outside a pass. The next check ends it. */
+  batchOpened(): void {
+    this.#dueAt = Math.min(this.#dueAt, this.#parts.clock.now());
+  }
+
+  /** The scheduler's check, each minute. Resolves true when a pass ran. */
+  async runIfDue(signal: AbortSignal): Promise<boolean> {
+    const { clock, outbox, step } = this.#parts;
+    if (clock.now() < this.#dueAt) return false;
+    // What happens during the pass can make the next one due sooner.
+    this.#dueAt = clock.now() + HOUR_MS;
+    try {
+      await step(() => outbox.openRecoveryBatch(signal));
+      const isHeld = await this.#read(signal);
+      await this.#endBatch(isHeld, signal);
+      await step(() => outbox.forgetExpiredObservations(signal));
+    } catch (error) {
+      signal.throwIfAborted();
+      if (!(error instanceof OutboxStoreError)) throw error;
+      this.#dueIn(MINUTE_MS);
+      this.#fail("recovery_not_kept", "outbox_unavailable", error);
+    }
+    return true;
+  }
+
+  // Reads every source. Resolves true when evidence from before the session is held back.
+  async #read(signal: AbortSignal): Promise<boolean> {
+    const community = await this.#parts.readCommunity(signal);
+    if (community.state === "outbox_unavailable")
+      throw new OutboxStoreError("unavailable", "The events were not kept.");
+    this.#settle(COMMUNITY, community.state, community.missedHouseholds);
+    let isHeld = false;
+    if (this.#parts.pairedHistory) {
+      for (const pair of this.#parts.pairs) {
+        const camera = await this.#readPaired(pair, signal);
+        this.#settle(pair.deviceId, camera.state, [pair.locationId]);
+        isHeld ||= camera.isHeld;
+      }
+    }
+    return isHeld;
+  }
+
+  // Remembers how a source did, and gives up on one that failed for too long. Failures without a
+  // session do not count towards that: the home's own network may be down, and the batch waits for
+  // a session in any case.
+  #settle(
+    source: string,
+    state: SourceState,
+    households: readonly string[],
+  ): void {
+    if (state === "read") {
+      this.#failingSince.delete(source);
+      this.#givenUp.delete(source);
+      this.#incomplete.delete(source);
+      return;
+    }
+    const now = this.#parts.clock.now();
+    const since = this.#parts.isSessionOpen()
+      ? (this.#failingSince.get(source) ?? now)
+      : undefined;
+    this.#failingSince.set(source, since);
+    if (this.#givenUp.has(source)) return;
+    if (state === "failed" && now - (since ?? now) < GIVE_UP_AFTER_MS) return;
+    this.#givenUp.add(source);
+    this.#incomplete.set(source, households);
+  }
+
+  async #endBatch(isHeld: boolean, signal: AbortSignal): Promise<void> {
+    const { clock, outbox, step } = this.#parts;
+    const isOpen = this.#parts.isSessionOpen();
+    if (isOpen) {
+      const isQueued = this.#parts.isInventoryQueued();
+      this.#settle(INVENTORY, isQueued ? "read" : "failed", []);
+    }
+    const failing = [...this.#failingSince.keys()];
+    const waitedFor = failing.filter((source) => !this.#givenUp.has(source));
+    const mustWait = isHeld || waitedFor.length > 0;
+    // A growing wait must not step over the time to give up.
+    for (const source of waitedFor) {
+      const since = this.#failingSince.get(source);
+      if (since !== undefined)
+        this.#dueAt = Math.min(this.#dueAt, since + GIVE_UP_AFTER_MS);
+    }
+    this.#failedPasses = failing.length === 0 ? 0 : this.#failedPasses + 1;
+    if (failing.length > 0)
+      this.#dueIn(Math.min(MINUTE_MS * 2 ** (this.#failedPasses - 1), HOUR_MS));
+    if (!isOpen) return;
+    if (mustWait) {
+      if (isHeld) this.#dueIn(MINUTE_MS);
+      return;
+    }
+    const households = new Set([...this.#incomplete.values()].flat());
+    const reports = [...households].flatMap((id) => this.#report(id));
+    await step(() => outbox.endRecoveryBatch(reports, signal));
+    this.#incomplete.clear();
+    const openedAt = this.#sessionOpenedAt ?? Number.NEGATIVE_INFINITY;
+    if (clock.now() - openedAt < FOLLOW_UP_FOR_MS)
+      this.#dueIn(FOLLOW_UP_EVERY_MS);
+  }
+
+  // One paired camera: its kept callbacks first, then both kinds of recordings.
+  async #readPaired(
+    pair: CameraPair,
+    signal: AbortSignal,
+  ): Promise<{ state: SourceState; isHeld: boolean }> {
+    const { pairedHistory, view } = this.#parts;
+    const failed = { state: "failed", isHeld: false } as const;
+    // Without the home's inventory nobody knows the camera yet.
+    if (!pairedHistory || !view()) return failed;
+    try {
+      const link = await pairedHistory(pair, signal);
+      if (!link) return { state: "gone", isHeld: false };
+      const startedAt = this.#parts.clock.now();
+      const floor = Math.max(link.activeSince, startedAt - HISTORY_WINDOW_MS);
+      await this.#reconcile(pair, link, floor, signal);
+      const reads: KindRead[] = [];
+      for (const kind of KINDS)
+        reads.push(await this.#readKind(link, kind, floor, signal));
+      // Asked after the read, so a camera that moved meanwhile gives nothing (K7).
+      if (!(await link.isInHousehold(signal)))
+        return { state: "gone", isHeld: false };
+      const held: boolean[] = [];
+      for (const read of reads)
+        held.push(await this.#keep(pair, link, { ...read, startedAt }, signal));
+      return {
+        state: reads.every(({ found }) => found.isComplete) ? "read" : "failed",
+        isHeld: held.includes(true),
+      };
+    } catch (error) {
+      signal.throwIfAborted();
+      if (error instanceof OutboxStoreError) throw error;
+      this.#fail("recovery_history_not_read", "ring_unavailable", error, pair);
+      return failed;
+    }
+  }
+
+  async #readKind(
+    link: PairedCameraLink,
+    kind: RecordingKind,
+    floor: number,
+    signal: AbortSignal,
+  ): Promise<KindRead> {
+    const { recordings } = this.#parts.outbox;
+    const previous = await recordings.scannedTo(link.route, kind, signal);
+    const since = Math.max(floor, (previous ?? floor) - HISTORY_OVERLAP_MS);
+    const found = await link.recordings(kind, since, signal);
+    return { kind, since, previous, found };
+  }
+
+  // Stores what one read found. Resolves true when a recording from before the session is held.
+  async #keep(
+    pair: CameraPair,
+    link: PairedCameraLink,
+    read: KindRead & { readonly startedAt: number },
+    signal: AbortSignal,
+  ): Promise<boolean> {
+    const { outbox, step, count, logger } = this.#parts;
+    const { kind, found, startedAt } = read;
+    // A recording from before the link or the pairing is never used, not even its later part.
+    const recordings = found.recordings.filter(
+      (recording) => recording.startedAt >= link.activeSince,
+    );
+    const subTypes = new Map(recordings.map((r) => [r.sourceId, r.subType]));
+    const kept = await step(() =>
+      outbox.recordings.storeScan(
+        {
+          route: link.route,
+          kind,
+          recordings,
+          // An incomplete read moves nothing. A running recording is read again when it has ended.
+          scannedTo: found.isComplete
+            ? Math.min(startedAt, found.runningSince ?? startedAt)
+            : (read.previous ?? read.since),
+          holdAfter: startedAt - CALLBACK_LIVE_FOR_MS,
+          publish: (recording) =>
+            this.#draft(pair, link, {
+              ...recording,
+              kind,
+              subType: subTypes.get(recording.sourceId),
+            }),
+        },
+        signal,
+      ),
+    );
+    for (let n = 0; n < kept.dropped; n += 1) count("history_dropped");
+    if (kept.ambiguous > 0) {
+      count("history_ambiguous");
+      this.#incomplete.set(`${pair.deviceId} ${kind}`, [pair.locationId]);
+    }
+    if (kept.published + kept.matched + kept.ambiguous + kept.dropped > 0)
+      logger.info("recovery_history_read", {
+        device_id: pair.deviceId,
+        kind,
+        recovered: kept.published,
+        matched: kept.matched,
+        unmatched: kept.ambiguous,
+      });
+    const openedAt = this.#sessionOpenedAt ?? startedAt;
+    return kept.heldSince !== undefined && kept.heldSince < openedAt;
+  }
+
+  // The event for a recording that no callback explains, or nothing when a household rule drops
+  // it. Runs inside the outbox's transaction, so everything is checked as the event is kept (K7).
+  #draft(
+    pair: CameraPair,
+    link: PairedCameraLink,
+    recording: OfficialRecording & {
+      readonly kind: RecordingKind;
+      readonly subType: string | undefined;
+    },
+  ): EventDraft | undefined {
+    if (!link.isCurrent()) throw new LinkChangedError();
+    const { clock, keeps } = this.#parts;
+    const { account, householdId, deviceId } = link.route;
+    const { kind, startedAt, sourceId, subType } = recording;
+    const reference = {
+      account,
+      householdId,
+      deviceId,
+      kind,
+      eventId: sourceId,
+      time: startedAt,
+    };
+    const view = this.#parts.view();
+    const event =
+      view &&
+      pairedEvent(view, pair, {
+        eventId: historyEventId(reference),
+        kind,
+        at: startedAt,
+        subType,
+        recording,
+      });
+    if (!event || !keeps(event)) return undefined;
+    return {
+      eventId: event.event_id,
+      body: eventBody(event, clock.now(), true),
+      remember: () => {
+        link.remember(reference);
+      },
+    };
+  }
+
+  // Puts the kept callbacks through the journal again. It knows nearly all of them already.
+  async #reconcile(
+    pair: CameraPair,
+    link: PairedCameraLink,
+    since: number,
+    signal: AbortSignal,
+  ): Promise<void> {
+    const { clock, keeps, outbox, step, view } = this.#parts;
+    for (const { eventId, reference } of link.callbacks(since)) {
+      const { kind, time, subType, components } = reference;
+      const home = view();
+      const evidence = { eventId, kind, at: time, subType };
+      const event = home && pairedEvent(home, pair, evidence);
+      if (!event || !keeps(event)) continue;
+      const now = clock.now();
+      const outcome = await step(() =>
+        outbox.recordings.storeCallback(
+          {
+            route: link.route,
+            kind,
+            sourceId: reference.eventId,
+            at: time,
+            lens: onlyLens(components),
+            delayed: now - time > CALLBACK_LIVE_FOR_MS,
+            event: {
+              eventId,
+              body: eventBody(event, now),
+              // Its reference is where it came from.
+              remember: () => {
+                if (!link.isCurrent()) throw new LinkChangedError();
+              },
+            },
+          },
+          signal,
+        ),
+      );
+      if (outcome === "written")
+        this.#parts.logger.info("recovery_callback_sent_again", {
+          event_id: eventId,
+        });
+    }
+  }
+
+  // The household's event for history that could not be read. A shared household's rules may
+  // refuse it; the log has it in any case.
+  #report(household: string) {
+    const { clock, keeps, logger } = this.#parts;
+    logger.warn("recovery_history_incomplete", { location_id: household });
+    const now = clock.now();
+    const event = {
+      event_id: "",
+      location_id: household,
+      kind: "health.history_incomplete",
+      occurred_at: now,
+      summary:
+        "Ring's recording history could not be read in full. A doorbell press or a motion may be missing.",
+    };
+    if (!keeps(event)) return [];
+    return [
+      (batchId: string) => {
+        const eventId = `history-incomplete-${batchId}-${household}`;
+        const body = eventBody({ ...event, event_id: eventId }, now);
+        return { eventId, body };
+      },
+    ];
+  }
+
+  #dueIn(ms: number): void {
+    this.#dueAt = Math.min(this.#dueAt, this.#parts.clock.now() + ms);
+  }
+
+  #fail(message: string, code: string, error: unknown, pair?: CameraPair) {
+    this.#parts.count(code);
+    this.#parts.logger.warn(
+      message,
+      { error_code: code, ...(pair && { device_id: pair.deviceId }) },
+      error,
+    );
+  }
+}
+
+/** One kind's read, with where it started and how far the last complete one came. */
+interface KindRead {
+  readonly kind: RecordingKind;
+  readonly since: number;
+  readonly previous: number | undefined;
+  readonly found: RecordingRead;
+}

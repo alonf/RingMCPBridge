@@ -18,6 +18,45 @@ import {
 } from "./camera-callback.ts";
 import type { CameraPair } from "./pairings.ts";
 
+/**
+ * Why a correctly signed recording callback was not kept (K8). Except for the last two, Ring gets
+ * a 200, because sending it again could not help:
+ * - `unreadable`: a payload in a shape this bridge does not know (Ring gets a 400);
+ * - `not_linked`: no Ring account is linked for it, or the link was removed meanwhile;
+ * - `before_link`: older than the account link or the pairing;
+ * - `too_old`: past the time a recording's reference is kept;
+ * - `household_mismatch`: the camera is not in the paired household any more;
+ * - `link_pending`: the owner has not confirmed the link yet (503, so Ring tries again);
+ * - `ahead_of_clock`: later than the home's clock (503, so Ring tries again).
+ * A callback for a camera nobody paired is not counted: the owner chose that.
+ */
+export type CallbackDiscard =
+  | "unreadable"
+  | "not_linked"
+  | "before_link"
+  | "too_old"
+  | "household_mismatch"
+  | "link_pending"
+  | "ahead_of_clock";
+
+const WORTH_RETRYING: ReadonlySet<CallbackDiscard> = new Set([
+  "link_pending",
+  "ahead_of_clock",
+]);
+/** How far a callback's time may be ahead of the home's clock (K8) [P]. */
+const CLOCK_TOLERANCE_MS = 60_000;
+
+/** A callback that passed every check, on its way into the outbox. */
+export interface CallbackIntake {
+  readonly pair: CameraPair;
+  readonly receipt: RecordingCallback;
+  /** The account link it was checked under. */
+  readonly linkedAt: number;
+  readonly eventId: string;
+  /** Saves its private reference; throws when the account link changed meanwhile. */
+  readonly remember: () => void;
+}
+
 const LINK_WINDOW = 600_000;
 const GRANT_WINDOW = 30 * 86_400_000;
 const RENEW_EARLY = 60_000;
@@ -81,12 +120,15 @@ export function pilotApp(
   store?: PilotLinks,
   paired?: {
     cameras: readonly CameraPair[];
-    household: (access: string, device: string) => Promise<string | undefined>;
-    receive: (
-      pair: CameraPair,
-      receipt: RecordingCallback,
-      remember: (id: string) => void,
-    ) => Promise<void>;
+    household: (
+      access: string,
+      device: string,
+      signal: AbortSignal,
+    ) => Promise<string | undefined>;
+    receive: (intake: CallbackIntake) => Promise<void>;
+    discarded: (reason: CallbackDiscard) => void;
+    /** Runs the work, and fails if it takes longer than Ring waits for an answer (K15). */
+    inTime: (work: (signal: AbortSignal) => Promise<void>) => Promise<void>;
   },
 ) {
   const app = new Hono();
@@ -533,7 +575,16 @@ export function pilotApp(
       ticket.busy = false;
     }
   });
-  async function forwardPaired(recording: RecordingCallback) {
+  function linkedTicket(account: string) {
+    return [...tickets.values()].find(
+      (t) => t.session && t.account === account && active(t),
+    );
+  }
+  /** Keeps a paired camera's callback, or says why not. */
+  async function forwardPaired(
+    recording: RecordingCallback,
+    signal: AbortSignal,
+  ): Promise<CallbackDiscard | undefined> {
     if (!paired || !store) return;
     const pair = paired.cameras.find(
       (p) =>
@@ -541,25 +592,41 @@ export function pilotApp(
         p.ringDeviceId === recording.deviceId,
     );
     if (!pair) return;
-    const ticket = [...tickets.values()].find(
-      (t) => t.session && t.account === recording.account && active(t),
-    );
-    if (
-      ticket?.linkedAt === undefined ||
-      recording.time < Math.max(ticket.linkedAt, Date.parse(pair.activeFrom)) ||
-      recording.time > now() ||
-      recording.time <= now() - GRANT_WINDOW
-    )
-      return;
+    const { account, deviceId, time } = recording;
+    const ticket = linkedTicket(account);
+    if (ticket?.linkedAt === undefined)
+      return [...tickets.values()].some((t) => t.account === account)
+        ? "link_pending"
+        : "not_linked";
+    const { linkedAt } = ticket;
+    if (time > now() + CLOCK_TOLERANCE_MS) return "ahead_of_clock";
+    if (time <= now() - GRANT_WINDOW) return "too_old";
+    if (time < Math.max(linkedAt, Date.parse(pair.activeFrom)))
+      return "before_link";
     const household = await paired.household(
       await usableAccess(ticket),
-      recording.deviceId,
+      deviceId,
+      signal,
     );
-    if (household !== pair.ringHouseholdId || !active(ticket)) return;
-    await paired.receive(pair, recording, (id) => {
-      if (!active(ticket)) throw new Error("Account link changed.");
-      store.savePairedRecording(id, household, recording);
+    signal.throwIfAborted();
+    if (household !== pair.ringHouseholdId) return "household_mismatch";
+    const isCurrent = () => active(ticket) && ticket.linkedAt === linkedAt;
+    if (!isCurrent()) return "not_linked";
+    const { eventId, identity } = store.callbackIdentity(household, recording);
+    await paired.receive({
+      pair,
+      receipt: recording,
+      linkedAt,
+      eventId,
+      remember: () => {
+        if (!isCurrent()) throw new Error("Account link changed.");
+        store.savePairedRecording(eventId, household, {
+          ...recording,
+          identity,
+        });
+      },
     });
+    return undefined;
   }
   app.post("/ring/webhook", async (c) => {
     const raw = Buffer.from(await c.req.arrayBuffer());
@@ -573,6 +640,7 @@ export function pilotApp(
       payload = JSON.parse(raw.toString("utf8"));
       event = webhook.parse(payload);
     } catch {
+      paired?.discarded("unreadable");
       return c.text("Invalid event", 400);
     }
     if (
@@ -580,10 +648,18 @@ export function pilotApp(
       event.data.type === "button_press"
     ) {
       const recording = recordingCallback(payload);
-      if (!recording) return c.text("Invalid recording notification", 400);
+      if (!recording) {
+        paired?.discarded("unreadable");
+        return c.text("Invalid recording notification", 400);
+      }
       store?.receiveRecording(recording, now());
       try {
-        await forwardPaired(recording);
+        await paired?.inTime(async (signal) => {
+          const reason = await forwardPaired(recording, signal);
+          if (!reason) return;
+          paired.discarded(reason);
+          if (WORTH_RETRYING.has(reason)) throw new Error("Not yet.");
+        });
       } catch {
         return c.text("Recording intake temporarily unavailable", 503);
       }
@@ -610,10 +686,17 @@ export function pilotApp(
         .map(usableAccess),
     );
   }
+  /** The pairing's current grant, for reading its history. */
+  async function pairedGrant(pair: CameraPair) {
+    const ticket = linkedTicket(pair.accountId);
+    if (ticket?.linkedAt === undefined) return undefined;
+    const { linkedAt } = ticket;
+    const access = await usableAccess(ticket);
+    const isCurrent = () => active(ticket) && ticket.linkedAt === linkedAt;
+    return { access, linkedAt, isCurrent };
+  }
   async function linkedRecording(pair: CameraPair, eventId: string) {
-    const ticket = [...tickets.values()].find(
-      (t) => t.session && t.account === pair.accountId && active(t),
-    );
+    const ticket = linkedTicket(pair.accountId);
     const receipt = store?.recordingById(pair.accountId, eventId, now());
     if (
       ticket?.linkedAt === undefined ||
@@ -635,5 +718,12 @@ export function pilotApp(
     expire();
     return match(time, nonce)?.masked;
   };
-  return { app, expire, maintain, linkedRecording, confirmationAccount };
+  return {
+    app,
+    expire,
+    maintain,
+    linkedRecording,
+    pairedGrant,
+    confirmationAccount,
+  };
 }

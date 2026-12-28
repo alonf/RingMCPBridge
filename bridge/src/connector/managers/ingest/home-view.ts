@@ -94,6 +94,15 @@ export class HomeView {
     return this.#devices.get(deviceId)?.entry;
   }
 
+  /** Every camera and doorbell the view holds. */
+  cameraIds(): readonly string[] {
+    return [...this.#devices.values()].flatMap(({ entry }) =>
+      entry.type === "camera" || entry.type === "doorbell"
+        ? [entry.device_id]
+        : [],
+    );
+  }
+
   /** A location as the view holds it, if it does. */
   location(locationId: string): RingLocation | undefined {
     return this.#locations.get(locationId)?.entry;

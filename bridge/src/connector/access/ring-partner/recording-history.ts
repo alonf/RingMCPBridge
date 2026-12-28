@@ -1,0 +1,178 @@
+// Ring's official recording history, metadata only (iteration 005, R02; K5, K10, K11): which
+// recordings one camera has for one kind. It downloads no media.
+//
+// - **Every page.** The read follows `links.next` on the same host and path until Ring gives none,
+//   or until the pages are past the time asked. A page can be empty and still have a next one.
+// - **One bad row** never fails a page. The read reports it, so that nobody takes the read for a
+//   complete one.
+// - Ring lists a recording once it has ended. A row without an end is still running.
+import { z } from "zod";
+import type { RecordingCallback } from "./camera-callback.ts";
+
+/** The history could not be read. Its message never quotes Ring. */
+export class RecordingHistoryError extends Error {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = "RecordingHistoryError";
+  }
+}
+
+/** One recording as Ring's history lists it. Times are UTC milliseconds. */
+export interface RecordingRow {
+  readonly sourceId: string;
+  readonly startedAt: number;
+  readonly endedAt: number;
+  /** The camera's lens, when Ring names exactly one. */
+  readonly lens?: string | undefined;
+  /** Ring's subtype of a motion, such as `human`, when it gives one. */
+  readonly subType?: string | undefined;
+}
+
+/** What a read found. */
+export interface RecordingRead {
+  /** The recordings that ended at or after the time asked. */
+  readonly recordings: readonly RecordingRow[];
+  /** False when a row could not be read or the page limit was reached. */
+  readonly isComplete: boolean;
+  /** The start of the earliest recording still running, if there is one. */
+  readonly runningSince: number | undefined;
+}
+
+/** One request to Ring for a history page. */
+export type PageRequest = (url: string) => Promise<Response>;
+
+const MAX_PAGES = 20;
+
+const stamp = z
+  .union([z.number(), z.string().regex(/^\d+$/)])
+  .transform(Number)
+  .pipe(z.number().int().nonnegative());
+
+/** One row of Ring's history. */
+export const historyRow = z.object({
+  type: z.literal("history-events"),
+  id: z.string().min(1),
+  attributes: z.object({
+    event_type: z.string(),
+    start: stamp,
+    end: stamp.nullish(),
+    // Ring documents neither for history rows, so a value in another shape counts as absent.
+    sub_type: z.string().optional().catch(undefined),
+    component_ids: z.array(z.string()).optional().catch(undefined),
+  }),
+  relationships: z.object({
+    source: z.object({
+      data: z.object({ type: z.literal("devices"), id: z.string() }),
+    }),
+  }),
+});
+type HistoryRow = z.infer<typeof historyRow>;
+
+const historyPage = z.object({
+  data: z.array(z.unknown()),
+  links: z.object({ next: z.string().nullish() }).nullish(),
+});
+
+/** The lens a callback or a recording names, when it names exactly one. */
+export function onlyLens(
+  components: readonly string[] | undefined,
+): string | undefined {
+  return components?.length === 1 ? components[0] : undefined;
+}
+
+export async function readRecordings(
+  history: {
+    readonly api: string;
+    readonly deviceId: string;
+    readonly kind: RecordingCallback["kind"];
+    readonly since: number;
+  },
+  request: PageRequest,
+): Promise<RecordingRead> {
+  const { api, deviceId, kind, since } = history;
+  const rows: HistoryRow[] = [];
+  let unreadable = 0;
+  let next: URL | undefined = new URL(
+    `${api}/history/devices/${encodeURIComponent(deviceId)}/events?event_types=${kind}`,
+  );
+  for (let page = 0; next && page < MAX_PAGES; page += 1) {
+    const answer = await readPage(next, request);
+    const parsed = answer.data.map((row) => historyRow.safeParse(row));
+    const readable = parsed.flatMap((row) => (row.success ? [row.data] : []));
+    unreadable += parsed.length - readable.length;
+    rows.push(...readable);
+    next = isPast(readable, since)
+      ? undefined
+      : nextPage(next, answer.links?.next);
+  }
+  const ours = rows.filter(
+    ({ attributes, relationships }) =>
+      attributes.event_type === kind &&
+      relationships.source.data.id === deviceId,
+  );
+  const running = ours
+    .filter(({ attributes }) => attributes.end == null)
+    .map(({ attributes }) => attributes.start);
+  return {
+    recordings: ours.flatMap((row) => recordingIn(row, since)),
+    isComplete: unreadable === 0 && next === undefined,
+    runningSince: running.length === 0 ? undefined : Math.min(...running),
+  };
+}
+
+async function readPage(url: URL, request: PageRequest) {
+  const response = await request(url.href);
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw new RecordingHistoryError(
+      `Ring history returned HTTP ${String(response.status)}.`,
+    );
+  }
+  const page = historyPage.safeParse(await response.json());
+  if (!page.success)
+    throw new RecordingHistoryError("Ring history returned another shape.");
+  return page.data;
+}
+
+// The access token goes with every page, so a link to another place is refused.
+function nextPage(
+  current: URL,
+  link: string | null | undefined,
+): URL | undefined {
+  if (!link) return undefined;
+  const next = URL.canParse(link, current.href)
+    ? new URL(link, current.href)
+    : undefined;
+  if (
+    next?.origin !== current.origin ||
+    next.pathname !== current.pathname ||
+    next.href === current.href
+  )
+    throw new RecordingHistoryError("Ring history named an unexpected page.");
+  return next;
+}
+
+// Whether the pages after this one are older than the time asked. Only a page that runs from new
+// to old can say so.
+function isPast(rows: readonly HistoryRow[], since: number): boolean {
+  const starts = rows.map(({ attributes }) => attributes.start);
+  const isNewestFirst = starts.every(
+    (start, n) => n === 0 || start <= (starts[n - 1] ?? start),
+  );
+  const last = rows.at(-1)?.attributes;
+  return isNewestFirst && last?.end != null && last.end < since;
+}
+
+function recordingIn(row: HistoryRow, since: number): RecordingRow[] {
+  const { start, end, sub_type: subType, component_ids: ids } = row.attributes;
+  if (end == null || end < since) return [];
+  return [
+    {
+      sourceId: row.id,
+      startedAt: start,
+      endedAt: end,
+      lens: onlyLens(ids),
+      subType,
+    },
+  ];
+}

@@ -1,0 +1,406 @@
+// The recovery passes (iteration 005, R02) over a real outbox and made-up histories: what each pass
+// keeps, when the batch ends, and when the next pass is due (K1 to K11, K13).
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { FakeClock, formatUtc } from "../../../utilities/clock/index.ts";
+import { Logger } from "../../../utilities/logging/index.ts";
+import { OutboxStore } from "../../access/outbox-store/index.ts";
+import type {
+  CameraPair,
+  PairedCameraLink,
+  PairedReference,
+  RecordingRead,
+  RecordingRow,
+} from "../../access/ring-partner/index.ts";
+import type { NormalizedEvent } from "../../engines/normalize/index.ts";
+import { HomeView } from "./home-view.ts";
+import { Recovery } from "./recovery.ts";
+import type { CommunityRead } from "./recovery.ts";
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const START = Date.UTC(2026, 11, 7, 9, 0, 0);
+const signal = new AbortController().signal;
+const PAIR: CameraPair = {
+  accountId: "account",
+  ringHouseholdId: "ring-home",
+  ringDeviceId: "ring-cam",
+  locationId: "home",
+  deviceId: "42",
+  activeFrom: formatUtc(START - 48 * HOUR),
+};
+const NONE: RecordingRead = {
+  recordings: [],
+  isComplete: true,
+  runningSince: undefined,
+};
+
+let clock: FakeClock;
+let store: OutboxStore;
+let recovery: Recovery;
+let lines: string[];
+// What the test changes.
+let session: boolean;
+let inventoryQueued: boolean;
+let community: CommunityRead;
+let account: "linked" | "gone" | "down";
+let isCurrent: boolean;
+let inHousehold: boolean;
+let callbacks: { eventId: string; reference: PairedReference }[];
+let recordings: Record<"ding" | "motion", RecordingRead>;
+let asked: { kind: string; since: number }[];
+let remembered: string[];
+let keeps: (event: NormalizedEvent) => boolean;
+let counted: string[];
+
+beforeEach(async () => {
+  clock = new FakeClock(START);
+  store = await OutboxStore.open({ path: ":memory:", clock }, signal);
+  lines = [];
+  session = true;
+  inventoryQueued = true;
+  community = { state: "read", missedHouseholds: [] };
+  account = "linked";
+  isCurrent = true;
+  inHousehold = true;
+  callbacks = [];
+  recordings = { ding: NONE, motion: NONE };
+  asked = [];
+  remembered = [];
+  keeps = () => true;
+  counted = [];
+  recovery = open();
+});
+afterEach(() => store.close());
+
+const LINK: PairedCameraLink = {
+  route: {
+    account: "account",
+    linkedAt: START - 30 * HOUR,
+    householdId: "ring-home",
+    deviceId: "ring-cam",
+  },
+  activeSince: START - 30 * HOUR,
+  isCurrent: () => isCurrent,
+  callbacks: (since) => callbacks.filter((c) => c.reference.time >= since),
+  recordings: (kind, since) => {
+    asked.push({ kind, since });
+    return Promise.resolve(recordings[kind]);
+  },
+  isInHousehold: () => Promise.resolve(inHousehold),
+  remember: ({ eventId }) => {
+    remembered.push(eventId);
+  },
+};
+
+function open(): Recovery {
+  const view = HomeView.fromRead(
+    [
+      {
+        location_id: "home",
+        name: "Home",
+        time_zone: "UTC",
+        alarm_mode: "disarmed",
+        ownership: "owned",
+      },
+    ],
+    [
+      {
+        location_id: "home",
+        device_id: "42",
+        name: "Front door",
+        type: "doorbell",
+        power_mode: "wired",
+        online: true,
+        state: {},
+      },
+    ],
+    START,
+  );
+  return new Recovery({
+    pairs: [PAIR],
+    pairedHistory: () =>
+      account === "down"
+        ? Promise.reject(new Error("Ring is down."))
+        : Promise.resolve(account === "linked" ? LINK : undefined),
+    outbox: store,
+    clock,
+    logger: new Logger({
+      sink: (line) => lines.push(line),
+      now: () => clock.now(),
+      minLevel: "debug",
+    }),
+    view: () => view,
+    keeps: (event) => keeps(event),
+    count: (code) => {
+      counted.push(code);
+    },
+    step: (work) => work(),
+    readCommunity: () => Promise.resolve(community),
+    isSessionOpen: () => session,
+    isInventoryQueued: () => inventoryQueued,
+  });
+}
+
+function recording(
+  sourceId: string,
+  startedAt: number,
+  changes: Partial<RecordingRow> = {},
+): RecordingRow {
+  return { sourceId, startedAt, endedAt: startedAt + 20_000, ...changes };
+}
+function listed(...rows: RecordingRow[]): RecordingRead {
+  return { ...NONE, recordings: rows };
+}
+
+/** Everything waiting: the events, then the marker once they are acknowledged. */
+async function sent() {
+  await store.markAllUnsent(signal);
+  const events = await store.takeDueEvents(signal);
+  for (const { eventId } of events) await store.acknowledge(eventId, signal);
+  const markers = await store.takeDue(10, signal);
+  for (const { messageId } of markers)
+    await store.acknowledge(messageId, signal);
+  return { events, markers: markers.map(({ kind }) => kind) };
+}
+/** Runs the scheduler's minute ticks and gives the minutes at which a pass ran. */
+async function minutesOfPasses(minutes: number): Promise<number[]> {
+  const from = clock.now();
+  const ran: number[] = [];
+  for (let n = 0; n <= minutes; n += 1) {
+    if (await recovery.runIfDue(signal))
+      ran.push((clock.now() - from) / MINUTE);
+    if (n < minutes) await clock.advance(MINUTE);
+  }
+  return ran;
+}
+
+describe("a recovery pass", () => {
+  it("sends a press that only history shows as estimated, with its private reference, and ends the batch", async () => {
+    recordings.ding = listed(recording("r1", START - HOUR));
+    recovery.sessionOpened();
+    await recovery.runIfDue(signal);
+    const { events, markers } = await sent();
+    expect(events).toHaveLength(1);
+    expect(events[0]?.body).toMatchObject({
+      kind: "doorbell.ding",
+      device_id: "42",
+      from_history: true,
+      occurred_at: formatUtc(START - HOUR),
+      summary: "The doorbell Front door was pressed. (time estimated)",
+      data: {
+        recording: {
+          started_at: formatUtc(START - HOUR),
+          ended_at: formatUtc(START - HOUR + 20_000),
+        },
+      },
+    });
+    expect(remembered).toEqual(["r1"]);
+    expect(markers).toEqual(["catchup_done"]);
+  });
+
+  it("reads again a little of what it read, and never before the link, the pairing or 24 hours", async () => {
+    recovery.sessionOpened();
+    await recovery.runIfDue(signal);
+    expect(asked).toEqual([
+      { kind: "ding", since: START - 24 * HOUR },
+      { kind: "motion", since: START - 24 * HOUR },
+    ]);
+    await clock.advance(3 * MINUTE);
+    await recovery.runIfDue(signal);
+    expect(asked[2]).toEqual({ kind: "ding", since: START - 15 * MINUTE });
+  });
+
+  it("does not move past a row it could not read, nor past a running recording (K5, K10)", async () => {
+    recordings.ding = { ...NONE, isComplete: false };
+    recordings.motion = { ...NONE, runningSince: START - 20 * MINUTE };
+    recovery.sessionOpened();
+    await recovery.runIfDue(signal);
+    await clock.advance(3 * MINUTE);
+    asked = [];
+    await recovery.runIfDue(signal);
+    expect(asked).toEqual([
+      // The day's window moved on by the 3 minutes; the progress did not.
+      { kind: "ding", since: START - 24 * HOUR + 3 * MINUTE },
+      { kind: "motion", since: START - 35 * MINUTE },
+    ]);
+  });
+
+  it("sends a kept callback whose event was lost, under its own id, and no second press for its recording (K1, K6)", async () => {
+    const reference: PairedReference = {
+      account: "account",
+      householdId: "ring-home",
+      deviceId: "ring-cam",
+      eventId: "callback-1",
+      kind: "ding",
+      time: START - HOUR,
+      components: [],
+      source: "callback",
+    };
+    callbacks = [{ eventId: "kept-id", reference }];
+    recordings.ding = listed(recording("r1", START - HOUR - 4_000));
+    recovery.sessionOpened();
+    await recovery.runIfDue(signal);
+    expect((await sent()).events).toMatchObject([
+      { eventId: "kept-id", body: { data: { recovery: { delayed: true } } } },
+    ]);
+    recovery = open();
+    await recovery.runIfDue(signal);
+    expect((await sent()).events).toEqual([]);
+  });
+
+  it.each([
+    ["the account link changed during the read", () => (isCurrent = false)],
+    ["the camera left the household", () => (inHousehold = false)],
+    ["the account link is gone", () => (account = "gone")],
+  ])("keeps nothing when %s (K7)", async (_title, change) => {
+    recordings.ding = listed(recording("r1", START - HOUR));
+    change();
+    recovery.sessionOpened();
+    await recovery.runIfDue(signal);
+    const { events } = await sent();
+    expect(events.filter((e) => e.body.kind === "doorbell.ding")).toEqual([]);
+    expect(remembered).toEqual([]);
+  });
+
+  it("takes a person from the subtype only, and counts what a rule drops (K11)", async () => {
+    recordings.motion = listed(
+      recording("plain", START - 2 * HOUR),
+      recording("person", START - HOUR, { subType: "human" }),
+    );
+    recovery.sessionOpened();
+    await recovery.runIfDue(signal);
+    const bodies = (await sent()).events.map(({ body }) => body);
+    expect(bodies).toHaveLength(2);
+    expect(bodies[0]).not.toHaveProperty("person");
+    expect(bodies[1]).toMatchObject({ person: true });
+    keeps = () => false;
+    recordings.motion = listed(recording("dropped", START - 3 * HOUR));
+    await clock.advance(3 * MINUTE);
+    await recovery.runIfDue(signal);
+    expect((await sent()).events).toEqual([]);
+    expect(counted).toEqual(["history_dropped"]);
+  });
+});
+
+describe("the end of a recovery batch", () => {
+  it("waits for a recording from before the session that may still get its callback (K2)", async () => {
+    recordings.ding = listed(recording("r1", START - 30_000));
+    recovery.sessionOpened();
+    expect(await minutesOfPasses(2)).toEqual([0, 1, 2]);
+    expect(await sent()).toEqual({ events: [], markers: [] });
+    await clock.advance(MINUTE);
+    await recovery.runIfDue(signal);
+    const { events, markers } = await sent();
+    expect(events).toHaveLength(1);
+    expect(markers).toEqual(["catchup_done"]);
+  });
+
+  it("does not wait for a newer recording", async () => {
+    recovery.sessionOpened();
+    await clock.advance(MINUTE);
+    recordings.ding = listed(recording("r1", START + 30_000));
+    await recovery.runIfDue(signal);
+    expect(await sent()).toEqual({ events: [], markers: ["catchup_done"] });
+  });
+
+  it("waits for a session and for its inventory (K13)", async () => {
+    session = false;
+    await recovery.runIfDue(signal);
+    expect((await sent()).markers).toEqual([]);
+    session = true;
+    inventoryQueued = false;
+    recovery.sessionOpened();
+    await recovery.runIfDue(signal);
+    expect((await sent()).markers).toEqual([]);
+    inventoryQueued = true;
+    await clock.advance(MINUTE);
+    await recovery.runIfDue(signal);
+    expect((await sent()).markers).toEqual(["catchup_done"]);
+  });
+
+  it("gives up after 15 minutes of failures, with one report for the household, and later recovers (K4)", async () => {
+    account = "down";
+    recovery.sessionOpened();
+    expect(await minutesOfPasses(14)).toEqual([0, 1, 3, 7]);
+    expect(await sent()).toEqual({ events: [], markers: [] });
+    await clock.advance(MINUTE);
+    await recovery.runIfDue(signal);
+    const first = await sent();
+    expect(first.events).toMatchObject([
+      {
+        body: {
+          kind: "health.history_incomplete",
+          location_id: "home",
+          from_history: false,
+        },
+      },
+    ]);
+    expect(first.markers).toEqual(["catchup_done"]);
+    // The same failure is not reported again, and holds no later batch.
+    await clock.advance(HOUR);
+    await recovery.runIfDue(signal);
+    expect(await sent()).toEqual({ events: [], markers: ["catchup_done"] });
+    account = "linked";
+    recordings.ding = listed(recording("r1", START - HOUR));
+    await clock.advance(HOUR);
+    await recovery.runIfDue(signal);
+    expect((await sent()).events).toHaveLength(1);
+  });
+
+  it("reports nothing when only the home's own outage made the reads fail", async () => {
+    session = false;
+    account = "down";
+    await minutesOfPasses(40);
+    session = true;
+    account = "linked";
+    recovery.sessionOpened();
+    await recovery.runIfDue(signal);
+    expect(await sent()).toEqual({ events: [], markers: ["catchup_done"] });
+  });
+
+  it("reports a missing account link at once, and the unpaired cameras' households after 15 minutes", async () => {
+    account = "gone";
+    recovery.sessionOpened();
+    await recovery.runIfDue(signal);
+    expect((await sent()).events).toHaveLength(1);
+    account = "linked";
+    community = { state: "failed", missedHouseholds: ["home", "home"] };
+    await minutesOfPasses(20);
+    expect((await sent()).events).toMatchObject([
+      { body: { kind: "health.history_incomplete" } },
+    ]);
+  });
+
+  it("only logs the report when a household rule refuses it", async () => {
+    keeps = () => false;
+    account = "gone";
+    recovery.sessionOpened();
+    await recovery.runIfDue(signal);
+    expect(await sent()).toEqual({ events: [], markers: ["catchup_done"] });
+    expect(lines.join("\n")).toContain("recovery_history_incomplete");
+  });
+});
+
+describe("when a recovery pass is due", () => {
+  it("repeats every 3 minutes until 15 minutes after a session opened, then hourly (K5)", async () => {
+    recovery.sessionOpened();
+    expect(await minutesOfPasses(80)).toEqual([0, 3, 6, 9, 12, 15, 75]);
+  });
+
+  it("runs at the next tick after a delayed callback opened a batch (K9)", async () => {
+    await recovery.runIfDue(signal);
+    await clock.advance(MINUTE);
+    expect(await recovery.runIfDue(signal)).toBe(false);
+    recovery.batchOpened();
+    expect(await recovery.runIfDue(signal)).toBe(true);
+  });
+
+  it("tries again in a minute when the outbox cannot be written", async () => {
+    community = { state: "outbox_unavailable", missedHouseholds: [] };
+    await recovery.runIfDue(signal);
+    expect(counted).toEqual(["outbox_unavailable"]);
+    await clock.advance(MINUTE);
+    community = { state: "read", missedHouseholds: [] };
+    expect(await recovery.runIfDue(signal)).toBe(true);
+  });
+});
