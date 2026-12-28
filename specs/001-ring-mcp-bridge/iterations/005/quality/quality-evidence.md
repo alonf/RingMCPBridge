@@ -159,6 +159,35 @@ The version runs are not part of the suite. The suite keeps two checks for an ol
 
 **Can these tests fail?** Four protections were removed one at a time in a copy: the lease check before a control, the monitor's mismatch flag, the mismatch reason in the query and the one-hour limit. Each time the matching test failed.
 
+## V02 — Field evidence reconciled from retained records
+
+Read on 28 December 2026 from the owner's private pilot journal, its webhook log export and the [004 observations](../../004/quality/quality-evidence.md). Identifiers and exact event times stay in the private journal. Nothing was sent, stopped or queried live. The [original conditions](../../../iteration-004-seed.md) apply.
+
+| Condition | Retained evidence | Result |
+| --- | --- | --- |
+| At least ten real events matched by ID to an independent client receipt | None. Three receipts belong to the 16 December outage test, and one press followed it deliberately, so all four are excluded. One LOW receipt matches by time only. Dot reported 10 HIGH and 9 MEDIUM natural samples, but the raw rows were never saved here. | **Unknown, 0 of 10** |
+| HIGH within 10 seconds, goal p95 of 5 seconds | HTTP acceptance only: 3 presses in November, at 1,250, 1,096 and 913 ms. Three samples cannot give a p95, and acceptance is not receipt. | **Unknown** |
+| MEDIUM within 30 seconds | HTTP acceptance only: 49 person detections in November, p95 1,978 ms and maximum 2,232 ms. | **Unknown** at the client |
+| Bridge processing p95 within 0.5 seconds, checked on every change | `event-path.test.ts` measures 5.5 ms over 24 simulated presses and fails above 500 ms. | **Pass locally** |
+| The same in the field | Not isolated. From receipt at home to the client's HTTP 200, two events took about 3,086 and 1,068 ms (derived). Both include the internet hops and the client's own answer. | **Unknown** |
+| Seven days without a Ring sign-in | 7 to 14 December, confirmed by the owner, with 10,077 health samples and no lost session. | **Pass** (SC-003) |
+| Clocks compared at the end of the soak | No simultaneous reading was kept. On 13 December the home host was between 269 ms behind and 424 ms ahead of the core's HTTP date. | **Unknown**, and it can no longer be measured for that date |
+| Alert SMS within 15 minutes | 12 minutes 24 seconds after the stop on 19 November. | **Pass** for SMS (SC-010) |
+| Alert email within 15 minutes | The mailbox holds the address verification only. | **Unknown**, no receipt found |
+
+**Missing or slow.** Among the 833 accepted webhook calls from 30 November to 7 December, 44 with masked IDs took more than 10 seconds, up to 17,622 ms. Their priority was not logged, so they may or may not break the HIGH limit. One took 120,883 ms, which fits the bridge's own two-minute wait before it reports the home offline. These calls are slow, not missing. No retained record shows which eligible events never reached a client.
+
+### Observations that need the owner
+
+Each is a new observation and cannot fill a gap in the old records.
+
+1. **Dot's raw samples.** The owner asks Albert for the monitor's rows: Ring event ID, priority, event time, home receipt and Dot receipt. The monitor stops on 29 December. Azure keeps its logs for 30 days, so the rows from 15 December can be matched until about 14 January.
+2. **Reading the matching bridge records.** A read-only query of the Azure log and the event history for the same period. No extra charge is expected.
+3. **Alert email.** A test notification from the Azure action group shows whether email arrives at all. Only a real alert, which needs a planned stop of more than 10 minutes, shows the time.
+4. **Clocks.** A simultaneous reading of the home host and the core, read-only.
+
+SC-001 stays unaccepted until the first two are done, and the email part of FR-043 until the third.
+
 ## Evidence still required
 
 The [verification matrix](../plan.md#traceability-summary) defines the required controls, separate reader evidence and field limits. The [004 observations](../../004/quality/quality-evidence.md) include a failed recovery test and incomplete timing evidence. The empty findings inventory is an initial scaffold. The review timestamp above is the scaffold timestamp, and independent review is outstanding.
