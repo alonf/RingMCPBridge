@@ -28,8 +28,10 @@ import {
 } from "../../engines/recording-match/index.ts";
 import {
   insertEvent,
+  insertReport,
   isWaiting,
   openBatch,
+  type BatchReport,
   type OutboxBody,
 } from "./event-rows.ts";
 import { OutboxStoreError } from "./outbox-store-error.ts";
@@ -90,6 +92,8 @@ export interface HistoryScan {
   readonly scannedTo: number;
   /** Recordings that ended after this may still get their callback, so they are held back. */
   readonly holdAfter: number;
+  /** What must be told about time that no read covers any more. Kept together with the progress. */
+  readonly gap?: BatchReport | undefined;
   /** The event for a recording that no callback explains, or `undefined` when a rule drops it. */
   readonly publish: (recording: OfficialRecording) => EventDraft | undefined;
 }
@@ -305,6 +309,7 @@ export class RecordingJournal {
         await save(key, "published", event.eventId);
         counts.published += 1;
       }
+      if (scan.gap) await insertReport(session, scan.gap, this.#now(), signal);
       await saveProgress(session, { ...scope, at: scan.scannedTo }, signal);
       const matched = matches.matched.size;
       return { ...counts, heldSince, ambiguous, matched };

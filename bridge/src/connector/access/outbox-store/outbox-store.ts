@@ -31,15 +31,17 @@ import type {
 import {
   currentBatch,
   insertEvent,
+  insertReport,
   isWaiting,
   openBatch,
+  type BatchReport,
   type OutboxBody,
 } from "./event-rows.ts";
 import { OUTBOX_MIGRATIONS } from "./outbox-migrations.ts";
 import { OutboxStoreError } from "./outbox-store-error.ts";
 import { RecordingJournal } from "./recording-journal.ts";
 
-export type { OutboxBody } from "./event-rows.ts";
+export type { BatchReport, OutboxBody } from "./event-rows.ts";
 
 /** The outbox's file in the home's data folder. */
 export const OUTBOX_FILE_NAME = "outbox.db";
@@ -166,12 +168,6 @@ const MARK_ALL_UNSENT_EVENTS =
   "UPDATE outbox SET attempts = 0, due_at = NULL WHERE kind = 'event'";
 const EVENT_BACKLOG =
   "SELECT COUNT(*) AS waiting, MIN(created_at) AS oldest FROM outbox WHERE kind = 'event'";
-
-/** An event to write as a batch ends, once the batch's ID is known. */
-export type BatchReport = (batchId: string) => {
-  readonly eventId: string;
-  readonly body: OutboxBody;
-};
 
 /** The home's outbox. One instance per connector process, over its own file. */
 export class OutboxStore {
@@ -566,6 +562,16 @@ export class OutboxStore {
     );
   }
 
+  /** Writes a report at once, in the open recovery batch or in a new one. */
+  async reportInBatch(report: BatchReport, signal: AbortSignal): Promise<void> {
+    await this.#guard(signal, "The report could not be written.", () =>
+      this.#layer.transaction(
+        (session) => insertReport(session, report, this.#clock.now(), signal),
+        signal,
+      ),
+    );
+  }
+
   /**
    * Ends the open recovery batch with its marker, and first writes what must be reported with it,
    * in one transaction. Without an open batch, it does nothing.
@@ -583,11 +589,7 @@ export class OutboxStore {
           if (batchId === undefined) return false;
           const createdAt = this.#clock.now();
           for (const report of reports)
-            await insertEvent(
-              session,
-              { ...report(batchId), createdAt },
-              signal,
-            );
+            await insertReport(session, report, createdAt, signal);
           await session.run(
             statement(INSERT_MESSAGE, {
               message_id: batchId,

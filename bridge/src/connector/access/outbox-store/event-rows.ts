@@ -20,6 +20,12 @@ export interface EventRow {
   readonly delayed?: boolean;
 }
 
+/** An event about the batch itself. It is made from the batch's ID, so that repeating it adds none. */
+export type BatchReport = (batchId: string) => {
+  readonly eventId: string;
+  readonly body: OutboxBody;
+};
+
 function statement(
   sql: string,
   params: SqlStatement["params"] = {},
@@ -101,6 +107,18 @@ export async function insertEvent(
     ),
     signal,
   );
+}
+
+/** Writes a report in the open batch, or in a new one. One that still waits is not written twice. */
+export async function insertReport(
+  session: SqlSession,
+  report: BatchReport,
+  createdAt: number,
+  signal: AbortSignal,
+): Promise<void> {
+  const event = report(await openBatch(session, signal));
+  if (await isWaiting(session, event.eventId, signal)) return;
+  await insertEvent(session, { ...event, createdAt }, signal);
 }
 
 function withRecovery(event: EventRow, batchId: string | undefined) {

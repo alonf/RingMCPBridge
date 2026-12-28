@@ -97,6 +97,7 @@ import {
   CALLBACK_LIVE_FOR_MS,
   HISTORY_OVERLAP_MS,
   HISTORY_WINDOW_MS,
+  incompleteHistoryReport,
   Recovery,
 } from "./recovery.ts";
 import type { CommunityRead } from "./recovery.ts";
@@ -430,14 +431,34 @@ export class Ingest {
           : [];
     const isBeforeInventory =
       result.outcome === "ring_unavailable" && this.#latest === undefined;
-    const households = missed.flatMap(
-      (id) => this.#latest?.view.device(id)?.location_id ?? [],
-    );
     return {
       // Without an unpaired camera, nothing depends on this history.
       state: missed.length > 0 || isBeforeInventory ? "failed" : "read",
-      missedHouseholds: households,
+      missedHouseholds: this.#householdsOf(missed),
     };
+  }
+
+  // Tells the households of these cameras that more than 24 hours passed since their last read.
+  async #reportGaps(
+    cameraIds: readonly string[],
+    signal: AbortSignal,
+  ): Promise<void> {
+    const parts = {
+      clock: this.#clock,
+      logger: this.#logger,
+      keeps: (event: NormalizedEvent) => this.#keeps(event),
+    };
+    for (const household of new Set(this.#householdsOf(cameraIds))) {
+      const report = incompleteHistoryReport(household, parts);
+      if (report)
+        await this.#step(() => this.#outbox.reportInBatch(report, signal));
+    }
+  }
+
+  #householdsOf(cameraIds: readonly string[]): readonly string[] {
+    return cameraIds.flatMap(
+      (id) => this.#latest?.view.device(id)?.location_id ?? [],
+    );
   }
 
   #isPaired(cameraId: string): boolean {
@@ -511,8 +532,16 @@ export class Ingest {
           duplicates += 1;
         }
       }
+      const pastWindow = read.completeCameras.filter(
+        (id) => !this.#isPaired(id) && (checkpoints.get(id) ?? floor) < floor,
+      );
+      await this.#reportGaps(pastWindow, signal);
       // All entries are durable before any checkpoint moves, including same-time siblings.
       for (const cameraId of read.completeCameras) {
+        // Its household is not known yet, so nobody was told of its gap.
+        const isUntold =
+          pastWindow.includes(cameraId) && !this.#latest?.view.device(cameraId);
+        if (isUntold) continue;
         await this.#outbox.checkpointCamera(cameraId, now, signal);
       }
       if (recovered + duplicates > 0) {

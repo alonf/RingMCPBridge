@@ -161,7 +161,7 @@ function nextPage(
 
 /** Whether the pages so far run from new to old: not known until two pages had rows. */
 interface PageOrder {
-  readonly isShown?: boolean;
+  readonly isShown?: boolean | undefined;
   /** The start of the last row so far. */
   readonly oldest?: number | undefined;
 }

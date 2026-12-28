@@ -15,6 +15,7 @@ export {
 } from "./outbox-store.ts";
 export type {
   EventBacklog,
+  BatchReport,
   OutboxBody,
   OutboxDraft,
   OutboxEvent,
