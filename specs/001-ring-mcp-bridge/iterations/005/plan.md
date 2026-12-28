@@ -3,7 +3,7 @@
 **Schema**: v1
 **Spec**: [../../spec.md](../../spec.md)
 **Status**: executing
-**Capacity**: 57/57 story_points
+**Capacity**: 66/66 story_points
 **Started**: 2026-12-27
 **Completed**:
 
@@ -27,9 +27,11 @@ The [16 December test](../004/quality/quality-evidence.md) recovered six LOW row
 
 **Capacity** — The plan approved first gave recovery 22 points, which the increase below replaces. Reserve 5 for operational resilience, 3 for V02 and 6 for recovery review and rework. On 28 December 2026 the owner chose to use the remaining 6 for [still-image quality](design-analysis.md#conditional-still-image-amendment): 1 for P02, 4 for I01 and 1 more for RV. The plan has no spare points.
 
-**Increase to 57** — The hardening review found more recovery work than 22 points can hold. On 28 December 2026 the owner chose the reduced scope at 53 points over the full scope at 65. Codex then estimated R02 at 13 points instead of 9, and the owner approved 57 with `before-implement`. The [estimate](quality/hardening-gate.md#size) gives recovery 34 points: P01 2, D01 4, R01 7, R02 13 and V03 8. Image work gets 8, and P02 and I01 cover the service boundary found in the review. The limit in `.specrew/iteration-config.yml` changed from 42 to 53, then to 57.
+**Increase to 57** — The hardening review found more recovery work than 22 points can hold. On 28 December 2026 the owner chose the reduced scope at 53 points over the full scope at 65. Codex then estimated R02 at 13 points instead of 9, and the owner approved 57 with `before-implement`. The [estimate](quality/hardening-gate.md#size) gives recovery 34 points: P01 2, D01 4, R01 7, R02 13 and V03 8. Image work gets 8, and P02 and I01 cover the service boundary found in the review. The limit in `.specrew/iteration-config.yml` changed from 42 to 53, then to 57 and 66.
 
-**Order** — I01 starts only after V03 passes locally. If recovery needs more points, the owner chose on 28 December 2026 to extend iteration 005 and keep the image work in it. The owner approved 57. Report a new total to the owner before going above it. Never cut recovery, resilience or review to make room. Draft PR #2 is an input to I01. It is not merged as is.
+**Increase to 66** — The second review reported 14 findings, two of them blocking. Their correction needs 12 points for RW instead of 3. The owner approved 66 points and one more independent Codex review on 28 December 2026.
+
+**Order** — I01 starts only after V03 passes locally. If recovery needs more points, the owner chose on 28 December 2026 to extend iteration 005 and keep the image work in it. The owner approved 57 and later 66. Report a new total to the owner before going above it. Never cut recovery, resilience or review to make room. Draft PR #2 is an input to I01. It is not merged as is.
 
 ## Tasks
 
@@ -45,17 +47,17 @@ The [16 December test](../004/quality/quality-evidence.md) recovered six LOW row
 | H01 | Verify lease, timer, audit, alert and mixed-version controls under fault injection | FR-012, FR-035, FR-042, FR-043, FR-044, FR-045, FR-046 | US2, US6 | 5 | Implementer | bridge/test/** | done | Claude | — | — |
 | V02 | Reconcile eligible events, client receipts, processing, email and clock evidence | FR-010, FR-014, FR-042, FR-043, SC-001, SC-003, SC-010 | US2, US6 | 3 | Implementer | specs/001-ring-mcp-bridge/iterations/005/quality/** | done | Claude | — | — |
 | RV | Independently review hardening, fixture sensitivity, still-image boundaries and final evidence | FR-011, FR-013, FR-016, FR-020, FR-034, FR-035, FR-042, SC-002 | US2, US3, US6 | 4 | Reviewer | specs/001-ring-mcp-bridge/iterations/005/quality/** | in-progress | Codex | — | — |
-| RW | Resolve findings and rerun affected cases for fresh review | FR-008, FR-011, FR-013, FR-016, FR-018, FR-020, FR-042, SC-002 | US2, US3 | 3 | Implementer | bridge/src/**, bridge/test/** | done | Claude | — | — |
+| RW | Resolve findings and rerun affected cases for fresh review | FR-008, FR-011, FR-013, FR-016, FR-018, FR-020, FR-042, SC-002 | US2, US3 | 12 | Implementer | bridge/src/**, bridge/test/** | done | Claude | — | — |
 
 ## Effort Model
 
 | Setting | Value | Notes |
 | ------- | ----- | ----- |
 | Effort Unit | story_points | Unit used in task effort, capacity, and retro variance. |
-| Capacity per Iteration | 57 | Maximum planned effort before overcommit guidance applies. |
+| Capacity per Iteration | 66 | Maximum planned effort before overcommit guidance applies. |
 | Iteration Bounding | scope | `scope` keeps requirements fixed; `time` enforces a time ceiling. |
 | Time Limit (hours) | n/a | Only applies when iteration bounding is `time`. |
-| Overcommit Threshold | 1.0 | Warn planners when total estimated effort exceeds 57 story_points (capacity 57 x threshold 1.0). |
+| Overcommit Threshold | 1.0 | Warn planners when total estimated effort exceeds 66 story_points (capacity 66 x threshold 1.0). |
 | Defer Strategy | manual | How planning should choose deferrals when the iteration is over capacity. |
 | Calibration Enabled | true | When true, retrospectives should suggest future capacity adjustments. |
 
@@ -72,8 +74,8 @@ Start with P01 and D01. Preserve both failing controls before changing ingest. R
 | Implementation | 26 | R01, R02, I01 |
 | Verification | 16 | V03, H01, V02 |
 | Review | 4 | RV |
-| Rework | 3 | RW |
-| Total | 57 | 57 available, none spare |
+| Rework | 12 | RW |
+| Total | 66 | 66 available, none spare |
 
 ## Technical design
 
@@ -129,6 +131,7 @@ The constitution is an unfilled template. Preserve the existing authorization, d
 - **Image quality.** Include it if it can be done, with a stated preference for having it done in this iteration. Recovery keeps its priority. If recovery grows, extend iteration 005.
 - **Reduced scope at 53 points.** The owner answered "A" to the two options. A recovered press keeps its estimated time when a callback arrives later. All-in-one mode gets no live push or saved local reader position in this iteration, and V03 checks its event log only. The existing defects listed in the [hardening gate](quality/hardening-gate.md#existing-defects-outside-this-iteration) go to the next iteration.
 - **57 points.** The owner approved `before-implement` after being told that it raises the total from 53 to 57, all in R02. The scope is unchanged.
+- **66 points and a third review.** The owner sent a prepared answer that starts "Approved: 66 points and one additional independent Codex review on the exact final pushed commit." It also allows read-only use of the Azure log and event history, and allows no production change or deployment.
 
 These answers allocate scope. The plan verdict is a separate step. The [design analysis](design-analysis.md) keeps its wording from 27 December, when the six points were still open.
 

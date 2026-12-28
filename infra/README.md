@@ -63,6 +63,13 @@ gh workflow run deploy.yml --ref $branch -f action=deploy -f image_tag='<previou
 
 Wait for smoke to pass and rerun the home updater. Database recovery is a separate operation.
 
+Going back changes the program, not the data. The database keeps its new schema. After going back from iteration 005 to the release of 2 December 2026 (`77cf043`):
+
+- The home finds no photo or clip for official-camera events that iteration 005 recorded.
+- A press whose callback Ring repeats around the change can appear twice.
+- Lost presses on a paired camera are no longer recovered.
+- A home with controls turned on cannot connect to that core. Turn the controls off first.
+
 ## Enable controls on a hybrid connector
 
 After the core and home connector run matching releases that support controls, choose the capabilities to enable in `/etc/ring-bridge/bridge.env` on the home VM. All three default to `false`.

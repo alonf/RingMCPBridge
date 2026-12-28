@@ -23,7 +23,7 @@
 ## Summary
 
 **Total drift events**: 8
-**Resolution rate**: 88% (7/8 resolved). DRIFT-005-08 waits for the owner's decision on size
+**Resolution rate**: 100% (8/8 resolved)
 **Specification drift**: DRIFT-005-01 extends FR-013 to delayed callbacks. DRIFT-005-06 amends US3 and FR-016 for photo size
 
 ## Events
@@ -82,7 +82,7 @@
 
 - **Observed**: Codex reported 14 new findings on `55b7607`. In two of them a press was lost without a trace: when a page of old recordings came first, and when a callback fitted two overlapping recordings. K1 and K10 name both risks, but their tests used one page order and one overlapping pair only.
 - **Requirement citation**: FR-016, FR-018, FR-036, FR-042, SC-002.
-- **Resolution**: All 14 are fixed, each after a failing test. The [evidence](quality/quality-evidence.md#rw--findings-of-the-second-review-and-their-fixes) lists them. The Implementer estimates the rework at 12 points instead of 3, which makes the iteration 66 instead of the approved 57. **Open**: the plan keeps 57 until the owner decides.
+- **Resolution**: All 14 are fixed, each after a failing test. The [evidence](quality/quality-evidence.md#rw--findings-of-the-second-review-and-their-fixes) lists them. The Implementer estimates the rework at 12 points instead of 3, which makes the iteration 66 instead of the approved 57. The owner approved 66 points and a third review on 28 December 2026.
 - **Class closure**: `recovery-completeness.test.ts` now runs both cases through the whole bridge, and both fail on the reviewed code.
 
 <!--

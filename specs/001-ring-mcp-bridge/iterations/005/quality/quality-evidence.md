@@ -20,6 +20,15 @@
 
 The product change since the plan runs from `4e7a93a` to the reviewed commit. The second checkpoint read `55b7607`. The corrections after it are listed under [RW](#rw--findings-of-the-second-review-and-their-fixes).
 
+**The third checkpoint.** The owner asked for one more independent review, of the final commit, before any deployment. Please answer these questions:
+
+1. Are both lost-press corrections right (`477bd33c` and `27d82355`)? Look for any other order of callbacks, scans, restarts and failures that loses a press or stores it twice.
+2. Are overlapping recordings, history pages, retries and recovery batches handled correctly, also after a crash between two steps?
+3. Do paired-camera photos and clips still work for events recorded before this change, and after it?
+4. Is each of the 14 corrections complete, and does its test fail without it?
+5. Do the test results support what this file says? Check above all [what the SQL Server runs cover](#what-the-sql-server-runs-cover).
+6. Is the description of [going back to the released version](#going-back-to-the-released-version) complete? Running with the released version is not the same as a reversible migration.
+
 **Checks that RV requires**
 
 1. The D01 controls fail on the unfixed revision `34510cd`: `npx vitest run bridge/test/scenarios/paired-doorbell-recovery.test.ts`. There the seven failures carry `it.fails`, so replace it with `it` to see them. First copy today's `bridge/test/support/drive-clock.ts` there, because of [DRIFT-005-04](../drift-log.md).
@@ -202,11 +211,11 @@ Read on 28 December 2026 from the owner's private pilot journal, its webhook log
 
 | Condition | Retained evidence | Result |
 | --- | --- | --- |
-| At least ten real events matched by ID to an independent client receipt | None. Three receipts belong to the 16 December outage test, and one press followed it deliberately, so all four are excluded. One LOW receipt matches by time only. Dot reported 10 HIGH and 9 MEDIUM natural samples, but the raw rows were never saved here. | **Unknown, 0 of 10** |
-| HIGH within 10 seconds, goal p95 of 5 seconds | HTTP acceptance only: 3 presses in November, at 1,250, 1,096 and 913 ms. Three samples cannot give a p95, and acceptance is not receipt. | **Unknown** |
-| MEDIUM within 30 seconds | HTTP acceptance only: 49 person detections in November, p95 1,978 ms and maximum 2,232 ms. | **Unknown** at the client |
+| At least ten real events matched by ID to an independent client receipt | None. Three receipts belong to the 16 December outage test, and one press followed it deliberately, so all four are excluded. On 28 December the owner supplied the raw rows of Dot's monitor for 15 and 16 December: 10 HIGH and 10 MEDIUM. All 20 match one accepted delivery in the Azure log by occurrence time, to the millisecond. | **20 matched by exact time, not by ID**. See [below](#dots-receipts-of-15-and-16-december) |
+| HIGH within 10 seconds, goal p95 of 5 seconds | HTTP acceptance only: 3 presses in November, at 1,250, 1,096 and 913 ms. Three samples cannot give a p95, and acceptance is not receipt. Dot's 10 HIGH rows took 0.26 to 0.64 seconds, counted from receipt at home. | **Unknown** from the sensor's own trigger. Pass from home to Dot in this sample |
+| MEDIUM within 30 seconds | HTTP acceptance only: 49 person detections in November, p95 1,978 ms and maximum 2,232 ms. Dot's 10 MEDIUM rows took 1.8 to 11.5 seconds from Ring's event time to receipt. | **Pass in this sample**, 10 of 10 |
 | Bridge processing p95 within 0.5 seconds, checked on every change | `event-path.test.ts` measures 5.5 ms over 24 simulated presses and fails above 500 ms. | **Pass locally** |
-| The same in the field | Not isolated. From receipt at home to the client's HTTP 200, three events took about 3,086, 1,068 and 510 ms (derived). All include the internet hops and the client's own answer. | **Unknown** |
+| The same in the field | Not isolated. From receipt at home to the client's HTTP 200, three events took about 3,086, 1,068 and 510 ms (derived). All include the internet hops and the client's own answer. From receipt at home to receipt at Dot, the 20 rows took 0.26 to 0.67 seconds, across two clocks. | **Unknown**, because no record isolates it |
 | Seven days without a Ring sign-in | 7 to 14 December, confirmed by the owner, with 10,077 health samples and no lost session. | **Pass** (SC-003) |
 | Clocks compared at the end of the soak | No simultaneous reading was kept. On 13 December the home host was between 269 ms behind and 424 ms ahead of the core's HTTP date. | **Unknown**, and it can no longer be measured for that date |
 | Alert SMS within 15 minutes | 12 minutes 24 seconds after the stop on 19 November. | **Pass** for SMS (SC-010) |
@@ -214,16 +223,33 @@ Read on 28 December 2026 from the owner's private pilot journal, its webhook log
 
 **Missing or slow.** Among the 833 accepted webhook calls from 30 November to 7 December, 44 with masked IDs took more than 10 seconds, up to 17,622 ms. Their priority was not logged, so they may or may not break the HIGH limit. One took 120,883 ms, which fits the bridge's own two-minute wait before it reports the home offline. These calls are slow, not missing. No retained record shows which eligible events never reached a client.
 
+### Dot's receipts of 15 and 16 December
+
+The owner supplied the rows on 28 December 2026 and allowed a read-only look at the bridge's Azure log. The raw rows and the log extract stay in the owner's private records. Nothing in Azure was changed.
+
+| Measure | HIGH, 10 rows | MEDIUM, 10 rows |
+| --- | --- | --- |
+| Event time to Dot | not measured, see below | median 2.4 s, maximum 11.5 s |
+| Home receipt to Dot | median 0.38 s, maximum 0.64 s | median 0.38 s, maximum 0.67 s |
+| Azure log | 10 accepted at the first attempt | 10 accepted at the first attempt |
+
+- **How they match.** The log hides event IDs. Its time minus its delay gives the occurrence time. Each row has exactly one delivery with the same millisecond, among 223 with no repeated time. The IDs could be compared only in the stored event history. Reading that needs a new firewall rule and group membership, and the owner allowed no changes.
+- **What HIGH leaves out.** All 10 are motion sensors of the alarm. The home stamps such an event when the hub's message arrives, so the time from the sensor to the home is missing. None is a doorbell press.
+- **The slowest MEDIUM.** 11.0 of its 11.5 seconds passed before the home received it.
+- **Clocks.** Dot's receipt is 0.24 to 0.43 seconds before the logged acceptance in every row, which is the expected order. The clocks were not compared.
+- **Not completeness.** The rows are a sample that the monitor kept. They show how fast these 20 arrived. They do not show that every event arrived, and 10 rows cannot support a p95.
+- **Released version only.** The bridge then ran `77cf043`. The rows say nothing about the changes of this iteration.
+
 ### Observations that need the owner
 
 Each is a new observation and cannot fill a gap in the old records.
 
-1. **Dot's raw samples.** The owner asks Albert for the monitor's rows: Ring event ID, priority, event time, home receipt and Dot receipt. The monitor stops on 29 December. Azure keeps its logs for 30 days, so the rows from 15 December can be matched until about 14 January.
-2. **Reading the matching bridge records.** A read-only query of the Azure log and the event history for the same period. No extra charge is expected.
+1. **HIGH from its real trigger.** A few doorbell presses or sensor trips with an independent start time, such as a stopwatch.
+2. **Completeness.** A list of every event that Dot received in a period, to compare with every event that the bridge stored.
 3. **Alert email.** A test notification from the Azure action group shows whether email arrives at all. Only a real alert, which needs a planned stop of more than 10 minutes, shows the time.
 4. **Clocks.** A simultaneous reading of the home host and the core, read-only.
 
-SC-001 stays unaccepted until the first two are done, and the email part of FR-043 until the third.
+SC-001 stays unaccepted until the first is done, and the email part of FR-043 until the third.
 
 ## RW — Findings of the second review and their fixes
 
@@ -258,7 +284,33 @@ Codex reviewed `55b7607` in run `run-20261228-150622634-96113ea7` and reported 1
 
 For this run SQL Server kept its data files in memory. An earlier full run, before the last two scenarios were added, passed on Docker's disk except for one check whose folder of released schemas was missing. The next two full runs on that disk failed with 18 and 41 timeouts, all on SQL Server and most of them in tests that these fixes do not touch. Docker's disk then needed about 16 ms for each forced write. The tests create a database each and have 5 seconds. Two of the affected files took 80 to 105 seconds with the reviewed code and 107 to 112 seconds with the corrected code, and one of the corrected runs had 2 timeouts. In memory both took 52 seconds. No test or limit was changed for this.
 
-**After that run only tests changed.** The overlap scenario now covers all six callback orders, and all six pass. One new photo check failed in about half of its runs, because it replaced the stored photo of another camera with the same picture. It now replaces every copy and passed 12 runs in a row. It still fails when the size limit is removed.
+**Full matrix again at `6de125a`.** 2321 tests passed, 17 were skipped and the two known defects failed as expected, with the same coverage. It ran in three parallel parts whose coverage was merged.
+
+### What the SQL Server runs cover
+
+| Question | Evidence | Not covered |
+| --- | --- | --- |
+| Does the SQL behave correctly? | The full matrix on SQL Server 2022 with data in memory. The engine, the statements, the locks and the transactions are the same as on disk. | Azure SQL runs its own engine build. |
+| Does it also work on a normal disk? | At `55fdddb` the whole matrix ran on Docker's disk. Every SQL Server test passed. The only failure was a missing folder of schemas. No product file changed since. At `6de125a` the event log, settings, query and migration tests passed again on disk (73). | |
+| Does data survive a crash of the database? | Not tested here. | In-memory data cannot show it. It relies on SQL Server and Azure. |
+| Is it fast enough in production? | No. The local p95 of 5.5 ms does not use Azure SQL. | The database has the Basic size with 5 DTU. Neither its speed under a recovery burst nor its limits were tested. |
+| Does the upgrade work on the live data? | Migrations run on empty test databases and between versions. Migration 0030 only adds an empty column. | The live database has 18 migrations and gets 12 more. They have not run on a copy of it. |
+
+The last two rows need a check at deployment, which the owner has not authorized.
+
+### Going back to the released version
+
+Working with the released version is not the same as being able to undo the upgrade. Migrations only go forward, and there is no way back to the old schema.
+
+| After going back to `77cf043` | Result |
+| --- | --- |
+| Core | It runs on the new schema. Its 608 core, store and host tests passed on it with SQLite. It ignores the new tables and columns. |
+| Home outbox | Opened by the new, the released and again the new version. Waiting events were kept and offered for sending. |
+| Photos and clips | The released home does not find them for official-camera events that the new version recorded. After a new upgrade it finds them again. |
+| Repeated callbacks | The released home makes its event IDs by the old rule. If Ring repeats a callback across the change, for up to about 73 minutes, the same press can be stored twice. After a new upgrade that account link keeps the old rule. |
+| Recovery | Presses on a paired camera whose callback was lost are missed again, as before. |
+
+**Since the run at `7e20a12` only tests changed.** The overlap scenario now covers all six callback orders, and all six pass. One new photo check failed in about half of its runs, because it replaced the stored photo of another camera with the same picture. It now replaces every copy and passed 12 runs in a row. It still fails when the size limit is removed.
 
 The independent review of these fixes is outstanding.
 
