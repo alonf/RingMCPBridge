@@ -818,3 +818,11 @@ Alon, 2026-12-28, in the Claude session, sending a prepared answer:
 > Approved: 66 points and one additional independent Codex review on the exact final pushed commit.
 
 The answer allows reading the bridge's Azure logs and stored event history to match the receipt rows, without changes or new charges. It treats the rows as evidence of delay, not of complete delivery. It asks for findings before any deployment and authorizes no production change.
+
+## Iteration 005 raised to 77 points, with a fourth review
+
+Alon, 2026-12-28, in the Claude session:
+
+> OK, fix all
+
+The question was: "Do you approve raising iteration 005 to 77 points to fix all 13 open items, followed by one more independent Codex review on the final pushed commit, still with no deployment?" The 13 items are the 10 new findings of the third review and its three incomplete corrections. The five deferred defects stay in the next iteration.

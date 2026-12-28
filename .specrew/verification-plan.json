@@ -212,6 +212,7 @@
         "node_modules/vitest/vitest.mjs",
         "run",
         "bridge/test/scenarios",
+        "bridge/test/contract",
         "bridge/test/link/link-contract.test.ts",
         "bridge/test/infra/alert-query.test.ts",
         "bridge/src/connector/engines",

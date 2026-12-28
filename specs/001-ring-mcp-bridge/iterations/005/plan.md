@@ -3,7 +3,7 @@
 **Schema**: v1
 **Spec**: [../../spec.md](../../spec.md)
 **Status**: executing
-**Capacity**: 66/66 story_points
+**Capacity**: 77/77 story_points
 **Started**: 2026-12-27
 **Completed**:
 
@@ -31,7 +31,9 @@ The [16 December test](../004/quality/quality-evidence.md) recovered six LOW row
 
 **Increase to 66** — The second review reported 14 findings, two of them blocking. Their correction needs 12 points for RW instead of 3. The owner approved 66 points and one more independent Codex review on 28 December 2026.
 
-**Order** — I01 starts only after V03 passes locally. If recovery needs more points, the owner chose on 28 December 2026 to extend iteration 005 and keep the image work in it. The owner approved 57 and later 66. Report a new total to the owner before going above it. Never cut recovery, resilience or review to make room. Draft PR #2 is an input to I01. It is not merged as is.
+**Increase to 77** — The third review reported 10 new findings, one of them blocking, and three incomplete corrections. RW needs 23 points instead of 12. The owner approved 77 points and a fourth Codex review on the same day.
+
+**Order** — I01 starts only after V03 passes locally. If recovery needs more points, the owner chose on 28 December 2026 to extend iteration 005 and keep the image work in it. The owner approved 57, later 66 and then 77. Report a new total to the owner before going above it. Never cut recovery, resilience or review to make room. Draft PR #2 is an input to I01. It is not merged as is.
 
 ## Tasks
 
@@ -47,17 +49,17 @@ The [16 December test](../004/quality/quality-evidence.md) recovered six LOW row
 | H01 | Verify lease, timer, audit, alert and mixed-version controls under fault injection | FR-012, FR-035, FR-042, FR-043, FR-044, FR-045, FR-046 | US2, US6 | 5 | Implementer | bridge/test/** | done | Claude | — | — |
 | V02 | Reconcile eligible events, client receipts, processing, email and clock evidence | FR-010, FR-014, FR-042, FR-043, SC-001, SC-003, SC-010 | US2, US6 | 3 | Implementer | specs/001-ring-mcp-bridge/iterations/005/quality/** | done | Claude | — | — |
 | RV | Independently review hardening, fixture sensitivity, still-image boundaries and final evidence | FR-011, FR-013, FR-016, FR-020, FR-034, FR-035, FR-042, SC-002 | US2, US3, US6 | 4 | Reviewer | specs/001-ring-mcp-bridge/iterations/005/quality/** | in-progress | Codex | — | — |
-| RW | Resolve findings and rerun affected cases for fresh review | FR-008, FR-011, FR-013, FR-016, FR-018, FR-020, FR-042, SC-002 | US2, US3 | 12 | Implementer | bridge/src/**, bridge/test/** | done | Claude | — | — |
+| RW | Resolve findings and rerun affected cases for fresh review | FR-008, FR-011, FR-013, FR-016, FR-018, FR-020, FR-042, SC-002 | US2, US3 | 23 | Implementer | bridge/src/**, bridge/test/** | done | Claude | — | — |
 
 ## Effort Model
 
 | Setting | Value | Notes |
 | ------- | ----- | ----- |
 | Effort Unit | story_points | Unit used in task effort, capacity, and retro variance. |
-| Capacity per Iteration | 66 | Maximum planned effort before overcommit guidance applies. |
+| Capacity per Iteration | 77 | Maximum planned effort before overcommit guidance applies. |
 | Iteration Bounding | scope | `scope` keeps requirements fixed; `time` enforces a time ceiling. |
 | Time Limit (hours) | n/a | Only applies when iteration bounding is `time`. |
-| Overcommit Threshold | 1.0 | Warn planners when total estimated effort exceeds 66 story_points (capacity 66 x threshold 1.0). |
+| Overcommit Threshold | 1.0 | Warn planners when total estimated effort exceeds 77 story_points (capacity 77 x threshold 1.0). |
 | Defer Strategy | manual | How planning should choose deferrals when the iteration is over capacity. |
 | Calibration Enabled | true | When true, retrospectives should suggest future capacity adjustments. |
 
@@ -74,8 +76,8 @@ Start with P01 and D01. Preserve both failing controls before changing ingest. R
 | Implementation | 26 | R01, R02, I01 |
 | Verification | 16 | V03, H01, V02 |
 | Review | 4 | RV |
-| Rework | 12 | RW |
-| Total | 66 | 66 available, none spare |
+| Rework | 23 | RW |
+| Total | 77 | 77 available, none spare |
 
 ## Technical design
 
@@ -132,6 +134,7 @@ The constitution is an unfilled template. Preserve the existing authorization, d
 - **Reduced scope at 53 points.** The owner answered "A" to the two options. A recovered press keeps its estimated time when a callback arrives later. All-in-one mode gets no live push or saved local reader position in this iteration, and V03 checks its event log only. The existing defects listed in the [hardening gate](quality/hardening-gate.md#existing-defects-outside-this-iteration) go to the next iteration.
 - **57 points.** The owner approved `before-implement` after being told that it raises the total from 53 to 57, all in R02. The scope is unchanged.
 - **66 points and a third review.** The owner sent a prepared answer that starts "Approved: 66 points and one additional independent Codex review on the exact final pushed commit." It also allows read-only use of the Azure log and event history, and allows no production change or deployment.
+- **77 points and a fourth review.** The owner answered "OK, fix all" to the question whether to raise the iteration to 77 points for all 13 open items, followed by one more independent Codex review on the final pushed commit, with no deployment.
 
 These answers allocate scope. The plan verdict is a separate step. The [design analysis](design-analysis.md) keeps its wording from 27 December, when the six points were still open.
 

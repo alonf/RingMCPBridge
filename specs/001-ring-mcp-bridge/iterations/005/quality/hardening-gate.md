@@ -158,7 +158,11 @@ H01 tests overlapping alerts and the audit, and records these defects as failed 
 
 ### Second checkpoint
 
-Codex reviewed the finished code at `55b7607` and reported 14 new findings. It found 12 earlier ones resolved. It listed five of the six defects above as still open. The sixth, `77544bc8`, is deferred with them and is not fixed either. Two of the new findings lost presses, under K1 and K10. The [quality evidence](quality-evidence.md#rw--findings-of-the-second-review-and-their-fixes) lists every finding with its correction and test. Codex has not checked the corrections yet.
+Codex reviewed the finished code at `55b7607` and reported 14 new findings. It found 12 earlier ones resolved. It listed five of the six defects above as still open. The sixth, `77544bc8`, is deferred with them and is not fixed either. Two of the new findings lost presses, under K1 and K10. The [quality evidence](quality-evidence.md#rw--findings-of-the-second-review-and-their-fixes) lists every finding with its correction and test.
+
+### Third checkpoint
+
+Codex reviewed `d43c21e` and reported 10 new findings and three incomplete corrections. One of them stored a press twice, under K1: Ring listed the second of two overlapping recordings only in a later read. All 13 are fixed, each after a failing test, and the [quality evidence](quality-evidence.md#third-review-of-28-december) lists them. The five older defects stay deferred. Codex has not checked these corrections yet. The owner approved a fourth review.
 
 ## Notes
 

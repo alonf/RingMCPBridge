@@ -20,12 +20,14 @@
 
 The product change since the plan runs from `4e7a93a` to the reviewed commit. The second checkpoint read `55b7607`. The corrections after it are listed under [RW](#rw--findings-of-the-second-review-and-their-fixes).
 
-**The third checkpoint.** The owner asked for one more independent review, of the final commit, before any deployment. Please answer these questions:
+The third checkpoint read `d43c21e`. The [corrections after it](#third-review-of-28-december) run from there to the reviewed commit.
 
-1. Are both lost-press corrections right (`477bd33c` and `27d82355`)? Look for any other order of callbacks, scans, restarts and failures that loses a press or stores it twice.
-2. Are overlapping recordings, history pages, retries and recovery batches handled correctly, also after a crash between two steps?
+**The fourth checkpoint.** The owner asked for one more independent review, of the final commit, before any deployment. Please answer these questions:
+
+1. Can any order of callbacks, history reads, restarts and failures still store a press twice, or lose one without a report? The decision is in `recording-match.ts` and `recording-journal.ts`. The tests run small cases in every order.
+2. Are overlapping recordings, history pages, retries and recovery batches handled correctly, also after a crash between two steps and when the inventory comes late?
 3. Do paired-camera photos and clips still work for events recorded before this change, and after it?
-4. Is each of the 14 corrections complete, and does its test fail without it?
+4. Is each of the 13 corrections complete, and does its test fail without it?
 5. Do the test results support what this file says? Check above all [what the SQL Server runs cover](#what-the-sql-server-runs-cover).
 6. Is the description of [going back to the released version](#going-back-to-the-released-version) complete? Running with the released version is not the same as a reversible migration.
 
@@ -274,7 +276,7 @@ Codex reviewed `55b7607` in run `run-20261228-150622634-96113ea7` and reported 1
 
 **Both blocking findings lost real presses.** The two scenarios above fail on `55b7607` and pass now.
 
-**Paging.** Ring's [documentation](https://developer.amazon.com/docs/ring/api-documentation.html) says: "Results are ordered by start timestamp descending (newest first)." The reader does not rely on it until the pages show it, so it reads at least one page more than before.
+**Paging.** Ring's [documentation](https://developer.amazon.com/docs/ring/api-documentation.html) says: "Results are ordered by start timestamp descending (newest first)." The reader does not rely on it to stop, so it now reads every page, up to 20 for each read.
 
 **Going back.** A home that returns to `77cf043` finds no photo or clip for events whose IDs were made after this change.
 
@@ -291,10 +293,10 @@ For this run SQL Server kept its data files in memory. An earlier full run, befo
 | Question | Evidence | Not covered |
 | --- | --- | --- |
 | Does the SQL behave correctly? | The full matrix on SQL Server 2022 with data in memory. The engine, the statements, the locks and the transactions are the same as on disk. | Azure SQL runs its own engine build. |
-| Does it also work on a normal disk? | At `55fdddb` the whole matrix ran on Docker's disk. Every SQL Server test passed. The only failure was a missing folder of schemas. No product file changed since. At `6de125a` the event log, settings, query and migration tests passed again on disk (73). | |
+| Does it also work on a normal disk? | At `55fdddb` the whole matrix ran on Docker's disk. Every SQL Server test passed. The only failure was a missing folder of schemas. The product changed after that. At `6de125a` and again at `32a6e93` the event log, settings, query and migration tests passed on disk, the last time 142 tests. | |
 | Does data survive a crash of the database? | Not tested here. | In-memory data cannot show it. It relies on SQL Server and Azure. |
 | Is it fast enough in production? | No. The local p95 of 5.5 ms does not use Azure SQL. | The database has the Basic size with 5 DTU. Neither its speed under a recovery burst nor its limits were tested. |
-| Does the upgrade work on the live data? | Only partly. The upgrade test starts from schema 5 with rows, not from the deployed schema 18 (`52ea1db4`). Migration 0030 only adds an empty column. | The live database has 18 migrations and gets 12 more. They have not run on a copy of it. |
+| Does the upgrade work on the live data? | On test data, yes. One upgrade starts from the deployed schema 18 with a row in every table and keeps each row as it was. Another starts from schema 5. | The live database has 18 migrations and gets 12 more. They have not run on a copy of it, so its size and the time they need are unknown. |
 
 The last two rows need a check at deployment, which the owner has not authorized.
 
@@ -312,29 +314,35 @@ Working with the released version is not the same as being able to undo the upgr
 
 **Since the run at `7e20a12` only tests changed.** The overlap scenario now covers all six callback orders, and all six pass. One new photo check failed in about half of its runs, because it replaced the stored photo of another camera with the same picture. It now replaces every copy and passed 12 runs in a row. It still fails when the size limit is removed.
 
-The [third review](#third-review-of-28-december) checked these fixes and found three of them incomplete.
+The [third review](#third-review-of-28-december) checked these fixes and found three of them incomplete. Their rows above describe the first correction.
 
 ## Third review of 28 December
 
-Codex reviewed `d43c21e` in run `run-20261228-191004507-c5cb5218`. Its seven commands passed. The verdict is `findings`: 10 new ones, three earlier corrections incomplete, and the five deferred defects still open. **Nothing below is fixed yet, and the iteration is not ready for sign-off.**
+Codex reviewed `d43c21e` in run `run-20261228-191004507-c5cb5218`. Its seven commands passed. The verdict was `findings`: 10 new ones, three earlier corrections incomplete, and the five deferred defects still open. The Implementer disputes none of the 13. Each now has a correction and a test that failed before it, except `52ea1db4`, which asked for the test itself. No independent reviewer has checked these corrections yet.
 
-"Reproduced" means that a temporary test showed it. "Read" means that the Implementer found it in the code and has not run it.
+| Finding | Severity | Defect | Correction | Tests that failed first | In `77cf043` too |
+| --- | --- | --- | --- | --- | --- |
+| `1160b79c` | blocking | Two presses became three when Ring listed the second of two overlapping recordings only in a later read | The home decides from all callbacks and recordings around a time, whatever their order. If it cannot tell which of two recordings misses its press, it publishes neither and reports it. | `recording-journal-orders.test.ts` and `recording-journal-orders-more.test.ts` | no |
+| `b88f4dea` | major | The first read after the upgrade could repeat a press that is about 24 hours old | Kept callbacks are compared from the start of the earliest recording read. | `recovery.test.ts`: "does not send a press again when only its recording's end is within the 24 hours" | no |
+| `9f822330` | major | A restart before the batch ended lost the notice about unclear recordings | The notice is written in the transaction that records them as unclear. | `recording-journal.test.ts` and the order tests, which restart at each step | no |
+| `8e26348b` | major | A batch could close before the core had saved the new household, so its summary came late | When the core learns of the household after the marker, it closes those events and sends the summary at once. | `recovery-batches.test.ts`: "gives a household its own summary at once when the inventory comes after the marker" | the marker rule, yes |
+| `d28f2c0a` | major | `get_motion` gave the start of a recovered recording as the exact time of the motion | The entry says that its time is estimated and gives the recording. The window finds a recording that overlaps it. The summary says "may have been detected" when nothing is certain. | `event-log-and-audit.test.ts`: "finds a motion whose recording overlaps the window, and says that its time is estimated". `events-read.test.ts`: "says that motion … detected when only its recording is known" | no |
+| `b2001ac8` | major | A camera that lists another component before its lens got a photo in the wrong proportions | The first component that is a lens counts. | `still-images`, camera `layered` | no |
+| `6b469a84` | major | One unpaired camera that failed discarded what the others returned | Each camera is read on its own and keeps the pages already read. The read fails only when no camera gave anything. | `ring-api-adapter.test.ts`: "keeps what the other cameras gave when one fails, and names that one" and "keeps the pages it read before a camera failed" | yes |
+| `460be75e` | major | An empty page with a next page counted as the end, for unpaired cameras | The read goes on through empty pages. Three in a row, or a page that names itself, are the end. | `ring-api-adapter.test.ts`: "finds a press behind an empty page" | yes |
+| `a740074d` | minor | A service that shared a small photo with itself also got it inline | A service always gets only the link. | `still-images`: "reaches a service that shares with itself by link only, however small it is" | no |
+| `52ea1db4` | minor | The upgrade test started from schema 5 instead of the deployed 18 | A second test starts from schema 18 with a row in every table. It found no defect. | `migrations-contract.ts`: "upgrade the last release's schema, and keep a row in every table as it was" | yes |
+| `27d82355` | incomplete | Reading still stopped at the second page if that one was old | Reading never stops early. It ends with the last page or after 20 pages. | `recording-history.test.ts`: "finds a press on a third page, after two pages that ran from new to old" | no |
+| `3d44b0c6` | incomplete | The event ID named the time of the account link but not the account | The ID includes both. IDs of links that an earlier release made stay as they are. | `links.test.ts`: "gives two accounts with the same link time and Ring id different events" | no |
+| `b11ccc47` | incomplete | A recording with equal start and end gave a request one millisecond too long | Such a recording is one moment for a photo and has no clip. | `ring-pilot.test.ts` | no |
 
-| Finding | Severity | Defect | Checked | In `77cf043` too |
-| --- | --- | --- | --- | --- |
-| `1160b79c` | blocking | Two presses become three when Ring lists the second of two overlapping recordings only in a later scan | Reproduced | no |
-| `b88f4dea` | major | The first scan after the upgrade can repeat a press that is about 24 hours old | Read | no |
-| `9f822330` | major | A restart before the batch ends loses the notice about unclear recordings | Reproduced | no |
-| `8e26348b` | major | A batch can close before the core has saved the new household, so its summary comes late | Read | the marker rule, yes |
-| `d28f2c0a` | major | `get_motion` gives the start of a recovered recording as the exact time of the motion | Read | no |
-| `b2001ac8` | major | A camera that lists another component before its lens gets a photo in the wrong proportions | Read | no |
-| `6b469a84` | major | One unpaired camera that fails discards what the others returned | Read | yes |
-| `460be75e` | major | An empty page with a next page counts as the end, for unpaired cameras | Read | yes |
-| `a740074d` | minor | A service that shares a small photo with itself also gets it inline | Read | no |
-| `52ea1db4` | minor | The upgrade test starts from schema 5 instead of the deployed 18 | Read | yes |
-| `27d82355` | incomplete | Reading still stops at the second page if that one is old. It loses a press only if Ring breaks its documented order. | Read | no |
-| `3d44b0c6` | incomplete | The event ID names the time of the account link but not the account | Read | no |
-| `b11ccc47` | incomplete | A recording with equal start and end gives a request one millisecond too long | Read | no |
+**An unclear recording is now reported more often.** Suppose a callback fits recording A, and Ring lists A and B only later, one after the other. Before, B was published. Now the home reports that an event may be missing, as it does when Ring lists both at once. Publishing B would store some presses twice.
+
+**An assumption about Ring.** Ring does not say how the history of an unpaired camera ends. The limit of three empty pages is the Implementer's choice. A press behind three empty pages in a row would be missed without a report.
+
+**Full matrix at `32a6e93`, 28 December 2026.** All 157 test files passed: 2354 tests passed, 17 were skipped and the two known defects of H01 failed as expected. No test timed out. Coverage is 95.62% of lines and 88.80% of branches. SQL Server kept its data in memory, and the run was split into three parallel parts whose coverage was merged. A later commit corrects one type error in a test file, whose 133 tests then passed. The 156 browser checks, types, lint, format, module boundaries, schemas and the secret scan pass with it.
+
+**With the released version.** The released home with the new core passed all 21 tests. The new home with the released core passed 37 and showed only the two intended differences listed under H01. `still-images` with the released home fails the same seven tests as before, and also for the new camera `layered`, because that home always asks for 1280 by 720.
 
 ## Evidence still required
 

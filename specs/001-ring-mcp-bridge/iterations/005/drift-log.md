@@ -22,7 +22,7 @@
 
 ## Summary
 
-**Total drift events**: 8
+**Total drift events**: 9
 **Resolution rate**: 100% (8/8 resolved)
 **Specification drift**: DRIFT-005-01 extends FR-013 to delayed callbacks. DRIFT-005-06 amends US3 and FR-016 for photo size
 
@@ -84,6 +84,13 @@
 - **Requirement citation**: FR-016, FR-018, FR-036, FR-042, SC-002.
 - **Resolution**: All 14 are fixed, each after a failing test. The [evidence](quality/quality-evidence.md#rw--findings-of-the-second-review-and-their-fixes) lists them. The Implementer estimates the rework at 12 points instead of 3, which makes the iteration 66 instead of the approved 57. The owner approved 66 points and a third review on 28 December 2026.
 - **Class closure**: `recovery-completeness.test.ts` now runs both cases through the whole bridge, and both fail on the reviewed code.
+
+### DRIFT-005-09 — The third review found that the order of Ring's evidence still mattered
+
+- **Observed**: Codex reported 10 new findings on `d43c21e` and three incomplete corrections. The blocking one stored a third event for two presses, when Ring listed the second of two overlapping recordings only in a later scan. The correction of `477bd33c` and its test had covered one scan that lists both.
+- **Requirement citation**: FR-016, FR-018, FR-036, FR-042, SC-002.
+- **Resolution**: All 13 are fixed, each after a failing test. The [evidence](quality/quality-evidence.md#third-review-of-28-december) lists them. The home now decides from all callbacks and recordings around a time, and gives nothing a fixed partner. When it cannot tell two recordings apart, it publishes neither and reports it. The owner approved 77 points and a fourth review on 28 December 2026.
+- **Class closure**: `recording-journal-orders.test.ts` and `recording-journal-orders-more.test.ts` run small sets of presses, callbacks and recordings in every order, with a restart at each step. They fail when a press gets two events, or is lost without a report.
 
 <!--
   Every new ### DRIFT-... event includes:
