@@ -96,6 +96,8 @@ Iteration 005 (P01). Both ends refuse a message with a field they do not know, a
 
 **Exact and estimated time.** `occurred_at` is exact when it comes from a signed callback, a community push or community history. Ring's official history gives only the recording's interval. For an event known only from there, `occurred_at` is the start of the recording and `data.recording` is present. Pre-roll video can move that start before the real press. The home never presents it as exact, and the summary text ends with "(time estimated)". The core keeps that ending when it shortens a long summary. A callback that arrives later changes neither the time nor the interval.
 
+**Event IDs.** The ID of an event from an official camera is made from the account link, the kind and Ring's ID, so the same Ring ID under a new link gives a new event. Callbacks of a link that an earlier release confirmed keep the IDs that release gave them.
+
 **Later callbacks.** A recording published from history stands for one press. A callback inside several of them is assigned to none, but it still counts as one of them. When no recording is left for a callback, the home sends it as a further press.
 
 **When an event is late.** The core sets `late` for any of these:
@@ -144,7 +146,7 @@ The 3 minutes apply only to signed callbacks of paired cameras. They keep Ring's
 | ----------------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | previous                | 005                         | Events carry no batch ID, so each marker closes all late events that have none, as before.                                                                                                                                                                         |
 | 005                     | previous (after a rollback) | The core stores `data` without reading it. History events are late as before and keep the estimate in their summary text. A marker closes every waiting late event, so one outage can give more than one summary. A delayed callback is pushed as live, as before. |
-| rolled back to previous | 005                         | Waiting messages were written in accepted shapes and are sent as they are.                                                                                                                                                                                         |
+| rolled back to previous | 005                         | Waiting messages were written in accepted shapes and are sent as they are. The home finds no photo or clip for events whose IDs name the account link or come from history.                                                                                                                                                                                         |
 
 ### Device inventory and state
 

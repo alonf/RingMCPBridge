@@ -42,11 +42,13 @@ The product change since the plan runs from `4e7a93a` to the reviewed commit. Th
 
 ## Full local matrix
 
+This is the run on `55b7607`, the commit of the second review. The run on the corrected code is under [RW](#rw--findings-of-the-second-review-and-their-fixes).
+
 Run on 28 December 2026 with SQLite, SQL Server 2022 Developer CU14, Azurite 3.37.0, OpenSSL and the published schemas of `77cf043`. All 155 test files passed: 2276 tests passed, 17 were skipped and the two known defects of H01 failed as expected. Coverage is 95.47% of lines and 88.52% of branches. The 156 browser checks of the owner pages passed. CI has not run on this branch, because it starts only for a pull request or on `main`.
 
 **Dependencies.** `npm audit` on 28 December 2026 reports nothing high or critical. Production has 2 low findings (`hono`, `koa`). The development tools have 15 moderate ones.
 
-**Mechanical scan.** It reports 96 fields as unused, all under one rule. The [iteration 004 triage](../../004/quality/field-triage.md) explains 95 of them. The new one is `variant` in `media-request.ts`. The home reads it in `event-media.ts` and `still-size.ts` to choose the photo's size.
+**Mechanical scan.** Repeated after the corrections, with the same result. It reports 96 fields as unused, all under one rule. The [iteration 004 triage](../../004/quality/field-triage.md) explains 95 of them. The new one is `variant` in `media-request.ts`. The home reads it in `event-media.ts` and `still-size.ts` to choose the photo's size.
 
 ## D01 — Failing results before the fix
 
@@ -76,7 +78,7 @@ To reproduce: `npx vitest run bridge/test/scenarios/paired-doorbell-recovery.tes
 
 Run on 28 December 2026 with simulated Ring interfaces, one fake clock and SQLite files. The hybrid scenarios use the real core, home and partner webhook. Two readers keep their own cursors, and every scenario below requires them to agree event by event. This is a local result. It does not accept the failed field test of 16 December.
 
-Files: [`paired-doorbell-recovery`](../../../../../bridge/test/scenarios/paired-doorbell-recovery.test.ts) (D01, 10 tests), [`recovery-completeness`](../../../../../bridge/test/scenarios/recovery-completeness.test.ts) (14), [`paired-callbacks`](../../../../../bridge/test/scenarios/paired-callbacks.test.ts) (6) and [`all-in-one-recovery`](../../../../../bridge/test/scenarios/all-in-one-recovery.test.ts) (1). All 31 pass.
+Files: [`paired-doorbell-recovery`](../../../../../bridge/test/scenarios/paired-doorbell-recovery.test.ts) (D01, 10 tests), [`recovery-completeness`](../../../../../bridge/test/scenarios/recovery-completeness.test.ts) (21), [`paired-callbacks`](../../../../../bridge/test/scenarios/paired-callbacks.test.ts) (6) and [`all-in-one-recovery`](../../../../../bridge/test/scenarios/all-in-one-recovery.test.ts) (1). All 38 pass.
 
 | Case | Presses found by each reader | Summaries |
 | --- | --- | --- |
@@ -127,7 +129,7 @@ K17 belongs to P02 and I01. Its tests are listed [below](#i01--photos-in-the-cam
 
 ## I01 — Photos in the camera's own proportions
 
-Run on 28 December 2026 with a simulated Ring that draws a circle and one-pixel lines at the requested size. The receiver decodes each photo it downloads. The scenario is [`still-images.test.ts`](../../../../../bridge/test/scenarios/still-images.test.ts), with 11 tests. It uses the real core, home and link.
+Run on 28 December 2026 with a simulated Ring that draws a circle and one-pixel lines at the requested size. The receiver decodes each photo it downloads. The scenario is [`still-images.test.ts`](../../../../../bridge/test/scenarios/still-images.test.ts), with 14 tests. It uses the real core, home and link.
 
 | Camera | Agent receives | Approved external service receives |
 | --- | --- | --- |
@@ -229,7 +231,7 @@ Codex reviewed `55b7607` in run `run-20261228-150622634-96113ea7` and reported 1
 
 | Finding | Severity | Correction | Tests that failed first |
 | --- | --- | --- | --- |
-| `477bd33c` ambiguous callback never considered again | blocking | A recording stands for one press. An ambiguous callback still belongs to none, but it counts, and a callback without a free recording is sent as a further press. | `recording-journal.test.ts`: "count a waiting callback again after a restart". `recovery-completeness`: "keeps three presses in two overlapping recordings, whichever callback Ring retries first" |
+| `477bd33c` ambiguous callback never considered again | blocking | A recording stands for one press. An ambiguous callback still belongs to none, but it counts, and a callback without a free recording is sent as a further press. | `recording-journal.test.ts`: "count a waiting callback again after a restart". `recovery-completeness`: "keeps three presses in two overlapping recordings, when Ring retries their callbacks in the order …", for all six orders |
 | `27d82355` one old page hides newer pages | blocking | Reading stops early only after two pages have shown their order. | `recording-history.test.ts`: "finds a newer press on the pages after an old one". `recovery-completeness`: "finds a press behind a page that is older than the last read" |
 | `3d44b0c6` same event ID under two account links | major | The event ID includes the account link. Links that an earlier release made keep their IDs. | `links.test.ts`: "gives Ring's id a new event under a new account link, and keeps the ids of a link that an earlier release made" |
 | `7bfb1517` one failed kind discards the other | major | Presses and motion are read and kept separately. The batch still waits for both. | `recovery.test.ts`: "keeps the … it read when the … history fails, and does not end the batch" |
@@ -250,11 +252,13 @@ Codex reviewed `55b7607` in run `run-20261228-150622634-96113ea7` and reported 1
 
 **Going back.** A home that returns to `77cf043` finds no photo or clip for events whose IDs were made after this change.
 
-**Older versions.** The host, link and recovery tests ran again between this code and `77cf043`. The released home with the new core passed all 21 tests. The new home with the released core passed 32 and showed only the two intended differences listed under H01.
+**Older versions.** The host, link and recovery tests ran again between this code and `77cf043`. The released home with the new core passed all 21 tests. The new home with the released core passed 32 and showed only the two intended differences listed under H01. `still-images` with the released home fails the same seven tests as before, all because that home always asks for 1280 by 720. The three new size checks pass there.
 
 **Full local matrix at `7e20a12`, 28 December 2026.** All 155 test files passed: 2316 tests passed, 17 were skipped and the two known defects of H01 failed as expected. Coverage is 95.59% of lines and 88.70% of branches. The 156 browser checks, types, lint, format, module boundaries, schemas and the secret scan passed.
 
-For this run SQL Server kept its data files in memory. An earlier full run, before the last two scenarios were added, passed on Docker's disk except for one check whose folder of released schemas was missing. The next two full runs on that disk failed with 18 and 41 timeouts, all on SQL Server and most of them in tests that these fixes do not touch. Docker's disk then needed about 16 ms for each forced write. The tests create a database each and have 5 seconds. Two of the affected files took 80 to 105 seconds with the reviewed code and 107 to 112 seconds with the corrected code, and one of the corrected runs had 2 timeouts. In memory both took 52 seconds. No test or limit was changed.
+For this run SQL Server kept its data files in memory. An earlier full run, before the last two scenarios were added, passed on Docker's disk except for one check whose folder of released schemas was missing. The next two full runs on that disk failed with 18 and 41 timeouts, all on SQL Server and most of them in tests that these fixes do not touch. Docker's disk then needed about 16 ms for each forced write. The tests create a database each and have 5 seconds. Two of the affected files took 80 to 105 seconds with the reviewed code and 107 to 112 seconds with the corrected code, and one of the corrected runs had 2 timeouts. In memory both took 52 seconds. No test or limit was changed for this.
+
+**After that run only tests changed.** The overlap scenario now covers all six callback orders, and all six pass. One new photo check failed in about half of its runs, because it replaced the stored photo of another camera with the same picture. It now replaces every copy and passed 12 runs in a row. It still fails when the size limit is removed.
 
 The independent review of these fixes is outstanding.
 

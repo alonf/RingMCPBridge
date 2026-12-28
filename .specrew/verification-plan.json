@@ -225,7 +225,12 @@
         "bridge/src/core/clients/delivery",
         "bridge/test/core-access/settings-store.test.ts",
         "bridge/test/host/paired-camera.test.ts",
-        "bridge/test/host/admin-page.test.ts"
+        "bridge/test/host/admin-page.test.ts",
+        "bridge/test/ring-pilot.test.ts",
+        "bridge/src/core/managers/inquiry/events-read.test.ts",
+        "bridge/test/core-access/event-log-and-audit.test.ts",
+        "bridge/test/query-layer",
+        "bridge/src/utilities/query-layer"
       ],
       "timeout_seconds": 600,
       "label": "Run the recovery, still-image, alert, link and mixed-version checks of iteration 005",

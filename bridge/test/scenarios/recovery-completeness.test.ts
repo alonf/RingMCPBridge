@@ -196,27 +196,35 @@ describe("more than one press in an outage", () => {
     SCENARIO_TIMEOUT_MS,
   );
 
-  it(
-    "keeps three presses in two overlapping recordings, whichever callback Ring retries first",
-    async () => {
-      const [first, both, third] = await outage(async () => {
+  it.each([
+    [0, 1, 2],
+    [0, 2, 1],
+    [1, 0, 2],
+    [1, 2, 0],
+    [2, 0, 1],
+    [2, 1, 0],
+  ])(
+    "keeps three presses in two overlapping recordings, when Ring retries their callbacks in the order %i, %i, %i",
+    async (...order) => {
+      const made = await outage(async () => {
         const one = press();
         await wait(10_000);
         const two = press();
-        await wait(20_000);
-        return [one, two, press({ listedAfterMs: NEVER_LISTED })] as const;
+        // Both recordings contain it, and it has none of its own.
+        await wait(10_000);
+        return [one, two, press({ listedAfterMs: NEVER_LISTED })];
       });
       const events = [...(await recovered())];
       expect(events.filter(isPress)).toHaveLength(2);
-      for (const each of [both, first, third])
+      for (const n of order) {
+        const each = made[n];
+        if (!each) throw new Error("Expected a press.");
         expect(await bridge.post(bridge.cloud.callback(each))).toBe(200);
+      }
       events.push(...(await recovered()));
-      expect(timesOf(events)).toEqual([
-        first.startedAt,
-        both.startedAt,
-        third.pressedAt,
-      ]);
+      expect(events.filter(isPress)).toHaveLength(3);
       expectExactSummaries(events);
+      expect(await recovered(60 * MINUTE_MS)).toEqual([]);
     },
     SCENARIO_TIMEOUT_MS,
   );

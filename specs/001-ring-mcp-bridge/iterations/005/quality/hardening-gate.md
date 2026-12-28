@@ -158,7 +158,7 @@ H01 tests overlapping alerts and the audit, and records these defects as failed 
 
 ### Second checkpoint
 
-Codex reviewed the finished code at `55b7607` and reported 14 new findings. It found 12 earlier ones resolved, and five of the six defects above are still open as planned. Two of the new findings lost presses, under K1 and K10. The [quality evidence](quality-evidence.md#rw--findings-of-the-second-review-and-their-fixes) lists every finding with its correction and test. Codex has not checked the corrections yet.
+Codex reviewed the finished code at `55b7607` and reported 14 new findings. It found 12 earlier ones resolved. It listed five of the six defects above as still open. The sixth, `77544bc8`, is deferred with them and is not fixed either. Two of the new findings lost presses, under K1 and K10. The [quality evidence](quality-evidence.md#rw--findings-of-the-second-review-and-their-fixes) lists every finding with its correction and test. Codex has not checked the corrections yet.
 
 ## Notes
 

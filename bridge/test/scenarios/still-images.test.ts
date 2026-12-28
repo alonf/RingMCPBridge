@@ -468,14 +468,16 @@ describe("a photo larger than the bridge asked for", () => {
     const contents = await Promise.all(
       paths.map((path) => readFile(path).catch(() => undefined)),
     );
-    const path = paths[contents.findIndex((c) => c?.equals(bytes))];
-    if (!path) throw new Error("The stored photo was not found.");
+    // Another camera of this shape has the same picture, so replace every copy of it.
+    const copies = paths.filter((_, n) => contents[n]?.equals(bytes));
+    const replace = (photo: Uint8Array) =>
+      Promise.all(copies.map((path) => writeFile(path, photo)));
     // As a core without this limit would have stored it.
-    await writeFile(path, draw([3840, 2160], [3840, 2160]));
+    await replace(draw([3840, 2160], [3840, 2160]));
     try {
       expect((await download(uri, SERVICE)).status).toBe(403);
     } finally {
-      await writeFile(path, bytes);
+      await replace(bytes);
     }
     expect((await download(uri, SERVICE)).status).toBe(200);
   });
