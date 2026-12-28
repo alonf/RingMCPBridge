@@ -1777,6 +1777,33 @@ describe("Ingest: the catch-up", () => {
     ]);
   });
 
+  it("reports a camera's gap of more than 24 hours once, before its progress moves", async () => {
+    const store = await openStore();
+    const history = new FakeHistory();
+    const ingest = catchUpIngest(store, history);
+    const camera = standardHome().devices.find(({ type }) => type === "camera");
+    if (!camera) throw new Error("The simulated home has no camera.");
+    history.entries = [entry("1", 0, { device_id: camera.device_id })];
+    const reports = async () =>
+      (await store.takeDueEvents(signal)).filter(
+        ({ body }) => body.kind === "health.history_incomplete",
+      );
+    await store.startCatchup(START - 90 * hour, signal);
+    await ingest.catchUp(signal);
+    // A camera that was never read has no gap that this home knows of.
+    expect(await reports()).toEqual([]);
+    await clock.advance(30 * hour);
+    // Before the inventory, nobody knows whom to tell. The gap must not be forgotten.
+    await ingest.catchUp(signal);
+    expect(await reports()).toEqual([]);
+    await ingest.inventoryRequested(signal);
+    await ingest.catchUp(signal);
+    await ingest.catchUp(signal);
+    expect(await reports()).toMatchObject([
+      { body: { location_id: camera.location_id } },
+    ]);
+  });
+
   it("recovers only 24 hours of a 30-hour gap and says so", async () => {
     const store = await openStore();
     const history = new FakeHistory();

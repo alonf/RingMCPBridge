@@ -50,6 +50,7 @@ let canRemember: (deviceId: string) => boolean;
 let pairs: CameraPair[];
 let callbacks: { eventId: string; reference: PairedReference }[];
 let recordings: Record<"ding" | "motion", RecordingRead>;
+let failing: "ding" | "motion" | undefined;
 let asked: { kind: string; since: number }[];
 let remembered: string[];
 let keeps: (event: NormalizedEvent) => boolean;
@@ -70,6 +71,7 @@ beforeEach(async () => {
   pairs = [PAIR];
   callbacks = [];
   recordings = { ding: NONE, motion: NONE };
+  failing = undefined;
   asked = [];
   remembered = [];
   keeps = () => true;
@@ -90,6 +92,7 @@ const linkOf = ({ ringDeviceId: deviceId }: CameraPair): PairedCameraLink => ({
   callbacks: (since) => callbacks.filter((c) => c.reference.time >= since),
   recordings: (kind, since) => {
     asked.push({ kind, since });
+    if (kind === failing) return Promise.reject(new Error("Ring said 503."));
     return Promise.resolve(recordings[kind]);
   },
   isInHousehold: () => Promise.resolve(inHousehold),
@@ -104,7 +107,7 @@ function open(): Recovery {
     HomeView.fromRead(
       [
         {
-          location_id: "home",
+          location_id: pairs[0]?.locationId ?? "home",
           name: "Home",
           time_zone: "UTC",
           alarm_mode: "disarmed",
@@ -112,7 +115,7 @@ function open(): Recovery {
         },
       ],
       deviceIds.map((deviceId) => ({
-        location_id: "home",
+        location_id: pairs[0]?.locationId ?? "home",
         device_id: deviceId,
         name: "Front door",
         type: "doorbell",
@@ -231,6 +234,28 @@ describe("a recovery pass", () => {
     ]);
   });
 
+  it.each([
+    ["ding", "motion"],
+    ["motion", "ding"],
+  ] as const)(
+    "keeps the %s it read when the %s history fails, and does not end the batch",
+    async (kind, broken) => {
+      recordings[kind] = listed(recording("r1", START - 23.9 * HOUR));
+      failing = broken;
+      recovery.sessionOpened();
+      await recovery.runIfDue(signal);
+      const { events, markers } = await sent();
+      expect(events).toHaveLength(1);
+      expect(markers).toEqual([]);
+      // The window has moved past the recording by the next successful read.
+      recordings[kind] = NONE;
+      failing = undefined;
+      await clock.advance(10 * MINUTE);
+      await recovery.runIfDue(signal);
+      expect(await sent()).toEqual({ events: [], markers: ["catchup_done"] });
+    },
+  );
+
   it("sends a kept callback whose event was lost, under its own id, and no second press for its recording (K1, K6)", async () => {
     const reference: PairedReference = {
       account: "account",
@@ -244,6 +269,14 @@ describe("a recovery pass", () => {
     };
     callbacks = [{ eventId: "kept-id", reference }];
     recordings.ding = listed(recording("r1", START - HOUR - 4_000));
+    inHousehold = false;
+    recovery.sessionOpened();
+    await recovery.runIfDue(signal);
+    // Not while Ring lists the camera in another household (K7).
+    expect(
+      (await sent()).events.filter((e) => e.eventId === "kept-id"),
+    ).toEqual([]);
+    inHousehold = true;
     recovery.sessionOpened();
     await recovery.runIfDue(signal);
     expect((await sent()).events).toMatchObject([
@@ -408,6 +441,52 @@ describe("the end of a recovery batch", () => {
     expect((await sent()).events).toMatchObject([
       { body: { kind: "health.history_incomplete" } },
     ]);
+  });
+
+  it("reports once what a gap of more than 24 hours lost, also after a crash before the batch ended", async () => {
+    recovery.sessionOpened();
+    await recovery.runIfDue(signal);
+    expect(await sent()).toEqual({ events: [], markers: ["catchup_done"] });
+    await clock.advance(30 * HOUR);
+    session = false;
+    await recovery.runIfDue(signal);
+    // The process ends here. Its progress is already past the gap.
+    session = true;
+    recovery = open();
+    recovery.sessionOpened();
+    await recovery.runIfDue(signal);
+    const { events, markers } = await sent();
+    expect(events).toMatchObject([
+      { body: { kind: "health.history_incomplete", location_id: "home" } },
+    ]);
+    expect(markers).toEqual(["catchup_done"]);
+    await clock.advance(HOUR);
+    await recovery.runIfDue(signal);
+    expect(await sent()).toEqual({ events: [], markers: ["catchup_done"] });
+  });
+
+  it("reports no gap from before the account link", async () => {
+    recordings = {
+      ding: { ...NONE, runningSince: START - 29 * HOUR },
+      motion: NONE,
+    };
+    recovery.sessionOpened();
+    await recovery.runIfDue(signal);
+    expect(await sent()).toEqual({ events: [], markers: ["catchup_done"] });
+    await clock.advance(HOUR);
+    await recovery.runIfDue(signal);
+    expect(await sent()).toEqual({ events: [], markers: ["catchup_done"] });
+  });
+
+  it("names the household only in the report's location, so a long ID fits the log", async () => {
+    account = "gone";
+    pairs = [{ ...PAIR, locationId: "h".repeat(128) }];
+    recovery = open();
+    recovery.sessionOpened();
+    await recovery.runIfDue(signal);
+    const [report] = (await sent()).events;
+    expect(report?.eventId.length).toBeLessThanOrEqual(128);
+    expect(report?.body).toMatchObject({ location_id: "h".repeat(128) });
   });
 
   it("only logs the report when a household rule refuses it", async () => {
