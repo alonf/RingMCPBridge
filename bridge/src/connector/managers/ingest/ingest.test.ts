@@ -1563,6 +1563,8 @@ describe("Ingest: the catch-up", () => {
     entries: readonly RingHistoryEntry[] = [];
     truncated = false;
     fails = false;
+    /** The cameras whose own history cannot be read. */
+    unread: readonly string[] = [];
     readonly asked: number[] = [];
 
     cameraHistory(
@@ -1583,12 +1585,16 @@ describe("Ingest: the catch-up", () => {
           new RingAdapterError("ring_unavailable", "Ring is down."),
         );
       }
+      const isRead = (id: string) => !this.unread.includes(id);
       return Promise.resolve({
         entries: this.entries.filter(
-          (found) => found.occurred_at > (marks.get(found.device_id) ?? 0),
+          (found) =>
+            isRead(found.device_id) &&
+            found.occurred_at > (marks.get(found.device_id) ?? 0),
         ),
-        truncated: this.truncated,
-        completeCameras: this.truncated ? [] : [...cameras],
+        truncated: this.truncated || this.unread.length > 0,
+        completeCameras: this.truncated ? [] : [...cameras].filter(isRead),
+        incompleteCameras: this.unread,
       });
     }
   }
@@ -1597,6 +1603,7 @@ describe("Ingest: the catch-up", () => {
     store: OutboxStore,
     history: RingHistoryPort,
     paired = false,
+    link = new LinkSlot(),
   ): Ingest {
     const ingest = new Ingest({
       ...(paired && {
@@ -1613,7 +1620,7 @@ describe("Ingest: the catch-up", () => {
       }),
       ring: new ScenarioEngine(clock),
       outbox: store,
-      link: new LinkSlot(),
+      link,
       clock,
       logger: new Logger({
         sink: (line) => lines.push(line),
@@ -1734,6 +1741,50 @@ describe("Ingest: the catch-up", () => {
     expect(history.asked).toEqual([START - 3 * hour]);
     expect((await store.cameraCheckpoints(signal)).get("42")).toBe(START);
     expect(lines.join("\n")).not.toContain("Front Door");
+  });
+
+  it("tries again when one camera could not be read, keeps the batch open, and repeats no other camera's event", async () => {
+    const store = await openStore();
+    const history = new FakeHistory();
+    const slot = new LinkSlot();
+    const ingest = catchUpIngest(store, history, false, slot);
+    await store.startCatchup(START - hour, signal);
+    const quiet = { sink: () => undefined, now: () => 0 };
+    slot.put(
+      createLinkPair(new Logger({ ...quiet, minLevel: "debug" })).dialer,
+    );
+    await ingest.sessionOpened("session-one", signal);
+    history.entries = [
+      entry("read", START - 2),
+      entry("missed", START - 1, { device_id: "other-camera" }),
+    ];
+    history.unread = ["other-camera"];
+    const written: string[] = [];
+    const markers: string[] = [];
+    const collect = async () => {
+      await store.markAllUnsent(signal);
+      for (const { eventId } of await store.takeDueEvents(signal)) {
+        written.push(eventId);
+        await store.acknowledge(eventId, signal);
+      }
+      for (const { kind, messageId } of await store.takeDue(100, signal)) {
+        if (kind === "catchup_done") markers.push(kind);
+        await store.acknowledge(messageId, signal);
+      }
+    };
+
+    await ingest.catchUpIfDue(signal);
+    await collect();
+    expect(written).toEqual(["read-m"]);
+    expect(markers).toEqual([]);
+    expect([...(await store.cameraCheckpoints(signal)).keys()]).toEqual(["42"]);
+
+    history.unread = [];
+    await clock.advance(5 * 60_000);
+    await ingest.catchUpIfDue(signal);
+    await collect();
+    expect(written).toEqual(["read-m", "missed-m"]);
+    expect(markers).toEqual(["catchup_done"]);
   });
 
   it("keeps community catch-up for the unpaired camera only", async () => {

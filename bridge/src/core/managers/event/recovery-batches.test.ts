@@ -208,6 +208,27 @@ describe("a marker", () => {
     await test.close(open);
     expect(await test.summaries()).toEqual([1, 1, 1]);
   });
+
+  it("does the same for the events without a batch and those that lost their marker", async () => {
+    const test = await setUp();
+    const away = { location_id: "loc-2" };
+    await test.inventory("loc-1");
+    await test.send("lost-marker", { ...away, ...inBatch(randomUUID()) });
+    await test.clock.advance(HOUR_MS);
+    await test.send("previous-connector", away);
+    await test.send("open-batch", { ...away, ...inBatch(randomUUID()) });
+    await test.clock.advance(1);
+    await test.close(randomUUID());
+    await test.clock.advance(1);
+    await test.send("after-the-marker", away);
+    expect(await test.summaries()).toEqual([]);
+
+    await test.inventory("loc-1", "loc-2");
+    expect(await test.summaries()).toEqual([2]);
+    // The marker says nothing about what came after it.
+    await test.close(randomUUID());
+    expect(await test.summaries()).toEqual([2, 1]);
+  });
 });
 
 describe("a late event from a household that turns out to be shared", () => {
