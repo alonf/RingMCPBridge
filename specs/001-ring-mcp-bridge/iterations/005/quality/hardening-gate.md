@@ -156,6 +156,10 @@ These six are in released code and are not part of the approved scope. With the 
 
 H01 tests overlapping alerts and the audit, and records these defects as failed until they are fixed.
 
+### Second checkpoint
+
+Codex reviewed the finished code at `55b7607` and reported 14 new findings. It found 12 earlier ones resolved, and five of the six defects above are still open as planned. Two of the new findings lost presses, under K1 and K10. The [quality evidence](quality-evidence.md#rw--findings-of-the-second-review-and-their-fixes) lists every finding with its correction and test. Codex has not checked the corrections yet.
+
 ## Notes
 
 The computed verdict reflects coverage of the five concerns at planning time only. Codex signed off the design controls and has not approved any code. The three follow-up checks ran outside the Specrew review rounds, so Specrew's own record shows only round 1 with its findings. The owner approved `before-implement` on 28 December 2026.

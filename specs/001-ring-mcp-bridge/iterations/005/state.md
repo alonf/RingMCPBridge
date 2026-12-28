@@ -3,16 +3,18 @@
 **Schema**: v2
 **Current Phase**: before-implement
 **Iteration Status**: executing
-**Last Completed Task**: V02
-**Tasks Remaining**: RV, RW
+**Last Completed Task**: RW
+**Tasks Remaining**: RV
 **In Progress**: RV
 **Baseline Ref**: 4e7a93a3ee466a0550290e57bf7eec3e11611140
-**Updated**: 2026-12-28T14:50:42Z
+**Updated**: 2026-12-28T17:34:41Z
 
 ## Execution Summary
 
 - Execution started on 28 December 2026, after the owner approved `before-implement`.
 - The owner approved the 42-point plan on 28 December 2026 and chose the reduced scope after the hardening review. The approval of `before-implement` raised the total from 53 to 57 points. If recovery grows, iteration 005 is extended and the owner sees the new total first. The owner approved the task list on 28 December 2026. It includes 8 points for still-image quality, which start after recovery passes. Claude implements and Codex reviews. The prior V03 outage test failed and V02 still has missing evidence.
+
+- Rework: the second review of 28 December 2026 reported 14 findings. All are fixed locally and none is independently checked yet. The Implementer estimates RW at 12 points instead of 3, so the iteration at 66 instead of the approved 57.
 
 ## Notes
 

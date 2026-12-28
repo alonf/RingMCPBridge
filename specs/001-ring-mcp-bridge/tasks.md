@@ -34,7 +34,7 @@ Goal: an approved service such as KnownFaces receives event stills in the camera
 
 ## Rework
 
-- [ ] RW [US2] [US3] [assigned_to: Implementer] [effort: 3] For each accepted Codex finding, commit the failing regression before its fix in `bridge/test/`, rerun the affected and full checks, and return the changed tree to RV. Link findings and reruns in `iterations/005/quality/quality-evidence.md`. If the findings need more than three points, report the new total to the owner first. (Trace: FR-008, FR-011, FR-013, FR-016, FR-018, FR-020, FR-042, SC-002)
+- [X] RW [US2] [US3] [assigned_to: Implementer] [effort: 3] For each accepted Codex finding, commit the failing regression before its fix in `bridge/test/`, rerun the affected and full checks, and return the changed tree to RV. Link findings and reruns in `iterations/005/quality/quality-evidence.md`. If the findings need more than three points, report the new total to the owner first. (Trace: FR-008, FR-011, FR-013, FR-016, FR-018, FR-020, FR-042, SC-002)
 
 ## Dependencies and acceptance
 

@@ -18,7 +18,7 @@
 
 ## For the reviewer
 
-This is the second RV checkpoint. The product change since the plan runs from `4e7a93a` to the reviewed commit.
+The product change since the plan runs from `4e7a93a` to the reviewed commit. The second checkpoint read `55b7607`. The corrections after it are listed under [RW](#rw--findings-of-the-second-review-and-their-fixes).
 
 **Checks that RV requires**
 
@@ -36,7 +36,7 @@ This is the second RV checkpoint. The product change since the plan runs from `4
 4. `bridge/src/core/managers/media/media-handoff.ts`, `bridge/src/core/access/media/` and `bridge/src/host/partner-webhook.ts`: who gets which photo
 5. `bridge/src/connector/access/ring-partner/`: discards, history pages and photo sizes
 6. `bridge/src/core/clients/connector-link/` and `bridge/src/connector/clients/core-link/`: older versions
-7. `bridge/src/core/clients/web/` and migrations 0027 to 0029
+7. `bridge/src/core/clients/web/` and migrations 0027 to 0030
 
 **Known and deferred.** Six defects in released code go to the next iteration: `cfa2c62b`, `a81967df`, `ca9a6025`, `b3011cfd`, `af31cfe4` and `77544bc8`. The [hardening gate](hardening-gate.md#existing-defects-outside-this-iteration) describes them. V02 has unknown field results, listed below.
 
@@ -222,6 +222,41 @@ Each is a new observation and cannot fill a gap in the old records.
 4. **Clocks.** A simultaneous reading of the home host and the core, read-only.
 
 SC-001 stays unaccepted until the first two are done, and the email part of FR-043 until the third.
+
+## RW — Findings of the second review and their fixes
+
+Codex reviewed `55b7607` in run `run-20261228-150622634-96113ea7` and reported 14 new findings: 2 blocking, 10 major and 2 minor. Its seven verification commands passed. The Implementer disputes none. Each finding was first reproduced by a failing test, committed before its fix.
+
+| Finding | Severity | Correction | Tests that failed first |
+| --- | --- | --- | --- |
+| `477bd33c` ambiguous callback never considered again | blocking | A recording stands for one press. An ambiguous callback still belongs to none, but it counts, and a callback without a free recording is sent as a further press. | `recording-journal.test.ts`: "count a waiting callback again after a restart". `recovery-completeness`: "keeps three presses in two overlapping recordings, whichever callback Ring retries first" |
+| `27d82355` one old page hides newer pages | blocking | Reading stops early only after two pages have shown their order. | `recording-history.test.ts`: "finds a newer press on the pages after an old one". `recovery-completeness`: "finds a press behind a page that is older than the last read" |
+| `3d44b0c6` same event ID under two account links | major | The event ID includes the account link. Links that an earlier release made keep their IDs. | `links.test.ts`: "gives Ring's id a new event under a new account link, and keeps the ids of a link that an earlier release made" |
+| `7bfb1517` one failed kind discards the other | major | Presses and motion are read and kept separately. The batch still waits for both. | `recovery.test.ts`: "keeps the … it read when the … history fails, and does not end the batch" |
+| `93555b7a` kept callbacks sent before the household check | major | The household is checked before anything is sent or stored. | `recovery.test.ts`: "sends a kept callback whose event was lost, under its own id, and no second press for its recording" |
+| `b66f2d02` shared household gets a summary for its sensors | major | An event that waited for the inventory counts only if its household's ownership lets that kind be pushed. | `recovery-batches.test.ts`: "gives no summary when a shared household only stores its kind (FR-036)" |
+| `5fa9ab9a` kept push takes the current ownership | major | The push is stored with the ownership it was made under (migration 0030). | `recovery-batches.test.ts`: "keeps the ownership it was made under when the household becomes shared" |
+| `b11ccc47` media after the recording's end | major | Requests end with the recording, and a later photo or clip is refused. | `ring-pilot.test.ts`: "asks for nothing after the end of a short recording, and refuses what Ring took later" |
+| `7ad5bc2d` lens lost in history | major | The lens is kept with the recording. | `recovery.test.ts`: "sends a press that only history shows as estimated, with its private reference, and ends the batch" |
+| `40905491` service photo size not checked on delivery | major | The core reads the size from the file, when it issues a link and when it serves one: 1920 by 1080 for a service, 1280 for an agent. | `still-images`: "never reaches the service beyond 1920 by 1080, fresh or from the cache" and "is not served through a link that the service already has" |
+| `13f00872` gap of more than 24 hours not reported | major | One report for each household, written together with the progress that leaves the gap behind. | `recovery.test.ts` and `ingest.test.ts`: "reports a camera's gap of more than 24 hours once, before its progress moves" |
+| `8646d6bd` recording that ends before it starts | major | It is skipped and the read is not called complete. | `recording-history.test.ts`: "does not take a recording that ends before it starts, keeps the others, and does not call the read complete" |
+| `0a8a909f` report ID too long | minor | The ID no longer contains the household ID. | `recovery.test.ts`: "names the household only in the report's location, so a long ID fits the log" |
+| `a5bb1cc0` "(time estimated)" cut off | minor | A long summary is shortened before that ending. | `events-read.test.ts`: "still says that a time is estimated when a long summary is cut to …" |
+
+**Both blocking findings lost real presses.** The two scenarios above fail on `55b7607` and pass now.
+
+**Paging.** Ring's [documentation](https://developer.amazon.com/docs/ring/api-documentation.html) says: "Results are ordered by start timestamp descending (newest first)." The reader does not rely on it until the pages show it, so it reads at least one page more than before.
+
+**Going back.** A home that returns to `77cf043` finds no photo or clip for events whose IDs were made after this change.
+
+**Older versions.** The host, link and recovery tests ran again between this code and `77cf043`. The released home with the new core passed all 21 tests. The new home with the released core passed 32 and showed only the two intended differences listed under H01.
+
+**Full local matrix at `7e20a12`, 28 December 2026.** All 155 test files passed: 2316 tests passed, 17 were skipped and the two known defects of H01 failed as expected. Coverage is 95.59% of lines and 88.70% of branches. The 156 browser checks, types, lint, format, module boundaries, schemas and the secret scan passed.
+
+For this run SQL Server kept its data files in memory. An earlier full run, before the last two scenarios were added, passed on Docker's disk except for one check whose folder of released schemas was missing. The next two full runs on that disk failed with 18 and 41 timeouts, all on SQL Server and most of them in tests that these fixes do not touch. Docker's disk then needed about 16 ms for each forced write. The tests create a database each and have 5 seconds. Two of the affected files took 80 to 105 seconds with the reviewed code and 107 to 112 seconds with the corrected code, and one of the corrected runs had 2 timeouts. In memory both took 52 seconds. No test or limit was changed.
+
+The independent review of these fixes is outstanding.
 
 ## Evidence still required
 

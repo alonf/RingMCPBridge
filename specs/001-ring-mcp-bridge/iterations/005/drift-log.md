@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 7
-**Resolution rate**: 100% (7/7 resolved)
+**Total drift events**: 8
+**Resolution rate**: 100% (8/8 resolved)
 **Specification drift**: DRIFT-005-01 extends FR-013 to delayed callbacks. DRIFT-005-06 amends US3 and FR-016 for photo size
 
 ## Events
@@ -77,6 +77,13 @@
 - **Requirement citation**: FR-046, FR-012.
 - **Resolution**: The home announces the capability with its own message after `hello_ok`, beside `media_capable`. An older core logs the unknown message and keeps the session. The paired camera, link, event and recovery tests now pass with a new home and the deployed core, apart from the two intended differences in the H01 evidence.
 - **Class closure**: `core-link.test.ts` compares the hello of a home without controls with the exact fields that the deployed core accepts.
+
+### DRIFT-005-08 — The second review found lost presses, and rework needs more than its three points
+
+- **Observed**: Codex reported 14 new findings on `55b7607`. In two of them a press was lost without a trace: when a page of old recordings came first, and when a callback fitted two overlapping recordings. K1 and K10 name both risks, but their tests used one page order and one overlapping pair only.
+- **Requirement citation**: FR-016, FR-018, FR-036, FR-042, SC-002.
+- **Resolution**: All 14 are fixed, each after a failing test. The [evidence](quality/quality-evidence.md#rw--findings-of-the-second-review-and-their-fixes) lists them. The Implementer estimates the rework at 12 points instead of 3, which makes the iteration 66 instead of the approved 57. The plan keeps 57 until the owner decides.
+- **Class closure**: `recovery-completeness.test.ts` now runs both cases through the whole bridge, and both fail on the reviewed code.
 
 <!--
   Every new ### DRIFT-... event includes:
