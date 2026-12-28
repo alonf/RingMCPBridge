@@ -204,7 +204,9 @@ const CLOSED_BY_MARKER = `recovery_pending IS NOT NULL AND (recovery_batch IS NU
 
 /** The late events of a household that the core learned of after their batch was closed. */
 const MISSED_BY_MARKER = `recovery_pending IS NOT NULL AND location_id=@locationId
-  AND recovery_batch IN (SELECT marker_id FROM recovery_marker)`;
+  AND (recovery_batch IN (SELECT marker_id FROM recovery_marker)
+    OR EXISTS (SELECT 1 FROM recovery_marker WHERE completed_at >= event.stored_at
+      AND (event.recovery_batch IS NULL OR completed_at > event.stored_at + ${String(ORPHANED_AFTER_MS)})))`;
 
 /** A recording that began longer ago than this before a window is not looked for in it. */
 const LONGEST_RECORDING_MS = 3_600_000;
@@ -296,8 +298,8 @@ export class EventLog {
   ) {
     const top = session.dialect === "tsql" ? "TOP (201)" : "";
     const limit = session.dialect === "sqlite" ? "LIMIT 201" : "";
-    const isWithin = `e.location_id=@location AND e.kind='motion' AND e.occurred_at<=@end AND (e.occurred_at>=@start
-        OR (e.occurred_at>=@earliest AND ${RECORDING_END[session.dialect]}>=@startText))`;
+    const isWithin = `e.location_id=@location AND e.kind='motion' AND e.occurred_at>=@earliest AND e.occurred_at<=@end
+        AND (e.occurred_at>=@start OR ${RECORDING_END[session.dialect]}>=@startText)`;
     const params = {
       location: locationId,
       start,
@@ -582,8 +584,8 @@ export class EventLog {
   }
 
   /**
-   * Closes the late events of a household that was not known yet when their batch was closed, in
-   * the caller's transaction. Events of a batch that is still open wait for its marker.
+   * Closes the late events of a household that was not known yet when a marker came, in the caller's
+   * transaction: the ones that marker would have closed. The others wait for the next one.
    */
   async finishPlaced(
     session: SqlSession,
