@@ -3,6 +3,7 @@ import {
   RESULT_ACK_CAPABILITY,
   type ExecuteControl,
 } from "./messages/arm-command.ts";
+import { SERVICE_STILL_CAPABILITY } from "./messages/media-request.ts";
 import type { DirectHomeRead } from "./home-media.ts";
 // One connection of Core Link (CP-09, T016): from the first message to the link's close.
 //
@@ -271,14 +272,16 @@ export class HomeSession {
   }
 
   #sendHello(): void {
+    const { executeControl, mediaSource } = this.#context;
+    const capabilities = [
+      ...(executeControl
+        ? [...executeControl.actions, RESULT_ACK_CAPABILITY]
+        : []),
+      ...(mediaSource ? [SERVICE_STILL_CAPABILITY] : []),
+    ];
     const hello: HelloMessage = {
       version: LINK_PROTOCOL_VERSION,
-      ...(this.#context.executeControl && {
-        control_actions: [
-          ...this.#context.executeControl.actions,
-          RESULT_ACK_CAPABILITY,
-        ],
-      }),
+      ...(capabilities.length > 0 && { control_actions: capabilities }),
       key_id: this.#context.keyId,
       connector_version: this.#context.identity.connectorVersion,
       session_id: this.#context.sessionId,

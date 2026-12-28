@@ -1079,3 +1079,9 @@ Read from Ring's public [API documentation](https://developer.amazon.com/docs/ri
 - **Webhook answers.** Ring expects an answer within 5 seconds. It treats 4xx as permanent and does not retry. It retries 5xx and timeouts after 1 second, 5 seconds, 30 seconds, 2 minutes, 10 minutes and 1 hour. That is 7 attempts over about 73 minutes. After that it keeps the event for 72 hours, and a Ring representative can replay it on request. Ten or more failures in a row with 4xx over 24 hours may disable the endpoint.
 - **Repeats.** Ring may deliver the same webhook more than once.
 - **Limits.** 100 requests per second for each partner by default, with `Retry-After` on 429.
+
+Read from the same page on 28 December 2026, for photo sizes:
+
+- **Image download.** The width can be 1 to 1920 pixels and the height 1 to 1080. Ring does not say what it does when the requested shape differs from the camera's, or what it sends when no size is given. 400 means an invalid request.
+- **Camera proportions.** The capabilities have one `video` object with `ratio`, such as `16:9` or `19:21`, and `max_resolution`. Ring gives no axis for the resolution. Its examples, 1080 and 2160 at 16:9, are heights.
+- **Several lenses.** `video` describes one lens. Its `component_id` names that lens, and without it the first component in the list is meant. No page gives the proportions of the other lenses.

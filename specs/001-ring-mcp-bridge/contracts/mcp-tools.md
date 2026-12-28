@@ -372,7 +372,7 @@ Return pending while Ring prepares that same item. On readiness return an authen
 **Photo size (iteration 005).** The tool's input and output do not change. The receiver decides the size:
 
 - An agent gets a photo of at most 1280 px on the longest edge, inline or by link. Every receiver is an agent unless the owner marks it as an external service on the admin page. No tool input or client metadata can set the mark.
-- An external service approved for the camera gets a link to a larger photo, within 1920 by 1080 [P]. If the home connector does not support this, the link leads to the photo that agents get.
+- An external service approved for the camera gets a link to a larger photo, within 1920 by 1080, the largest that Ring documents. If the home connector does not support this, the link leads to the photo that agents get.
 - Inline images never exceed 1280 px, even when a service shares with itself. It then gets only the link.
 - The bridge reads a photo's size from the file at each delivery. If Ring returned a larger photo than requested, or the size cannot be read, an agent is refused.
 

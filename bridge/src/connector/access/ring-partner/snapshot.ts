@@ -1,7 +1,10 @@
 import { mediaLocation } from "./media-location.ts";
 import { z } from "zod";
+import { stillSizes } from "./still-size.ts";
+import type { StillSize } from "./still-size.ts";
 
 const DAY_MS = 86_400_000;
+export const HTTP_BAD_REQUEST = 400;
 const MAX_BYTES = 8 * 1024 * 1024;
 export const capabilities = z.object({
   data: z.object({
@@ -18,9 +21,18 @@ export const capabilities = z.object({
             .min(1),
         })
         .optional(),
+      // Only a hint for the still's size. An unexpected shape must not fail a request.
+      video: z.unknown().optional(),
     }),
   }),
 });
+type Capabilities = z.infer<typeof capabilities>["data"]["attributes"];
+
+/** What `stillSizes` needs from a camera's capabilities. */
+export function describedVideo({ video, components }: Capabilities) {
+  const firstLens = components?.items[0]?.component_id;
+  return { video, ...(firstLens !== undefined && { firstLens }) };
+}
 
 export interface Snapshot {
   jpeg: Buffer;
@@ -99,26 +111,33 @@ export async function downloadSnapshot(
   };
   const info = await request(deviceUrl + "/capabilities", { headers });
   checkStatus(info.status, "reading camera capabilities");
-  const { components } = capabilities.parse(await info.json()).data.attributes;
+  const camera = capabilities.parse(await info.json()).data.attributes;
+  const { components } = camera;
   const lens = components?.items.find((item) => item.component_type === "lens");
   if (components && !lens)
     throw new SnapshotError(
       "Ring did not identify a camera lens for this device.",
     );
-  const result = await request(deviceUrl + "/media/image/download", {
-    method: "POST",
-    headers,
-    body: JSON.stringify({
-      type: "latest_in_range",
-      start_timestamp: start,
-      end_timestamp: end,
-      image_options: {
-        format: "jpeg",
-        resolution: { width: 1280, height: 720 },
-      },
-      ...(lens && { components: [{ component_id: lens.component_id }] }),
-    }),
-  });
+  const ask = (resolution: StillSize | undefined) =>
+    request(deviceUrl + "/media/image/download", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        type: "latest_in_range",
+        start_timestamp: start,
+        end_timestamp: end,
+        image_options: { format: "jpeg", resolution },
+        ...(lens && { components: [{ component_id: lens.component_id }] }),
+      }),
+    });
+  const [size, smaller] = stillSizes(
+    describedVideo(camera),
+    lens?.component_id,
+    "agent",
+  );
+  let result = await ask(size);
+  if (result.status === HTTP_BAD_REQUEST && smaller)
+    result = await ask(smaller);
   checkStatus(result.status, "requesting a snapshot");
   let media = result;
   if (result.status === 303) {

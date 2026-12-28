@@ -553,6 +553,38 @@ describe("the admin page end to end", () => {
   );
 });
 
+it("lets the owner mark a media receiver as an external service, with a typed confirmation (K17)", async () => {
+  const receiver = { ...OTHER_AGENT, scopes: ["read", "media"] };
+  const core = await startTestCore(cleanups, { agents: [receiver] });
+  const cookie = await signIn(core);
+  const save = async (fields: Record<string, string>) => {
+    const answer = await fetch(core.url + "/admin/connections", {
+      method: "POST",
+      headers: { cookie, origin: core.url },
+      body: new URLSearchParams({
+        operation: "service",
+        client: receiver.client_id,
+        form_token: field(await page(core, cookie), "form_token"),
+        ...fields,
+      }),
+      redirect: "manual",
+    });
+    return answer.status;
+  };
+  const isService = async () =>
+    (await core.running.core.settings.agent(receiver.client_id, never()))
+      ?.externalService === true;
+
+  expect(await page(core, cookie)).toContain("Agent: up to 1280 pixels");
+  expect(await save({ enabled: "yes", confirmation: "yes" })).toBe(403);
+  expect(await isService()).toBe(false);
+  expect(await save({ enabled: "yes", confirmation: "SAVE" })).toBe(303);
+  expect(await isService()).toBe(true);
+  expect(await page(core, cookie)).toContain("External service: larger photos");
+  expect(await save({ confirmation: "SAVE" })).toBe(303);
+  expect(await isService()).toBe(false);
+}, 30000);
+
 it("rechecks listed access on an existing grant and requires fresh typed confirmation for revoke one or all", async () => {
   const core = await startTestCore(cleanups, {
     agents: [

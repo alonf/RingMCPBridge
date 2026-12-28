@@ -67,6 +67,8 @@ export interface AgentSeed {
 /** A listed agent. Its scopes come in the order `read`, `media`, `control`, each once. */
 export interface ListedAgent extends AgentSeed {
   readonly controlDisabled?: true;
+  /** The owner marked it as an external service, which may get larger event photos (FR-016). */
+  readonly externalService?: true;
   /** When the owner revoked it (FR-031). A revoked agent may not link. */
   readonly revoked_at?: number;
   readonly last_seen_at?: number;
@@ -136,9 +138,11 @@ export interface SettingsStoreOptions {
 
 const SELECT_AGENT_IDS = "SELECT client_id FROM agent ORDER BY client_id";
 const SELECT_AGENT =
-  "SELECT client_id, platform, scopes, redirect_uris, revoked_at, last_seen_at, control_disabled_at FROM agent WHERE client_id = @client_id";
+  "SELECT client_id, platform, scopes, redirect_uris, revoked_at, last_seen_at, control_disabled_at, external_service_at FROM agent WHERE client_id = @client_id";
 const SELECT_AGENTS =
-  "SELECT client_id, platform, scopes, redirect_uris, revoked_at, last_seen_at, control_disabled_at FROM agent ORDER BY client_id";
+  "SELECT client_id, platform, scopes, redirect_uris, revoked_at, last_seen_at, control_disabled_at, external_service_at FROM agent ORDER BY client_id";
+const CLEAR_SERVICE =
+  "UPDATE agent SET external_service_at = NULL WHERE client_id = @id";
 const DELETE_AGENT = "DELETE FROM agent WHERE client_id = @client_id";
 const SELECT_KEY =
   "SELECT status, public_key FROM connector WHERE key_id = @key_id";
@@ -182,6 +186,7 @@ const AGENT_ROW = z.object({
   revoked_at: storedTime.nullable(),
   last_seen_at: storedTime.nullable(),
   control_disabled_at: storedTime.nullable(),
+  external_service_at: storedTime.nullable(),
 });
 
 const KEY_ROW = z.object({
@@ -257,8 +262,10 @@ export class SettingsStore {
             .filter((seed) => !seed.scopes.includes("media"))
             .map((seed) => seed.client_id),
         ]);
-        for (const id of lostMedia)
+        for (const id of lostMedia) {
           await withdrawReceiverIn(session, id, this.#clock.now(), signal);
+          await session.run(statement(CLEAR_SERVICE, { id }), signal);
+        }
         for (const clientId of removed) {
           await session.run(
             statement(DELETE_AGENT, { client_id: clientId }),
@@ -273,7 +280,7 @@ export class SettingsStore {
   /** Owner overrides persist across reseeding but cannot grant scopes outside the listing. */
   async manageAccess(
     change:
-      | { kind: "control"; client: string; enabled: boolean }
+      | { kind: "control" | "service"; client: string; enabled: boolean }
       | { kind: "revoke"; client: string }
       | { kind: "all" },
     signal: AbortSignal,
@@ -305,12 +312,21 @@ export class SettingsStore {
             ),
             signal,
           );
+        } else if (change.kind === "service") {
+          if (!target.scopes.includes("media")) return false;
+          await tx.run(
+            statement(
+              "UPDATE agent SET external_service_at=@time WHERE client_id=@id",
+              { time: change.enabled ? now : null, id },
+            ),
+            signal,
+          );
         } else {
           await tx.run(
-            statement("UPDATE agent SET revoked_at=@now WHERE client_id=@id", {
-              now,
-              id,
-            }),
+            statement(
+              "UPDATE agent SET revoked_at=@now, external_service_at=NULL WHERE client_id=@id",
+              { now, id },
+            ),
             signal,
           );
           await withdrawReceiverIn(tx, id, now, signal);
@@ -322,12 +338,7 @@ export class SettingsStore {
             ts: now,
             subject: "owner",
             client: id,
-            action:
-              change.kind === "control"
-                ? change.enabled
-                  ? "control_enabled"
-                  : "control_disabled"
-                : "revoke",
+            action: accessAction(change),
           },
           signal,
         );
@@ -743,6 +754,18 @@ function checkPercent(percent: number): void {
   }
 }
 
+type AccessChange = Parameters<SettingsStore["manageAccess"]>[0];
+
+function accessAction(change: AccessChange): string {
+  if (change.kind === "control")
+    return change.enabled ? "control_enabled" : "control_disabled";
+  if (change.kind === "service")
+    return change.enabled
+      ? "external_service_marked"
+      : "external_service_unmarked";
+  return "revoke";
+}
+
 function agentValues(seed: AgentSeed): SqlParams {
   return {
     client_id: seed.client_id,
@@ -765,6 +788,9 @@ function agentOf(row: SqlRow): ListedAgent {
         : agent.scopes.filter((s) => s !== "control"),
     ...(agent.control_disabled_at !== null &&
       agent.scopes.includes("control") && { controlDisabled: true as const }),
+    ...(agent.external_service_at !== null && {
+      externalService: true as const,
+    }),
     redirect_uris: agent.redirect_uris,
     ...(agent.revoked_at === null ? {} : { revoked_at: agent.revoked_at }),
     ...(agent.last_seen_at === null

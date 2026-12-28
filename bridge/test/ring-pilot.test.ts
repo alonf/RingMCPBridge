@@ -16,6 +16,7 @@ import type { Cleanups } from "./host/core-fixture.ts";
 import { verifyEventHandoff } from "./scenarios/event-handoff-scenario.ts";
 import { runEventProbe } from "../dev/ring-pilot/probe-command.ts";
 import { recordingEventId } from "../src/connector/engines/normalize/index.ts";
+import { photoOfSize } from "./support/index.ts";
 
 const START = 1_800_000_000_000;
 const SIGNING = "synthetic test key";
@@ -812,7 +813,7 @@ describe("post-link event media pilot", () => {
           },
         });
       if (path.endsWith("/image/download"))
-        return new Response(Uint8Array.from([255, 216, 1, 255, 217]), {
+        return new Response(Uint8Array.from(photoOfSize(1280, 720)), {
           headers: {
             "content-type": "image/jpeg",
             "x-media-timestamp": String(capturedAt + photoOffset),

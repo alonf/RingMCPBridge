@@ -22,6 +22,7 @@ import { MediaTransfer } from "./media-transfer.ts";
 import {
   armResult,
   RESULT_ACK_CAPABILITY,
+  SERVICE_STILL_CAPABILITY,
 } from "../../../connector/clients/core-link/messages/index.ts";
 import { ArmCalls } from "./arm-calls.ts";
 import type {
@@ -288,6 +289,11 @@ export class CoreSession {
   get mediaCapable() {
     return this.isOpen && this.#media.capable;
   }
+  get serviceStillCapable() {
+    return (
+      this.mediaCapable && this.#armActions.includes(SERVICE_STILL_CAPABILITY)
+    );
+  }
   async #activeKey() {
     const keyId = this.keyId;
     if (!this.isOpen || !keyId) return false;
@@ -309,6 +315,8 @@ export class CoreSession {
   }
   readonly mediaSource: EventMediaSource = async (key, signal) => {
     if (!(await this.#activeKey())) return { status: "missing" };
+    // The home was replaced by an older one since the caller chose. The next try chooses again.
+    if (key.variant && !this.serviceStillCapable) return { status: "pending" };
     const result = await this.#media.request(
       key,
       AbortSignal.any([signal, this.#signal]),

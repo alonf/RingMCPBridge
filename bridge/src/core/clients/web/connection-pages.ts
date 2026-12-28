@@ -37,6 +37,40 @@ function revoke(token: string, agent?: Agent) {
     </form>
   </details>`;
 }
+/** The owner's mark for a receiver that is not an agent (FR-016, K17). */
+function photoSize(token: string, agent: Agent) {
+  return html`<details>
+    <summary>Change photo size</summary>
+    <p>
+      Mark this connection only if it is an external service, such as face
+      recognition. It then receives larger event photos from the cameras you
+      approved for it. Agents receive at most 1280 pixels.
+    </p>
+    <form action="/admin/connections" method="post">
+      ${clientFields(token, agent.client_id)}<input
+        type="hidden"
+        name="operation"
+        value="service"
+      />
+      <label class="check"
+        ><input
+          type="checkbox"
+          name="enabled"
+          value="yes"
+          ${agent.externalService ? "checked" : ""}
+        />
+        External service</label
+      >
+      <label
+        >Type <strong>SAVE</strong> to confirm<input
+          name="confirmation"
+          autocomplete="off"
+          required
+      /></label>
+      <button type="submit">Save photo size</button>
+    </form>
+  </details>`;
+}
 export function connectionCards(
   agents: readonly Agent[],
   token: string,
@@ -88,6 +122,10 @@ export function connectionCards(
             <dd>
               ${control && lights ? "Control grant and confirmation required" : "Unavailable"}
             </dd>
+            <dt>Event photos</dt>
+            <dd>
+              ${revoked || !agent.scopes.includes("media") ? "Unavailable" : agent.externalService ? "External service: larger photos from approved cameras" : "Agent: up to 1280 pixels"}
+            </dd>
             <dt>Disarm</dt>
             <dd>${reason}</dd>
           </dl>
@@ -125,6 +163,7 @@ export function connectionCards(
                   </p>`
                 : ""
           }
+          ${!revoked && fresh && agent.scopes.includes("media") ? photoSize(token, agent) : ""}
           ${!revoked && fresh ? revoke(token, agent) : ""}
         </article>`;
       })}

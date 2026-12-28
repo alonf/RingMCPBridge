@@ -23,6 +23,19 @@ interface Incoming {
   item?: { bytes: Buffer; capturedAt: number };
 }
 
+/** Named one by one: an older home drops a request with a field it does not know. */
+function mediaFields(key: Parameters<EventMediaSource>[0]) {
+  const { householdId, cameraId, eventId, kind, hasSound, variant } = key;
+  return {
+    householdId,
+    cameraId,
+    eventId,
+    kind,
+    hasSound,
+    ...(variant && { variant }),
+  };
+}
+
 /** Frames are admitted only after the session proves its key. No partial buffer leaves this session. */
 export class MediaTransfer {
   directCapable = false;
@@ -64,7 +77,10 @@ export class MediaTransfer {
     try {
       void this.link.send({
         type: "read" in key ? "direct_read" : "media_request",
-        body: { requestId: id, ...key },
+        body:
+          "read" in key
+            ? { requestId: id, read: key.read }
+            : { requestId: id, ...mediaFields(key) },
       });
       return await wait.promise;
     } finally {

@@ -49,3 +49,4 @@ export {
   driveFor,
   driveUntil,
 } from "./drive-clock.ts";
+export { photoOfSize } from "./synthetic-photo.ts";

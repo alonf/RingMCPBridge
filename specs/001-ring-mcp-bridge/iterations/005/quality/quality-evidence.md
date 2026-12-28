@@ -87,11 +87,41 @@ Each summary is also compared with the late events between its bounds: count, fi
 | K16 | `paired-doorbell-recovery`: the unpaired doorbell control. `all-in-one-recovery`: "has a press from while it was stopped in its event log once, late, with one summary" |
 | K18 | `recording-journal.test.ts`: "keeps both presses when a recording's start moves back over an earlier press" |
 
-K17 belongs to P02 and I01.
+K17 belongs to P02 and I01. Its tests are listed [below](#i01--photos-in-the-cameras-own-proportions).
 
 **Can these tests fail?** On the unfixed revision `34510cd` all seven D01 controls fail. On the fixed code, four rules were disabled one at a time in a copy: sending kept callbacks again, the scans after a reconnect, the 3-minute hold and the report of an unclear match. Each time, the scenario for that rule failed.
 
 **Full suite with these tests:** 2030 passed, 209 skipped. Coverage is 94.87% of lines and 88.14% of branches. The gate is 90% and 85%.
+
+## I01 — Photos in the camera's own proportions
+
+Run on 28 December 2026 with a simulated Ring that draws a circle and one-pixel lines at the requested size. The receiver decodes each photo it downloads. The scenario is [`still-images.test.ts`](../../../../../bridge/test/scenarios/still-images.test.ts), with 11 tests. It uses the real core, home and link.
+
+| Camera | Agent receives | Approved external service receives |
+| --- | --- | --- |
+| 1:1 | 1080 by 1080 | 1080 by 1080 |
+| 16:9 | 1280 by 720 | 1920 by 1080 |
+| 4:3 | 1280 by 960 | 1440 by 1080 |
+| No ratio stated | 1280 by 720 | 1280 by 720 |
+
+The circle is round in every photo. At 16:9 the service's photo keeps more than twice the contrast of the fine lines that the agent's photo keeps. The agent gets the same bytes inline and by link. The service gets a link only.
+
+| Boundary | Test |
+| --- | --- |
+| Ring answers 400 | `still-images`: "is asked once more, smaller and in the same shape, after Ring refuses the size". 1080 by 1080 becomes 720 by 720. |
+| Ring ignores the requested size (K17) | `still-images`: "never reaches an agent, fresh or from the cache" and "reaches the service by link only, and an agent cannot open that link" |
+| The owner removes the mark (K17) | `still-images`: "stops reaching the service when the owner removes its mark, although its grant is valid" |
+| Unapproved service, another camera, withdrawn approval | `still-images`: "ends the service's access to a camera with its approval, and an older grant stays invalid after a new one" |
+| Home without the new capability | `still-images`: "gives the service the agents' photo while the home is older, and the larger one after its upgrade" |
+| Only the owner sets the mark | `admin-page.test.ts` and `settings-store.test.ts`: the tests marked K17 |
+| Ratio of the selected lens, lower resolution hint | `still-size.test.ts` |
+| Byte limit | `event-media.test.ts` (core): "bounds a read from an oversized item created before the byte limit". `direct-media-size.test.ts` |
+
+**Can these tests fail?** Six protections were disabled one at a time in a copy: the size check when a photo is shared, the same check at download, the rule that a service gets no inline photo, the separate cache key, the camera's proportions and the retry after 400. Each time at least one test in `still-images` failed.
+
+**Checks:** the full suite passed with 2081 tests, 210 skipped and the two known defects of H01 failing as expected. Coverage is 94.93% of lines and 88.28% of branches. Types, lint, format, dependency rules, published schemas and the secret scan passed.
+
+**Not shown.** Ring's documentation does not say what Ring does when the requested shape differs from the camera's. Whether real photos arrive undistorted, and with more detail at the larger size, needs a live request that the owner authorizes separately.
 
 ## Evidence still required
 

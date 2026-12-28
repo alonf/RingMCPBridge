@@ -1,6 +1,13 @@
 import { mediaLocation } from "./media-location.ts";
 import { z } from "zod";
-import { capabilities, readJpeg } from "./snapshot.ts";
+import {
+  capabilities,
+  describedVideo,
+  HTTP_BAD_REQUEST,
+  readJpeg,
+} from "./snapshot.ts";
+import { stillSizes } from "./still-size.ts";
+import type { StillSize, StillVariant } from "./still-size.ts";
 import { clipDurationMs } from "./clip-timing.ts";
 import { historyRow } from "./recording-history.ts";
 import { recordingEventId } from "../../engines/normalize/index.ts";
@@ -62,6 +69,8 @@ function mediaStatus(
 export interface MediaSelection {
   kind: "frame" | "clip";
   hasSound: boolean;
+  /** For a still: who it is for. An agent by default. */
+  variant?: StillVariant;
   signal: AbortSignal;
 }
 interface EventWindow {
@@ -69,6 +78,8 @@ interface EventWindow {
   deviceUrl: string;
   headers: Record<string, string>;
   components: { component_id: string }[] | undefined;
+  /** The sizes still to ask for. The first is dropped when Ring refuses it. */
+  stills: readonly StillSize[];
   start: number;
   end: number;
   clipDurationMs: number;
@@ -90,7 +101,7 @@ async function fetchItem(
         end_timestamp: end - 1,
         image_options: {
           format: "jpeg",
-          resolution: { width: 1280, height: 720 },
+          resolution: window.stills[0],
         },
       }
     : {
@@ -105,6 +116,14 @@ async function fetchItem(
       headers,
       body: JSON.stringify({ ...body, components }),
     });
+    if (
+      photo &&
+      response.status === HTTP_BAD_REQUEST &&
+      window.stills.length > 1
+    ) {
+      window.stills = window.stills.slice(1);
+      return await fetchItem("image", window, request, send);
+    }
     if (response.status === 303 || response.status === 301) {
       const target = mediaLocation(response.headers.get("location"));
       if (!target)
@@ -248,7 +267,8 @@ export async function downloadEventWindow(
     throw new EventProbeError(
       "Ring capabilities returned HTTP " + String(info.status) + ".",
     );
-  const { components } = capabilities.parse(await info.json()).data.attributes;
+  const camera = capabilities.parse(await info.json()).data.attributes;
+  const { components } = camera;
   const lenses = components?.items.filter(
     (c) =>
       c.component_type === "lens" &&
@@ -268,6 +288,11 @@ export async function downloadEventWindow(
     deviceUrl,
     headers,
     components: selected,
+    stills: stillSizes(
+      describedVideo(camera),
+      selected?.[0]?.component_id,
+      selection?.variant ?? "agent",
+    ),
     start,
     end,
     clipDurationMs: end - start,

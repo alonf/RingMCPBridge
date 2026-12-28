@@ -1,6 +1,8 @@
 import { z } from "zod";
 
 const id = z.string().min(1).max(256);
+/** In the capability list of `hello`: this home can fetch the larger still for a service. */
+export const SERVICE_STILL_CAPABILITY = "service_still_v1";
 export const mediaRequest = z.strictObject({
   requestId: z.uuid(),
   householdId: id,
@@ -8,6 +10,8 @@ export const mediaRequest = z.strictObject({
   eventId: id,
   kind: z.enum(["frame", "clip"]),
   hasSound: z.boolean(),
+  /** Only sent to a home with `SERVICE_STILL_CAPABILITY`. An older one drops the request. */
+  variant: z.literal("service").optional(),
 });
 export const directRead = z.discriminatedUnion("operation", [
   z.strictObject({

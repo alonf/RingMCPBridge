@@ -197,6 +197,7 @@ const EXPECTED_TABLES: Readonly<
     ["revoked_at", false],
     ["last_seen_at", false],
     ["control_disabled_at", false],
+    ["external_service_at", false],
   ],
   connector: [
     ["key_id", true],

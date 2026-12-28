@@ -142,6 +142,37 @@ describeStoreMatrix("Settings", (store) => {
       await layer.close();
     }
   });
+  it("keeps the owner's mark of an external service across reseeding, and ends it with its media access (K17)", async () => {
+    const { settings, layer } = await setUp();
+    const receiver = { ...CHAT_AGENT, scopes: ["read", "media"] as const };
+    const isService = async () =>
+      (await settings.agent(receiver.client_id, never()))?.externalService ===
+      true;
+    const mark = (client: string, enabled = true) =>
+      settings.manageAccess({ kind: "service", client, enabled }, never());
+    try {
+      await settings.seedAgents([receiver, RELAY], never());
+      expect(await isService()).toBe(false);
+      expect(await mark(RELAY.client_id)).toBe(false);
+      expect(await mark(receiver.client_id)).toBe(true);
+      await settings.seedAgents([receiver, RELAY], never());
+      expect(await isService()).toBe(true);
+      expect(await mark(receiver.client_id, false)).toBe(true);
+      expect(await isService()).toBe(false);
+
+      await mark(receiver.client_id);
+      await settings.seedAgents([CHAT_AGENT, RELAY], never());
+      await settings.seedAgents([receiver, RELAY], never());
+      expect(await isService()).toBe(false);
+
+      await mark(receiver.client_id);
+      const revoke = { kind: "revoke", client: receiver.client_id } as const;
+      expect(await settings.manageAccess(revoke, never())).toBe(true);
+      expect(await isService()).toBe(false);
+    } finally {
+      await layer.close();
+    }
+  });
   it("lists the configured agents, each scope once in a fixed order", async () => {
     const { settings } = await setUp();
 

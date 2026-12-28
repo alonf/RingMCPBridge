@@ -272,6 +272,9 @@ export async function startCoreService(
       direct: (read, signal) =>
         core.links.pairedSession?.directRead(read, signal) ??
         Promise.resolve({ status: "unavailable", code: "HOME_OFFLINE" }),
+      canFetchServiceStill: () =>
+        resources.eventMediaSource === undefined &&
+        core.links.pairedSession?.serviceStillCapable === true,
       locateEvent: async (id, signal) => {
         const row = await store.get(
           {

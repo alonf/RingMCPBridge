@@ -68,8 +68,8 @@
 - **Observed**: FR-016 limited every photo to 1280 pixels, and the bridge asked Ring for 1280 by 720 whatever the camera. Draft PR #2 reports that a square doorbell picture arrives flattened, with too little detail for face recognition in an external service.
 - **Requirement citation**: FR-016, FR-018, FR-020, FR-047.
 - **Owner's decisions**: On 27 December 2026 the owner chose design option B for recovery. The [conditional image amendment](design-analysis.md#conditional-still-image-amendment) in the same analysis stayed open. On 28 December the owner decided it: "I'd like to have it, since it will solve the KnownFaces issue". The owner then chose the reduced scope that includes it and approved 57 points with `before-implement`.
-- **Resolution**: US3, FR-016, the tool and link contracts and the data model are amended. The owner marks a receiver as an external service. This closes K17, which found that nothing separated an agent from a service. The link capability, the mark's name and the 1920 by 1080 limit are proposed values for the reviewer.
-- **Class closure**: NONE — I01 adds the tests that fail when an agent receives a larger photo.
+- **Resolution**: US3, FR-016, the tool and link contracts and the data model are amended. The owner marks a receiver as an external service. This closes K17, which found that nothing separated an agent from a service. The link capability and the mark's name are proposed values for the reviewer. Ring's documentation gives the 1920 by 1080 limit.
+- **Class closure**: `bridge/test/scenarios/still-images.test.ts` fails when an agent receives a larger photo or a circle is not round.
 
 <!--
   Every new ### DRIFT-... event includes:

@@ -143,7 +143,12 @@ export async function startPartnerWebhook(
         linkedAt,
         clock.now(),
         undefined,
-        { kind: request.kind, hasSound: request.hasSound, signal },
+        {
+          kind: request.kind,
+          hasSound: request.hasSound,
+          ...(request.variant && { variant: request.variant }),
+          signal,
+        },
       );
       const item = request.kind === "frame" ? result.photo : result.clip;
       // The saved reference was found by the event's own ID, which its content must match.

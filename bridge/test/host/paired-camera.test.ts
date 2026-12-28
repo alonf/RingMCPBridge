@@ -27,7 +27,7 @@ import {
 import { linkTestHome } from "./link-test-home.ts";
 import { OTHER_AGENT } from "./core-fixture.ts";
 import { linkAgent } from "./link-agent.ts";
-import { connectOverHttp } from "../support/index.ts";
+import { connectOverHttp, photoOfSize } from "../support/index.ts";
 import {
   clipTool,
   getEventsTool,
@@ -84,11 +84,7 @@ it("commits one signed detection in the paired household and forgets its private
   const sample = process.env.RING_PILOT_EVENT_DIRECTORY;
   const photo = sample
     ? await readFile(join(sample, "event.jpg"))
-    : Buffer.concat([
-        Buffer.from([255, 216]),
-        Buffer.alloc(98_000),
-        Buffer.from([255, 217]),
-      ]);
+    : photoOfSize(1280, 720, 98_000);
   if (!sample)
     execFileSync("ffmpeg", [
       "-v",

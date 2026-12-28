@@ -254,7 +254,7 @@ export async function cameraSettings(
                     >
                     ${name !== id ? html`<small>${id}</small>` : ""}
                     <small class="${reason ? "as-of" : "tone-ok"}"
-                      >${reason ? "Blocked · " + reason : "Allowed · Photos and clips"}</small
+                      >${reason ? "Blocked · " + reason : agent?.externalService ? "Allowed · Larger photos and clips" : "Allowed · Photos and clips"}</small
                     >
                   </div>`;
                 })}

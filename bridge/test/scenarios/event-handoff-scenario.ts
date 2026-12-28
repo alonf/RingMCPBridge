@@ -17,7 +17,7 @@ import { recordingEventId } from "../../src/connector/engines/normalize/index.ts
 import { MediaPermissions } from "../../src/core/access/settings/index.ts";
 import { SystemClock } from "../../src/utilities/clock/index.ts";
 import { openSqliteQueryLayer } from "../../src/utilities/query-layer/index.ts";
-import { connectOverHttp } from "../support/index.ts";
+import { connectOverHttp, photoOfSize } from "../support/index.ts";
 import { startTestCore } from "../host/core-fixture.ts";
 import type { Cleanups } from "../host/core-fixture.ts";
 import { linkAgent } from "../host/link-agent.ts";
@@ -51,7 +51,7 @@ async function sample(directory?: string) {
       device: "sample-camera",
       event: "sample-event",
       kind: "motion",
-      frame: Buffer.alloc(700_000, 0x41),
+      frame: photoOfSize(1280, 720, 700_000),
       clip: Buffer.from("sample clip"),
       photoAt: now,
       eventAt: now,

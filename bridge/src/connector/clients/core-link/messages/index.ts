@@ -13,6 +13,7 @@ export {
   type DirectRead,
   mediaRequest,
   mediaCancel,
+  SERVICE_STILL_CAPABILITY,
   type MediaRequest,
 } from "./media-request.ts";
 

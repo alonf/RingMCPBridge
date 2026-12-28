@@ -284,12 +284,13 @@ export class EventMedia {
   async find(
     key: Omit<EventMediaKey, "capturedAt">,
     signal: AbortSignal,
+    representation?: string,
   ): Promise<MediaItem | undefined> {
     const row = await this.#store.get(
       {
         sql: "SELECT * FROM media WHERE cache_key=@key AND status IN ('pending','ready') AND expires_at>@now",
         params: {
-          key: cacheKey(key),
+          key: cacheKey(key, representation),
           now: this.#clock.now(),
         },
       },

@@ -546,7 +546,7 @@ export class Web {
     const checked = await this.#sessionForm(
       context,
       SESSION_FORM.extend({
-        operation: z.enum(["control", "revoke", "all"]),
+        operation: z.enum(["control", "service", "revoke", "all"]),
         client: z.string().max(400),
         confirmation: z.string().max(16),
         enabled: z.literal("yes").optional(),
@@ -554,16 +554,21 @@ export class Web {
     );
     if (checked instanceof Response) return checked;
     const { form, session } = checked;
-    const phrase = { control: "SAVE", revoke: "REVOKE", all: "REVOKE ALL" }[
-      form.operation
-    ];
+    const phrase = {
+      control: "SAVE",
+      service: "SAVE",
+      revoke: "REVOKE",
+      all: "REVOKE ALL",
+    }[form.operation];
+    const isRevocation =
+      form.operation === "revoke" || form.operation === "all";
     if (
       !session.subject ||
       !this.#fresh(session) ||
       !this.#dependencies.serving() ||
       form.confirmation !== phrase ||
       (form.operation === "all") !== (form.client === "") ||
-      (form.operation !== "control" && form.enabled !== undefined)
+      (isRevocation && form.enabled !== undefined)
     )
       return this.#refuse(
         context,
@@ -575,7 +580,7 @@ export class Web {
         : form.operation === "revoke"
           ? { kind: "revoke" as const, client: form.client }
           : {
-              kind: "control" as const,
+              kind: form.operation,
               client: form.client,
               enabled: form.enabled === "yes",
             };
