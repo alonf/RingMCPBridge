@@ -38,7 +38,7 @@ Goal: an approved service such as KnownFaces receives event stills in the camera
 
 ## Dependencies and acceptance
 
-1. The first RV checkpoint and the owner's before-implement approval come before any product code.
+1. The first RV checkpoint and the owner's before-implement approval come before any product code. The hazards K1 to K11 in the [hardening gate](iterations/005/quality/hardening-gate.md) belong to the acceptance of the tasks they name.
 2. P01, then D01, R01, R02 and V03 in that order. The failing D01 results are committed before R01 changes any product file.
 3. P01 and P02 edit the same contract files, so they run one after the other. I01 needs both P02 and V03.
 4. H01 may run alongside D01 and R01, because it only adds tests under other folders. V02 reads existing records and may run at any time. V03, H01, V02 and RW take turns writing the quality evidence file.
