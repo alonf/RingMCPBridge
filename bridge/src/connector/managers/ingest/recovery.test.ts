@@ -650,6 +650,53 @@ describe("a recovery pass", () => {
   });
 });
 
+describe("a pairing that comes into force while the home knows the camera", () => {
+  const from = (at: number) => [{ ...PAIR, activeFrom: formatUtc(at) }];
+  /** A new process with these pairs. Gives the times of the presses its first pass sends. */
+  async function restartWith(next: typeof pairs): Promise<unknown[]> {
+    pairs = next;
+    recovery = open();
+    recovery.sessionOpened();
+    await recovery.runIfDue(signal);
+    return (await sent()).events.map(({ body }) => body.occurred_at);
+  }
+  const pressAt = (at: number) => {
+    recordings.ding = listed(recording("r" + String(at), at));
+  };
+
+  it.each([
+    ["new", [[]]],
+    ["restored", [[PAIR], []]],
+    ["moved back from a later start", [[PAIR], from(START + 5 * HOUR)]],
+  ])(
+    "leaves a press from before that to the community history: %s",
+    async (_title, before) => {
+      for (const next of before) expect(await restartWith(next)).toEqual([]);
+      // Its community copy was told while no pairing was in force.
+      pressAt(START + 5 * MINUTE);
+      await clock.advance(10 * MINUTE);
+      expect(await restartWith([PAIR])).toEqual([]);
+      await clock.advance(5 * MINUTE);
+      pressAt(START + 12 * MINUTE);
+      const found = [formatUtc(START + 12 * MINUTE)];
+      expect(await restartWith([PAIR])).toEqual(found);
+    },
+  );
+
+  it("still recovers from before the start of a home that has always had the pairing", async () => {
+    pressAt(START - HOUR);
+    expect(await restartWith([PAIR])).toEqual([formatUtc(START - HOUR)]);
+  });
+
+  it("keeps recovering across a new start time that was already past", async () => {
+    expect(await restartWith([PAIR])).toEqual([]);
+    pressAt(START + 5 * MINUTE);
+    await clock.advance(10 * MINUTE);
+    const found = [formatUtc(START + 5 * MINUTE)];
+    expect(await restartWith(from(START - HOUR))).toEqual(found);
+  });
+});
+
 describe("a camera that cannot be used for a while", () => {
   it("loses no press while the home's inventory lacks it", async () => {
     recordings.ding = listed(recording("r1", START - HOUR));

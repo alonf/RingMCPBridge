@@ -238,11 +238,13 @@ describe("the official history reader", () => {
           row("a", 300_000, { sub_type: "human", component_ids: ["lens"] }),
           row("b", 200_000, { sub_type: 4, component_ids: ["one", "two"] }),
           row("c", 150_000, { sub_type: "" }),
+          row("d", 120_000, { component_ids: [""] }),
         ],
       },
     });
     expect((await found).recordings).toMatchObject([
       { subType: "human", lens: "lens" },
+      { subType: undefined, lens: undefined },
       { subType: undefined, lens: undefined },
       { subType: undefined, lens: undefined },
     ]);

@@ -1945,6 +1945,110 @@ describe("Ingest: the catch-up", () => {
     },
   );
 
+  // DRIFT-002-17: Ring keeps one ID for a doorbell's whole visit.
+  it.each(["live", "history"])(
+    "tells a press that Ring lists late under the ID of a person told from %s",
+    async (source) => {
+      const home = { store: await openStore(), history: new FakeHistory() };
+      await home.store.startCatchup(START - 3 * hour, signal);
+      const person = entry("visit", START - 10 * 60_000, { person: true });
+      if (source === "live") {
+        const ingest = catchUpIngest(home.store, home.history);
+        ingest.pushReceived({
+          device_id: "42",
+          location_id: "loc-1",
+          device_type: "doorbell",
+          payload: {
+            android_config: { category: "com.ring.pn.live-event.motion" },
+            analytics: { triggered_at: person.occurred_at },
+            data: { event: { ding: { id: "visit", subtype: "human" } } },
+          },
+        });
+        await ingest.flush();
+        await ingest.stop();
+      } else home.history.entries = [person];
+      expect(await runWith({}, home)).toEqual(["visit-p"]);
+      await clock.advance(60_000);
+      const press = entry("visit", START - 9 * 60_000, { kind: "ding" });
+      home.history.entries = [person, press];
+      expect(await runWith({}, home)).toEqual(["visit-d"]);
+    },
+  );
+
+  describe("the reads between two regular ones", () => {
+    const minute = 60_000;
+    const eventRules = [
+      {
+        location_id: "loc-1",
+        camera_id: "42",
+        kind: "motion",
+        action: "store_only",
+      },
+    ] satisfies IngestOptions["eventRules"];
+    let store: OutboxStore;
+    let history: FakeHistory;
+    beforeEach(async () => {
+      store = await openStore();
+      history = new FakeHistory();
+      await store.startCatchup(START - hour, signal);
+    });
+    async function openHome(changes: Partial<IngestOptions> = {}) {
+      const slot = new LinkSlot();
+      const logger = new Logger({
+        sink: () => undefined,
+        now: () => 0,
+        minLevel: "debug",
+      });
+      slot.put(createLinkPair(logger).dialer);
+      const ingest = catchUpIngest(store, history, false, slot, changes);
+      await ingest.sessionOpened("session", signal);
+      return ingest;
+    }
+    /** Runs the scheduler's check each minute and gives the events it sent. */
+    async function ticks(ingest: Ingest, minutes: number): Promise<string[]> {
+      const told: string[] = [];
+      for (let n = 0; n < minutes; n += 1) {
+        await ingest.catchUpIfDue(signal);
+        await store.markAllUnsent(signal);
+        for (const { eventId } of await store.takeDueEvents(signal)) {
+          told.push(eventId);
+          await store.acknowledge(eventId, signal);
+        }
+        for (const { messageId } of await store.takeDue(100, signal))
+          await store.acknowledge(messageId, signal);
+        await clock.advance(minute);
+      }
+      return told;
+    }
+
+    it("lose no press that Ring lists after them, when a rule then changes", async () => {
+      // The camera's history fails at first, so it is read again within minutes.
+      history.unread = ["42"];
+      let ingest = await openHome();
+      expect(await ticks(ingest, 1)).toEqual([]);
+      history.unread = [];
+      expect(await ticks(ingest, 5)).toEqual([]);
+      await ingest.stop();
+      history.entries = [entry("late", START + 5_000, { kind: "ding" })];
+      ingest = await openHome({ eventRules });
+      expect(await ticks(ingest, 1)).toEqual(["late-d"]);
+    });
+
+    it("find a press, and leave a motion to the regular read, when its label is final", async () => {
+      history.unread = ["42"];
+      const ingest = await openHome();
+      await ticks(ingest, 1);
+      history.unread = [];
+      const press = entry("press", START - minute, { kind: "ding" });
+      const motion = (person: boolean) =>
+        entry("motion", START - 2 * minute, { person });
+      history.entries = [press, motion(false)];
+      expect(await ticks(ingest, 5)).toEqual(["press-d"]);
+      history.entries = [press, motion(true)];
+      expect(await ticks(ingest, 60)).toEqual(["motion-p"]);
+    });
+  });
+
   describe("when Ring changes whether a motion shows a person", () => {
     const motion = (person: boolean) =>
       entry("one", START - 10 * 60_000, { person });
