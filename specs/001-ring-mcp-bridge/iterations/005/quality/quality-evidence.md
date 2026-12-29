@@ -24,15 +24,16 @@ The third checkpoint read `d43c21e`. The [corrections after it](#third-review-of
 
 The fourth checkpoint read `dbcc3a0`. The [corrections after it](#fourth-review-of-28-december) run from there to the reviewed commit.
 
-**The fifth checkpoint.** The owner asked for one last independent review, of the final commit, before any deployment. After it, only a problem that loses or duplicates an alert, or exposes private data, blocks sign-off. Everything else goes to the next iteration. Please say for each finding whether it does one of these. Please answer these questions:
+The fifth checkpoint read `da24808`. The [corrections after it](#fifth-review-of-28-december) run from there to the reviewed commit.
 
-1. Is each of the seven corrections complete, and does its test fail without it?
-2. Can a recording that is held, then left out of Ring's next list, still be lost or sent twice? Consider restarts, a callback that comes late, a changed interval and a changed household rule. The code is in `recording-journal.ts` and `recovery.ts`.
-3. Can failed reads still lose a press without a report? The limit is the 24 hours, plus one hour after failed tries.
-4. Can a kept summary be marked as finished before every subscription was looked up, or be sent twice to one of them while the core runs?
-5. Can any other order of callbacks, history reads, restarts and failures lose a press without a report, or store it twice?
-6. Do the test results support what this file says? Check above all [what the SQL Server runs cover](#what-the-sql-server-runs-cover).
-7. Is the description of [going back to the released version](#going-back-to-the-released-version) complete?
+**The sixth checkpoint.** The owner asked for one more independent review, of the final commit, before any deployment. Only a problem that loses or duplicates an alert, or exposes private data, blocks sign-off. Everything else goes to the next iteration. Please say for each finding whether it does one of these. Please answer these questions:
+
+1. Is each of the six corrections complete, and does its test fail without it?
+2. Can a private reference saved before a crash bring back an event that was already stored, or that a rule dropped? The code is in `links.ts`, `paired-history.ts` and `recovery.ts`.
+3. When Ring names a lens late, can a press still be lost without a report, or be stored twice? The code is in `recording-journal.ts` and `recording-match.ts`.
+4. Can any other order of callbacks, history reads, restarts and failures do so?
+5. Do the test results support what this file says? Check above all [what the SQL Server runs cover](#what-the-sql-server-runs-cover).
+6. Is the description of [going back to the released version](#going-back-to-the-released-version) complete?
 
 **Checks that RV requires**
 
@@ -52,7 +53,7 @@ The fourth checkpoint read `dbcc3a0`. The [corrections after it](#fourth-review-
 6. `bridge/src/core/clients/connector-link/` and `bridge/src/connector/clients/core-link/`: older versions
 7. `bridge/src/core/clients/web/` and migrations 0027 to 0030
 
-**Known and deferred.** Six defects in released code go to the next iteration: `cfa2c62b`, `a81967df`, `ca9a6025`, `b3011cfd`, `af31cfe4` and `77544bc8`. The [hardening gate](hardening-gate.md#existing-defects-outside-this-iteration) describes them. The owner also moved `fe5e7be2`, `6e29a6ab`, `73c5df88` and `809c0789` of the [fourth review](#fourth-review-of-28-december) there, and accepted the limits `27d82355` and `460be75e`. V02 has unknown field results, listed below.
+**Known and deferred.** Six defects in released code go to the next iteration: `cfa2c62b`, `a81967df`, `ca9a6025`, `b3011cfd`, `af31cfe4` and `77544bc8`. The [hardening gate](hardening-gate.md#existing-defects-outside-this-iteration) describes them. The owner also moved `fe5e7be2`, `6e29a6ab`, `73c5df88` and `809c0789` of the [fourth review](#fourth-review-of-28-december) there, and accepted the limits `27d82355` and `460be75e`. `de275657` of the [fifth review](#fifth-review-of-28-december) goes to the next iteration as well. V02 has unknown field results, listed below.
 
 ## Full local matrix
 
@@ -393,7 +394,7 @@ Codex reviewed `dbcc3a0` in run `run-20261228-212818921-f4a1e1a2`. Its seven com
 
 ## Fifth review of 28 December
 
-Codex reviewed `da24808` in run `run-20261228-232148283-a07cb1bc`. Its seven commands passed. It ran no tests itself, and it notes that the records it saw do not confirm the test counts or the SQL Server runs. It confirmed all seven corrections of the fourth review. The verdict is `findings`: seven new ones, while the ten deferred defects and accepted limits stay open. **None of the seven below is fixed, and the iteration is not ready for sign-off.**
+Codex reviewed `da24808` in run `run-20261228-232148283-a07cb1bc`. Its seven commands passed. It ran no tests itself, and it notes that the records it saw do not confirm the test counts or the SQL Server runs. It confirmed all seven corrections of the fourth review. The verdict is `findings`: seven new ones, while the ten deferred defects and accepted limits stay open. On 29 December 2026 the owner chose the first six to fix now and moved the seventh to the next iteration.
 
 The Implementer disputes none of them. Temporary tests, since removed, reproduced six. For `cf614525` a test showed that a push offered again after it finished is sent again. The timing that causes it was read in the code and not run. The last column applies the owner's rule: only a problem that loses or duplicates an alert, or exposes private data, blocks sign-off.
 
@@ -406,6 +407,21 @@ The Implementer disputes none of them. Temporary tests, since removed, reproduce
 | `cf614525` | major | Regular maintenance reads a waiting recovery summary while it is being delivered. The summary can be sent twice, with the same event ID. | no | Yes, duplicates |
 | `6b5f8541` | major | A held motion of a person loses that label when Ring lists it again without its subtype. Its summary is still pushed, with a lower priority. | no | No |
 | `de275657` | major | An unpaired camera fails for 15 minutes before the inventory names its household. That household is then never told, even if the camera keeps failing. | The notice is new | No |
+
+**The six corrections.** The tests are in `49c6db5` and the corrections in `675f45f`. All 13 new tests failed on `49c6db5` in a separate checkout.
+
+| Finding | Correction | Tests that failed first |
+| --- | --- | --- |
+| `af87ac36` | A held recording from before the current pairing or account link is dropped before anything is decided. | `recovery.test.ts`: "never sends a press from before a new pairing, although it was held". `recording-journal.test.ts`: "never uses a held recording from before the pairing, …", in three forms |
+| `2ecbe1a6` | Each read also takes the references saved around its time, so a crash between the two files loses nothing. | `recovery.test.ts`: "sends a press whose reference was saved before a crash, when Ring no longer lists it". `links.test.ts`: "gives back the history references since a time, …" |
+| `59a5b8cf` | The journal keeps the lens that Ring names last. An explanation that no longer fits is looked for again. If a callback's event may be missing, the household is told. | `recording-journal.test.ts`: "decides again when Ring names the lens …" and "says that an event may be missing when a published recording turns out to be another lens's". `recording-journal-orders-more.test.ts`: "random recordings whose lens Ring names later" |
+| `8ab0299b` | Every event of a page is read. When a page does not run from new to old, the next page is read too. | `ring-api-adapter.test.ts`: "finds a press after an older event, on the same page and on the next one" |
+| `cf614525` | The core remembers a finished push for an hour, so an older offer is ignored. | `delivery.test.ts`: "is not sent again when an offer read before it finished arrives afterwards" |
+| `6b5f8541` | The subtype known before counts when Ring leaves it out. | `recovery.test.ts`: "still knows a person in a held motion that Ring lists again without its subtype". `recording-journal.test.ts`: "remembers a held recording's subtype …" |
+
+**A wider search.** Beside the committed cases, 2400 other random orders ran once on the corrections: 600 where Ring leaves recordings out, 600 where it names lenses late and 1200 with both. In five of the cases with only late lenses the test's judge reported a lost press although the home had sent its notice. The judge counted a notice only for a recording, and with a late lens it can stand for a callback. It was extended for that mode only. A run of 2400 new cases with late lenses then found nothing.
+
+**A limit remains.** If a camera gets a new pairing while a press is held, the press from before it is not sent and not reported. The new pairing can belong to another household, which must not learn of it.
 
 ## Evidence still required
 

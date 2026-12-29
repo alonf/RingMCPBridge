@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 10
-**Resolution rate**: 100% (10/10 resolved)
+**Total drift events**: 11
+**Resolution rate**: 100% (11/11 resolved)
 **Specification drift**: DRIFT-005-01 extends FR-013 to delayed callbacks. DRIFT-005-06 amends US3 and FR-016 for photo size
 
 ## Events
@@ -98,6 +98,13 @@
 - **Requirement citation**: FR-008, FR-011, FR-013, FR-036, FR-042, SC-002.
 - **Resolution**: Seven are fixed, each after a test that failed first. The owner moved four to the next iteration and accepted two limits on reading Ring's history. The [evidence](quality/quality-evidence.md#fourth-review-of-28-december) lists all 13. The owner approved 83 points and a fifth review on 28 December 2026.
 - **Class closure**: `recording-journal-orders-more.test.ts` now also runs random cases in which a later read leaves out what an earlier one listed. On the unfixed code it finds the lost press by itself. NONE for the failed first read beyond its own tests, because the order tests do not cover the 24-hour limit.
+
+### DRIFT-005-11 — The fifth review found gaps between two files, two pairings and two lenses
+
+- **Observed**: Codex reported seven new findings on `da24808`, four of them blocking. The home could publish a held press from before a new pairing, lose one after a crash between its two files, and lose one when Ring named a lens late. For an unpaired camera, an older event hid a newer one on the same page. The core could send one recovery summary twice.
+- **Requirement citation**: FR-008, FR-010, FR-011, FR-013, FR-036, FR-042, SC-002.
+- **Resolution**: Six are fixed, each after a test that failed first. The owner moved `de275657` to the next iteration. The [evidence](quality/quality-evidence.md#fifth-review-of-28-december) lists all seven. The owner approved 89 points and a sixth review on 29 December 2026.
+- **Class closure**: `recording-journal-orders-more.test.ts` now also runs random cases in which Ring names a lens late. On the unfixed code it finds the lost press by itself. NONE beyond their own tests for the crash, the pairing, the page order and the summary, because the order tests use only the outbox file.
 
 <!--
   Every new ### DRIFT-... event includes:
