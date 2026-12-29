@@ -338,7 +338,7 @@ describe("an upgrade from the last release (K1)", () => {
   );
 
   it(
-    "adds nothing for an unpaired camera's press, though its last hour is read again",
+    "adds nothing for an unpaired camera's press, which that release already sent",
     async () => {
       bridge.cloud.press(UNPAIRED);
       expect((await recovered()).filter(isPress)).toHaveLength(1);

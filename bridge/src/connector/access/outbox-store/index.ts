@@ -22,8 +22,8 @@ export type {
   OutboxItem,
   OutboxKind,
   OutboxStoreOptions,
-  PairedSpan,
-  SettledHistory,
+  CameraRead,
+  CameraReread,
   StateVersions,
 } from "./outbox-store.ts";
 

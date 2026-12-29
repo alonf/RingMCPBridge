@@ -1,0 +1,54 @@
+// From where one camera's community history is read (iteration 005, RW). Ring lists some events
+// late, so a read goes back before the last one. That must tell nothing that a read which only goes
+// forward would not tell, unless Ring listed it late: so it never goes back past a change of the
+// camera's pairing or rules, and what was seen before is told by its Ring ID, not by its label.
+import { createHash } from "node:crypto";
+import type { CameraReread } from "../../access/outbox-store/index.ts";
+import type { CameraPair } from "../../access/ring-partner/index.ts";
+import { ruleSource } from "../../../utilities/config/index.ts";
+import type { EventRule } from "../../../utilities/config/index.ts";
+
+/**
+ * How much of what was read already is read again [P]. Reads come every hour, so a press that Ring
+ * lists up to an hour late is still found.
+ */
+export const COMMUNITY_OVERLAP_MS = 60 * 60_000;
+
+/** One read of a camera, and what the reads after it may go back to. */
+export interface RereadPlan {
+  readonly from: number;
+  readonly settings: string;
+  readonly since: number;
+}
+
+export function planReread(read: {
+  readonly now: number;
+  /** When this home began to track Ring's history. */
+  readonly mark: number;
+  /** The end of the camera's last complete read. */
+  readonly checkpoint: number | undefined;
+  readonly settings: string;
+  readonly saved: CameraReread | undefined;
+}): RereadPlan {
+  const { now, mark, checkpoint, settings, saved } = read;
+  if (checkpoint === undefined) return { from: mark, settings, since: mark };
+  // Another release may have read since, or the settings changed: then nothing before is certain.
+  const isSame = saved?.settings === settings && saved.readTo === checkpoint;
+  if (!isSame) return { from: checkpoint, settings, since: now };
+  const { since } = saved;
+  const from = Math.max(since, checkpoint - COMMUNITY_OVERLAP_MS);
+  return { from, settings, since };
+}
+
+/** The camera's pairing and rules as one value. They hold private IDs, so only a hash is kept. */
+export function cameraSettings(
+  cameraId: string,
+  pairs: readonly CameraPair[],
+  rules: readonly EventRule[] = [],
+): string {
+  const own = [
+    ...pairs.filter((pair) => pair.deviceId === cameraId),
+    ...rules.filter((rule) => ruleSource(rule) === "camera:" + cameraId),
+  ].map((setting) => JSON.stringify(setting));
+  return createHash("sha256").update(own.sort().join("\n")).digest("hex");
+}

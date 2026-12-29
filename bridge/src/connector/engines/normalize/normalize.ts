@@ -226,6 +226,11 @@ function motionDescribed(push: DingV2, name: string | undefined): Described {
   };
 }
 
+/** Ring's own ID in the event ID of a camera's event. What follows it names the kind and label. */
+export function ringIdOf(cameraEventId: string): string {
+  return cameraEventId.slice(0, cameraEventId.lastIndexOf("-"));
+}
+
 /**
  * The bridge's event for one push, or why there is none. `receivedAtMs` is when the home
  * received it, the time used when Ring gives none. It never throws, whatever Ring sent.

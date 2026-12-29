@@ -3,7 +3,11 @@
 // change the alarm hub reports, with the entry it replaces (T062).
 
 /** The rule, its input and its result. */
-export { MAX_RING_EVENT_ID_LENGTH, normalizePush } from "./normalize.ts";
+export {
+  MAX_RING_EVENT_ID_LENGTH,
+  normalizePush,
+  ringIdOf,
+} from "./normalize.ts";
 export { historyEvent } from "./history-events.ts";
 export type { HistoryInput } from "./history-events.ts";
 export {

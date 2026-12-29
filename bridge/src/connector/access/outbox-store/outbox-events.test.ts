@@ -407,43 +407,32 @@ describe("the catch-up mark", () => {
     );
   });
 
-  it("keeps the times a camera was paired across a restart, and forgets them after 48 hours", async () => {
+  it("keeps how far back a camera may be read again, and Ring's IDs for 48 hours, across a restart", async () => {
     const store = await open();
-    const read = (at: number, from: number) =>
-      store.checkpointCamera("42", at, signal, {
-        pairedSince: [{ locationId: "home", from }],
-        droppedEventIds: [],
-      });
-    await read(START, 0);
-    await read(START - 5_000, 0);
-    await read(START + 7_000, START + 1_000);
+    const ringEventIds = ["listed"];
+    const read = { settings: "one", since: START - 5_000, ringEventIds };
+    await store.checkpointCamera("42", START, signal, read);
+    await store.checkpointCamera("43", START, signal);
+    const live = { recovered: false, ringEventId: "queued" };
+    await store.appendCameraEvent("queued-p", {}, live, signal);
     await store.close();
     opened.pop();
-    const span = (from: number, to: number) => ({
-      ...{ cameraId: "42", locationId: "home", from, to },
-    });
 
     const again = await open();
-    expect(await again.pairedSpans(signal)).toEqual([
-      span(0, START),
-      span(START + 1_000, START + 7_000),
-    ]);
+    expect(await again.cameraRereads(signal)).toEqual(
+      new Map([
+        ["42", { settings: "one", since: START - 5_000, readTo: START }],
+      ]),
+    );
+    const seen = () =>
+      Promise.all(
+        ["listed", "queued", "other"].map((id) =>
+          again.hasSeenRingEvent(id, signal),
+        ),
+      );
+    expect(await seen()).toEqual([true, true, false]);
     await clock.advance(48 * 3_600_000);
     await again.forgetExpiredObservations(signal);
-    expect(await again.pairedSpans(signal)).toEqual([
-      span(START + 1_000, START + 7_000),
-    ]);
-  });
-
-  it("does not queue an event that a rule dropped in an earlier read", async () => {
-    const store = await open();
-    await store.checkpointCamera("42", START, signal, {
-      pairedSince: [],
-      droppedEventIds: ["dropped-m"],
-    });
-    const written = (eventId: string) =>
-      store.appendCameraEvent(eventId, {}, { recovered: true }, signal);
-    expect(await written("dropped-m")).toBe("duplicate");
-    expect(await written("other-m")).toBe("written");
+    expect(await seen()).toEqual([false, false, false]);
   });
 });

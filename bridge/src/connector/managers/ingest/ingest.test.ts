@@ -1862,7 +1862,9 @@ describe("Ingest: the catch-up", () => {
         home.history.entries = [press("told", 10), press("listed-late", 40)];
         expect(await runWith(next, home)).toEqual([]);
         await clock.advance(minute);
-        home.history.entries = [entry("new", START + minute, { kind: "ding" })];
+        home.history.entries = [
+          entry("new", START + minute + 1, { kind: "ding" }),
+        ];
         expect(await runWith(next, home)).toEqual(["new-d"]);
       },
     );
