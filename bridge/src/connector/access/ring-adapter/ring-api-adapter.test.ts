@@ -1795,6 +1795,16 @@ describe("RingApiAdapter camera history", () => {
     expect(asked).toHaveLength(2);
   });
 
+  it("reads on when a page is newer than the one before it", async () => {
+    const { asked, read } = await pagesRead({
+      first: { events: [eventOf("1", 30), eventOf("2", 20)], next: "b" },
+      b: { events: [eventOf("3", 40), eventOf("4", -20)], next: "c" },
+      c: { events: [eventOf("5", 35, "ding")], next: "" },
+    });
+    expect(asked).toHaveLength(3);
+    expect(read.entries.map((entry) => entry.ring_event_id)).toContain("5");
+  });
+
   it("stops at the first older event when the page runs from new to old", async () => {
     const { asked, read } = await pagesRead({
       first: {

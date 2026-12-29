@@ -525,6 +525,29 @@ describe("the history scan", () => {
     expect(await eventIds(store)).toHaveLength(2);
   });
 
+  it.each([
+    ["an explained", callback("a", { lens: "right" }), "event-a"],
+    ["a published", undefined, "event-ring-recording-id"],
+  ])(
+    "decides nothing again about %s recording from before the pairing",
+    async (_title, pressed, only) => {
+      const store = await open();
+      if (pressed) await store.recordings.storeCallback(pressed, signal);
+      await store.recordings.storeScan(scan(), signal);
+      const late = callback("b", { lens: "right" });
+      if (!pressed) await store.recordings.storeCallback(late, signal);
+      const relisted = { startedAt: PRESSED_AT + 1, lens: "left" };
+      const unclear = vi.fn(() => undefined);
+      const later = scan([{ ...RECORDING, ...relisted }], {
+        activeSince: RECORDING.startedAt + 1,
+        unclear,
+      });
+      expect(await store.recordings.storeScan(later, signal)).toEqual(NOTHING);
+      expect(unclear).not.toHaveBeenCalled();
+      expect(await eventIds(store)).toEqual([only]);
+    },
+  );
+
   it("says that an event may be missing when a published recording turns out to be another lens's", async () => {
     const store = await open();
     await store.recordings.storeScan(scan(), signal);
