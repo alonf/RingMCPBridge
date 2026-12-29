@@ -6,7 +6,7 @@
 export {
   MAX_RING_EVENT_ID_LENGTH,
   normalizePush,
-  ringIdOf,
+  ringEventKey,
 } from "./normalize.ts";
 export { historyEvent } from "./history-events.ts";
 export type { HistoryInput } from "./history-events.ts";

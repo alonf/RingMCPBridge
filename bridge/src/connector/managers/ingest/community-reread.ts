@@ -1,8 +1,8 @@
 // From where one camera's community history is read (iteration 005, RW). Ring lists some events
 // late, so a read goes back before the last one. That must tell nothing that a read which only goes
 // forward would not tell, unless Ring listed it late: so it never goes back past a change of the
-// camera's household, pairing or rules, and what was seen before is told by its Ring ID, not by its
-// label.
+// camera's household, pairing or rules, and what was seen before is known by its kind and Ring ID, not by
+// its label. The reads that Recovery adds between two regular ones never move the place.
 import { createHash } from "node:crypto";
 import type { CameraReread } from "../../access/outbox-store/index.ts";
 import type { CameraHousehold } from "../../access/ring-adapter/index.ts";

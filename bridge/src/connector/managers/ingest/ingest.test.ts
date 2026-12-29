@@ -1797,7 +1797,7 @@ describe("Ingest: the catch-up", () => {
     await ingest.sessionOpened("session-one", signal);
     history.entries = [
       entry("read", START - 2),
-      entry("missed", START - 1, { device_id: "other-camera" }),
+      entry("missed", START - 1, { device_id: "other-camera", kind: "ding" }),
     ];
     history.unread = ["other-camera"];
     const written: string[] = [];
@@ -1824,7 +1824,7 @@ describe("Ingest: the catch-up", () => {
     await clock.advance(5 * 60_000);
     await ingest.catchUpIfDue(signal);
     await collect();
-    expect(written).toEqual(["read-m", "missed-m"]);
+    expect(written).toEqual(["read-m", "missed-d"]);
     expect(markers).toEqual(["catchup_done"]);
   });
 
@@ -2034,6 +2034,22 @@ describe("Ingest: the catch-up", () => {
       expect(await ticks(ingest, 1)).toEqual(["late-d"]);
     });
 
+    it("do not move the regular ones", async () => {
+      const ingest = await openHome();
+      const minutes: number[] = [];
+      for (let n = 0; n <= 70; n += 1) {
+        const before = history.asked.length;
+        await ticks(ingest, 1);
+        if (history.asked.length > before) minutes.push(n);
+      }
+      // The batch ends after 15 minutes without an inventory; the session is then no longer new.
+      expect(minutes).toContain(60);
+      expect(minutes.filter((n) => n > 0 && n < 60).length).toBeGreaterThan(0);
+      expect(await store.cameraCheckpoints(signal)).toEqual(
+        new Map([["42", START + 60 * minute]]),
+      );
+    });
+
     it("find a press, and leave a motion to the regular read, when its label is final", async () => {
       history.unread = ["42"];
       const ingest = await openHome();
@@ -2147,32 +2163,45 @@ describe("Ingest: the catch-up", () => {
     ]);
   });
 
-  it("reports a camera's gap of more than 24 hours once, before its progress moves", async () => {
-    const store = await openStore();
-    const history = new FakeHistory();
-    const ingest = catchUpIngest(store, history);
-    const camera = standardHome().devices.find(({ type }) => type === "camera");
-    if (!camera) throw new Error("The simulated home has no camera.");
-    history.entries = [entry("1", 0, { device_id: camera.device_id })];
-    const reports = async () =>
-      (await store.takeDueEvents(signal)).filter(
-        ({ body }) => body.kind === "health.history_incomplete",
+  it.each([
+    ["regular reads", [true, true]],
+    ["the reads between them", [false, false]],
+    ["a regular read and one after it", [true, false]],
+  ])(
+    "reports a camera's gap of more than 24 hours once: %s",
+    async (_title, reads) => {
+      const store = await openStore();
+      const history = new FakeHistory();
+      const ingest = catchUpIngest(store, history);
+      const camera = standardHome().devices.find(
+        ({ type }) => type === "camera",
       );
-    await store.startCatchup(START - 90 * hour, signal);
-    await ingest.catchUp(signal);
-    // A camera that was never read has no gap that this home knows of.
-    expect(await reports()).toEqual([]);
-    await clock.advance(30 * hour);
-    // Before the inventory, nobody knows whom to tell. The gap must not be forgotten.
-    await ingest.catchUp(signal);
-    expect(await reports()).toEqual([]);
-    await ingest.inventoryRequested(signal);
-    await ingest.catchUp(signal);
-    await ingest.catchUp(signal);
-    expect(await reports()).toMatchObject([
-      { body: { location_id: camera.location_id } },
-    ]);
-  });
+      if (!camera) throw new Error("The simulated home has no camera.");
+      history.entries = [entry("1", 0, { device_id: camera.device_id })];
+      const reports = async () =>
+        (await store.takeDueEvents(signal)).filter(
+          ({ body }) => body.kind === "health.history_incomplete",
+        );
+      await store.startCatchup(START - 90 * hour, signal);
+      await ingest.catchUp(signal);
+      // A camera that was never read has no gap that this home knows of.
+      expect(await reports()).toEqual([]);
+      await clock.advance(30 * hour);
+      // Before the inventory, nobody knows whom to tell. The gap must not be forgotten.
+      await ingest.catchUp(signal);
+      expect(await reports()).toEqual([]);
+      await ingest.inventoryRequested(signal);
+      for (const isRegular of reads) {
+        await ingest.catchUp(signal, isRegular);
+        await store.endRecoveryBatch([], signal);
+      }
+      const places = await store.cameraCheckpoints(signal);
+      expect(places.get(camera.device_id)).toBe(clock.now());
+      expect(await reports()).toMatchObject([
+        { body: { location_id: camera.location_id } },
+      ]);
+    },
+  );
 
   it("recovers only 24 hours of a 30-hour gap and says so", async () => {
     const store = await openStore();

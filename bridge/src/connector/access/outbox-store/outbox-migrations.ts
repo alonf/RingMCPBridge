@@ -121,10 +121,13 @@ export const OUTBOX_MIGRATIONS: readonly Migration<"sqlite">[] = [
   //   A recording that is held keeps its subtype too, because Ring may not list it again.
   // - `official_history_progress`: how far each paired camera's official history was read.
   // - `recovery_batch`: the open batch, at most one. Its ID becomes the marker's `message_id`.
-  // - `camera_event_seen`: camera events already queued, and Ring's own ID of every event listed or
-  //   queued, so that a reread of the community history does not queue them again.
+  // - `camera_event_seen`: camera events already queued, and the camera, kind and Ring's own ID of
+  //   every event listed or queued, so that a reread of the community history does not queue them
+  //   again.
   // - `camera_reread`: how far back a camera's community history may be read again, and the hash of
   //   the household, pairing and rules for which that holds.
+  // - `pairing_in_force`: since when each pairing has answered for its camera. `pairings_noted` says
+  //   that this was noted at least once.
   {
     version: 9,
     name: "recording-observations-and-recovery-batch",
@@ -170,6 +173,17 @@ export const OUTBOX_MIGRATIONS: readonly Migration<"sqlite">[] = [
           since INTEGER NOT NULL,
           read_to INTEGER NOT NULL,
           CONSTRAINT camera_reread_pk PRIMARY KEY (camera_id)
+        ) STRICT`,
+        `CREATE TABLE pairing_in_force (
+          camera_key TEXT NOT NULL,
+          active_from INTEGER NOT NULL,
+          since INTEGER NOT NULL,
+          CONSTRAINT pairing_in_force_pk PRIMARY KEY (camera_key)
+        ) STRICT`,
+        `CREATE TABLE pairings_noted (
+          slot INTEGER NOT NULL,
+          CONSTRAINT pairings_noted_pk PRIMARY KEY (slot),
+          CONSTRAINT pairings_noted_single_row CHECK (slot = 1)
         ) STRICT`,
       ],
     },

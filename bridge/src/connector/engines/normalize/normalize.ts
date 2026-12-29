@@ -226,9 +226,17 @@ function motionDescribed(push: DingV2, name: string | undefined): Described {
   };
 }
 
-/** Ring's own ID in the event ID of a camera's event. What follows it names the kind and label. */
-export function ringIdOf(cameraEventId: string): string {
-  return cameraEventId.slice(0, cameraEventId.lastIndexOf("-"));
+/**
+ * What Ring calls one event of a camera, whatever label it gives a motion. One Ring ID covers a
+ * whole visit (DRIFT-002-17), so the kind is part of it.
+ */
+export function ringEventKey(event: {
+  readonly event_id: string;
+  readonly device_id?: string;
+  readonly kind: string;
+}): string {
+  const ringId = event.event_id.slice(0, event.event_id.lastIndexOf("-"));
+  return JSON.stringify([event.device_id, event.kind, ringId]);
 }
 
 /**

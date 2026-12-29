@@ -415,11 +415,11 @@ describe("the catch-up mark", () => {
 
   it("keeps how far back a camera may be read again, and Ring's IDs for 48 hours, across a restart", async () => {
     const store = await open();
-    const ringEventIds = ["listed"];
-    const read = { settings: "one", since: START - 5_000, ringEventIds };
+    const ringKeys = ["listed"];
+    const read = { settings: "one", since: START - 5_000, ringKeys };
     await store.checkpointCamera("42", START, signal, read);
     await store.checkpointCamera("43", START, signal);
-    const live = { recovered: false, ringEventId: "queued" };
+    const live = { recovered: false, ringKey: "queued" };
     await store.appendCameraEvent("queued-p", {}, live, signal);
     await store.close();
     opened.pop();

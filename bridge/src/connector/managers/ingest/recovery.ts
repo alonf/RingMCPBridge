@@ -103,6 +103,8 @@ export interface RecoveryParts {
   readonly step: <T>(work: () => Promise<T>) => Promise<T>;
   /** Reads the community history and queues what it finds. */
   readonly readCommunity: (signal: AbortSignal) => Promise<CommunityRead>;
+  /** When the regular read of the community history is due, whatever else happens. */
+  readonly communityDueAt: () => number;
   /** Whether a session is open and ready to be sent to. */
   readonly isSessionOpen: () => boolean;
   /** Whether this session's inventory is in the outbox, before the marker (K13). */
@@ -162,6 +164,9 @@ export function incompleteHistoryReport(
 /** The home's recovery passes. One per connector process. */
 export class Recovery {
   readonly #parts: RecoveryParts;
+  readonly #startedAt: number;
+  // Since when each pairing has been in force, in the order of the pairs.
+  #inForce: readonly number[] | undefined;
   #dueAt = Number.NEGATIVE_INFINITY;
   #sessionOpenedAt: number | undefined;
   // Failed passes in a row, for the growing wait.
@@ -176,6 +181,7 @@ export class Recovery {
 
   constructor(parts: RecoveryParts) {
     this.#parts = parts;
+    this.#startedAt = parts.clock.now();
   }
 
   /** A session opened: what the gap lost is read at the next check. */
@@ -193,7 +199,8 @@ export class Recovery {
   /** The scheduler's check, each minute. Resolves true when a pass ran. */
   async runIfDue(signal: AbortSignal): Promise<boolean> {
     const { clock, outbox, step } = this.#parts;
-    if (clock.now() < this.#dueAt) return false;
+    const dueAt = Math.min(this.#dueAt, this.#parts.communityDueAt());
+    if (clock.now() < dueAt) return false;
     // What happens during the pass can make the next one due sooner.
     this.#dueAt = clock.now() + HOUR_MS;
     try {
@@ -212,19 +219,37 @@ export class Recovery {
 
   // Reads every source. Resolves true when evidence from before the session is held back.
   async #read(signal: AbortSignal): Promise<boolean> {
+    const inForce = await this.#notePairings(signal);
     const community = await this.#parts.readCommunity(signal);
     if (community.state === "outbox_unavailable")
       throw new OutboxStoreError("unavailable", "The events were not kept.");
     this.#settleCommunity(community);
     let isHeld = false;
     if (this.#parts.pairedHistory) {
-      for (const pair of this.#parts.pairs) {
-        const camera = await this.#readPaired(pair, signal);
+      for (const [n, pair] of this.#parts.pairs.entries()) {
+        const since = inForce[n] ?? this.#startedAt;
+        const camera = await this.#readPaired(pair, since, signal);
         this.#settle(pair.deviceId, camera.state, [pair.locationId]);
         isHeld ||= camera.isHeld;
       }
     }
     return isHeld;
+  }
+
+  // Noted once per process, before anything is read. The pairings do not change while it runs.
+  async #notePairings(signal: AbortSignal): Promise<readonly number[]> {
+    const { pairs, outbox, step } = this.#parts;
+    const named = pairs.map((pair) => ({
+      camera: [
+        ...[pair.accountId, pair.ringHouseholdId, pair.ringDeviceId],
+        ...[pair.locationId, pair.deviceId],
+      ],
+      activeFrom: Date.parse(pair.activeFrom),
+    }));
+    this.#inForce ??= await step(() =>
+      outbox.pairingsInForce(named, this.#startedAt, signal),
+    );
+    return this.#inForce;
   }
 
   // Each camera the read missed is a source of its own. Without any, a failure is the whole read's.
@@ -308,6 +333,7 @@ export class Recovery {
   // before its recordings.
   async #readPaired(
     pair: CameraPair,
+    inForceSince: number,
     signal: AbortSignal,
   ): Promise<{ state: SourceState; isHeld: boolean }> {
     const { pairedHistory, view } = this.#parts;
@@ -326,8 +352,11 @@ export class Recovery {
       return failed;
     }
     try {
-      const link = await pairedHistory(pair, signal);
-      if (!link) return { state: "gone", isHeld: false };
+      const found = await pairedHistory(pair, signal);
+      if (!found) return { state: "gone", isHeld: false };
+      // Before that, the community history answered for the camera.
+      const activeSince = Math.max(found.activeSince, inForceSince);
+      const link = { ...found, activeSince };
       const startedAt = this.#parts.clock.now();
       const floor = Math.max(link.activeSince, startedAt - HISTORY_WINDOW_MS);
       const from = Math.max(link.activeSince, firstTried - HISTORY_WINDOW_MS);

@@ -160,6 +160,7 @@ function open(): Recovery {
     },
     step: (work) => work(),
     readCommunity: () => Promise.resolve(community),
+    communityDueAt: () => Infinity,
     isSessionOpen: () => session,
     isInventoryQueued: () => inventoryQueued,
   });
@@ -676,7 +677,7 @@ describe("a pairing that comes into force while the home knows the camera", () =
       pressAt(START + 5 * MINUTE);
       await clock.advance(10 * MINUTE);
       expect(await restartWith([PAIR])).toEqual([]);
-      await clock.advance(5 * MINUTE);
+      await clock.advance(10 * MINUTE);
       pressAt(START + 12 * MINUTE);
       const found = [formatUtc(START + 12 * MINUTE)];
       expect(await restartWith([PAIR])).toEqual(found);

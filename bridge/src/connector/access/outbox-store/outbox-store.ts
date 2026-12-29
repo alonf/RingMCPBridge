@@ -39,6 +39,8 @@ import {
 } from "./event-rows.ts";
 import { OUTBOX_MIGRATIONS } from "./outbox-migrations.ts";
 import { OutboxStoreError } from "./outbox-store-error.ts";
+import { notePairings } from "./pairings-in-force.ts";
+import type { NamedPairing } from "./pairings-in-force.ts";
 import { RecordingJournal } from "./recording-journal.ts";
 
 export type { BatchReport, OutboxBody } from "./event-rows.ts";
@@ -126,8 +128,8 @@ export interface CameraReread {
 
 /** What a complete read of one camera's community history leaves for the next. */
 export interface CameraRead extends Omit<CameraReread, "readTo"> {
-  /** Ring's own ID of every event it listed. */
-  readonly ringEventIds: readonly string[];
+  /** What Ring calls every event it listed. */
+  readonly ringKeys: readonly string[];
 }
 
 /** SQLite's primary result codes for a lock another connection holds: SQLITE_BUSY, SQLITE_LOCKED. */
@@ -550,14 +552,14 @@ export class OutboxStore {
   async appendCameraEvent(
     eventId: string,
     body: OutboxBody,
-    options: { readonly recovered: boolean; readonly ringEventId: string },
+    options: { readonly recovered: boolean; readonly ringKey: string },
     signal: AbortSignal,
   ): Promise<"written" | "duplicate"> {
     return this.#guard(signal, "The event could not be written.", () =>
       this.#layer.transaction(async (session) => {
         const now = this.#clock.now();
         const added = await noteSeen(session, { id: eventId, now }, signal);
-        const id = ringKey(options.ringEventId);
+        const id = seenKey(options.ringKey);
         await noteSeen(session, { id, now }, signal);
         if (added === 0 || (await isWaiting(session, eventId, signal))) {
           return "duplicate";
@@ -575,6 +577,20 @@ export class OutboxStore {
       this.#layer.transaction(async (session) => {
         await openBatch(session, signal);
       }, signal),
+    );
+  }
+
+  /** Notes the pairings in force now, and gives since when each has been, in their order. */
+  async pairingsInForce(
+    pairings: readonly NamedPairing[],
+    startedAt: number,
+    signal: AbortSignal,
+  ): Promise<readonly number[]> {
+    return this.#guard(signal, "The pairings could not be noted.", () =>
+      this.#layer.transaction(
+        (session) => notePairings(session, pairings, startedAt, signal),
+        signal,
+      ),
     );
   }
 
@@ -760,13 +776,13 @@ export class OutboxStore {
     await this.#guard(signal, "The outbox could not be written.", () =>
       this.#layer.transaction(async (session) => {
         if (read) {
-          const { settings, since, ringEventIds } = read;
+          const { settings, since, ringKeys } = read;
           await session.run(
             statement(SAVE_CAMERA_REREAD, { cameraId, settings, since, at }),
             signal,
           );
-          for (const id of ringEventIds)
-            await noteSeen(session, { id: ringKey(id), now: at }, signal);
+          for (const key of ringKeys)
+            await noteSeen(session, { id: seenKey(key), now: at }, signal);
         }
         await session.run(
           statement(
@@ -798,14 +814,17 @@ export class OutboxStore {
     return new Map(rows.map(rereadIn));
   }
 
-  /** Whether Ring's event was listed by a complete read or queued before, under any label. */
-  async hasSeenRingEvent(id: string, signal: AbortSignal): Promise<boolean> {
+  /** Whether Ring's event was listed by a regular read or queued before, under any label. */
+  async hasSeenRingEvent(
+    ringKey: string,
+    signal: AbortSignal,
+  ): Promise<boolean> {
     const row = await this.#guard(signal, "The outbox could not be read.", () =>
       this.#layer.get(
         statement(
           "SELECT 1 AS seen FROM camera_event_seen WHERE event_id = @id",
           {
-            id: ringKey(id),
+            id: seenKey(ringKey),
           },
         ),
         signal,
@@ -1008,9 +1027,9 @@ function noteSeen(
   return session.run(statement(NOTE_CAMERA_EVENT, params), signal);
 }
 
-/** Ring's own ID of an event, kept apart from the bridge's IDs, which also name its label. */
-function ringKey(ringEventId: string): string {
-  return "ring:" + ringEventId;
+/** What Ring calls an event, kept apart from the bridge's IDs, which also name its label. */
+function seenKey(ringKey: string): string {
+  return "ring:" + ringKey;
 }
 
 function rereadIn(row: SqlRow): [string, CameraReread] {

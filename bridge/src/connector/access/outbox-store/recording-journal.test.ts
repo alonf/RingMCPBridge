@@ -685,7 +685,7 @@ describe("a camera event read again from the community history", () => {
       store.appendCameraEvent(
         "push",
         { kind: "motion" },
-        { recovered, ringEventId: "push" },
+        { recovered, ringKey: "push" },
         signal,
       );
     expect(await add(false)).toBe("written");
@@ -701,7 +701,7 @@ describe("a camera event read again from the community history", () => {
     await store.appendCameraEvent(
       "lost",
       {},
-      { recovered: true, ringEventId: "lost" },
+      { recovered: true, ringKey: "lost" },
       signal,
     );
     expect(await store.endRecoveryBatch([], signal)).toBe(true);
