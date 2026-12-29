@@ -57,7 +57,7 @@ export function pairedEvent(
     name: device.name,
     occurred_at: evidence.at,
     kind: kind === "ding" ? "doorbell.ding" : "motion",
-    // Left out when Ring did not say: the core then knows that nobody ruled a person out (K11).
+    // Left out when Ring did not say, because then nobody ruled a person out (K11).
     ...(kind === "motion" &&
       subType !== undefined && { person: subType === PERSON }),
     summary: recording ? `${summary} (time estimated)` : summary,
@@ -69,6 +69,10 @@ export function pairedEvent(
         },
       },
     }),
+    // An estimated time says the same to the core already.
+    ...(kind === "motion" &&
+      subType === undefined &&
+      !recording && { data: { person_unknown: true } }),
   };
 }
 

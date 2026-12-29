@@ -33,6 +33,12 @@ export interface RecordingRow {
   readonly subType?: string | undefined;
 }
 
+/** When a recording began, as one row of Ring's history says. */
+export interface ListedStart {
+  readonly sourceId: string;
+  readonly startedAt: number;
+}
+
 /** What a read found. */
 export interface RecordingRead {
   /** The recordings that ended at or after the time asked. */
@@ -41,6 +47,8 @@ export interface RecordingRead {
   readonly isComplete: boolean;
   /** The start of the earliest recording still running, if there is one. */
   readonly runningSince: number | undefined;
+  /** The earliest start of every recording listed, also of one running or ended before the time asked. */
+  readonly starts: readonly ListedStart[];
   /** Why the read ended before its last page. */
   readonly failure?: RecordingHistoryError | undefined;
 }
@@ -129,13 +137,21 @@ export async function readRecordings(
   const running = ours
     .filter(({ attributes }) => attributes.end == null)
     .map(({ attributes }) => attributes.start);
+  // Ring can list one recording twice, with two intervals (K18).
+  const starts = new Map<string, number>();
+  for (const { id, attributes } of ours)
+    starts.set(id, Math.min(starts.get(id) ?? Infinity, attributes.start));
   return {
-    recordings: ours.flatMap((row) => recordingIn(row, since)),
+    recordings: ours.flatMap((row) => recordingIn(row, since, starts)),
     isComplete:
       unreadable === 0 &&
       failure === undefined &&
       (next === undefined || (isNewestFirst(rows) && isPast(lastPage, since))),
     runningSince: running.length === 0 ? undefined : Math.min(...running),
+    starts: [...starts].map(([sourceId, startedAt]) => ({
+      sourceId,
+      startedAt,
+    })),
     failure,
   };
 }
@@ -204,13 +220,17 @@ function isReversed({ attributes: { start, end } }: HistoryRow): boolean {
   return end != null && end < start;
 }
 
-function recordingIn(row: HistoryRow, since: number): RecordingRow[] {
+function recordingIn(
+  row: HistoryRow,
+  since: number,
+  starts: ReadonlyMap<string, number>,
+): RecordingRow[] {
   const { start, end, sub_type: subType, component_ids: ids } = row.attributes;
   if (end == null || end < since) return [];
   return [
     {
       sourceId: row.id,
-      startedAt: start,
+      startedAt: starts.get(row.id) ?? start,
       endedAt: end,
       lens: onlyLens(ids),
       subType,

@@ -439,6 +439,7 @@ export class EventManager implements EventIntake {
         "The recovery batch could not be closed.",
         () =>
           this.#options.store.transaction(async (sql) => {
+            await this.#setMissingAside(sql, signal);
             const batches = await this.#options.eventLog.finishRecovery(
               sql,
               marker,
@@ -450,6 +451,15 @@ export class EventManager implements EventIntake {
       for (const item of summaries)
         this.#options.events.publish("event.stored", item);
     });
+  }
+
+  // A household can be missing from one inventory and back in a later one. Without this, the marker
+  // would close its late events and nobody would be told of them.
+  async #setMissingAside(sql: SqlSession, signal: AbortSignal): Promise<void> {
+    const { eventLog, state } = this.#options;
+    for (const id of await eventLog.waitingLocations(sql, signal))
+      if (!(await state.locationIn(sql, id, signal)))
+        await eventLog.setAside(sql, id, signal);
   }
 
   // One `bridge.events_recovered` for each household and ownership in a closed batch.

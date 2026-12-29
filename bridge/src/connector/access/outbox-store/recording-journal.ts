@@ -271,11 +271,11 @@ export class RecordingJournal {
     scan: HistoryScan,
     signal: AbortSignal,
   ): Promise<ScanOutcome> {
+    const scope = {
+      routeKey: keyOf(routeParts(scan.route)),
+      kind: scan.kind,
+    };
     const work = async (session: SqlSession) => {
-      const scope = {
-        routeKey: keyOf(routeParts(scan.route)),
-        kind: scan.kind,
-      };
       const found = await openRecordings(session, scan, scope, signal);
       const settled = await this.#settle(
         session,
@@ -292,9 +292,14 @@ export class RecordingJournal {
       await saveProgress(session, { ...scope, at: scan.scannedTo }, signal);
       return outcome;
     };
-    return this.#guard(signal, NOT_WRITTEN, () =>
-      this.#layer.transaction(work, signal),
-    );
+    return this.#guard(signal, NOT_WRITTEN, async () => {
+      // On its own, so that it stays when the rest cannot be kept.
+      await this.#layer.transaction(
+        (session) => keepOut(session, scan, scope, signal),
+        signal,
+      );
+      return this.#layer.transaction(work, signal);
+    });
   }
 
   /** How far this camera's history was read for this kind, under this account link. */
@@ -463,6 +468,36 @@ async function observationOf(
   return row === undefined ? undefined : observationIn(row);
 }
 
+function historyKey({ route, kind }: HistoryScan, sourceId: string): string {
+  return keyOf([...routeParts(route), "history", kind, sourceId]);
+}
+
+// A recording from before the pairing or the account link is never used, not even its later part.
+// Ring can list it with a later start afterwards, so it stays known as dropped (K7, K18).
+async function keepOut(
+  session: SqlSession,
+  scan: HistoryScan,
+  scope: Scope,
+  signal: AbortSignal,
+): Promise<void> {
+  for (const item of widest(scan.recordings)) {
+    if (item.startedAt >= scan.activeSince) continue;
+    const key = historyKey(scan, item.sourceId);
+    if (await observationOf(session, key, signal))
+      await updateRecording(session, key, item, signal);
+    else
+      await insertObservation(
+        session,
+        {
+          ...scope,
+          ...observed(key, item),
+          ...{ outcome: "dropped", eventId: undefined },
+        },
+        signal,
+      );
+  }
+}
+
 /** What a scan has to decide about. */
 interface Found {
   readonly open: ReadonlyMap<string, OpenRecording>;
@@ -484,18 +519,11 @@ async function openRecordings(
   const renamed: OfficialRecording[] = [];
   const listed = new Set<string>();
   for (const item of widest(scan.recordings)) {
-    const { sourceId } = item;
-    const key = keyOf([
-      ...routeParts(scan.route),
-      "history",
-      scope.kind,
-      sourceId,
-    ]);
+    const key = historyKey(scan, item.sourceId);
     listed.add(key);
     const seen = await observationOf(session, key, signal);
     if (seen) await updateRecording(session, key, item, signal);
     const recording = seen ? widerOf(item, seen) : item;
-    // Ring can list it with a later start than before.
     if (recording.startedAt < scan.activeSince) continue;
     const isRenamed = seen !== undefined && recording.lens !== seen.lens;
     if (isRenamed && seen.outcome === "published") renamed.push(recording);

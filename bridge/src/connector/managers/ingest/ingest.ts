@@ -253,6 +253,19 @@ export class Ingest {
     this.#stopWatching ??= this.#ring.watch((change) => {
       this.#received(change);
     });
+    void this.#trackHistory();
+  }
+
+  // Missed events are looked for from the first start on, so a stop before the first catch-up loses
+  // none. If this cannot be written, the first catch-up does it.
+  async #trackHistory(): Promise<void> {
+    if (this.#history === undefined) return;
+    const now = this.#clock.now();
+    try {
+      await this.#step(() => this.#outbox.startCatchup(now, UNCANCELLED));
+    } catch (error) {
+      this.#outboxFailed("ingest_catchup_not_started", error);
+    }
   }
 
   /** Stops taking Ring's changes and resolves once the work already accepted is done. */

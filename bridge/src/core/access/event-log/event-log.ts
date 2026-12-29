@@ -199,7 +199,7 @@ const ORPHANED_AFTER_MS = 3_600_000;
 /** After a day a recovery summary is history to read, not news to push. */
 const PUSH_KEPT_MS = 86_400_000;
 /** The waiting late events a marker closes. */
-const CLOSED_BY_MARKER = `recovery_pending IS NOT NULL AND (recovery_batch IS NULL OR recovery_batch=@marker
+const CLOSED_BY_MARKER = `recovery_pending IS NOT NULL AND recovery_unplaced IS NULL AND (recovery_batch IS NULL OR recovery_batch=@marker
   OR recovery_batch IN (SELECT marker_id FROM recovery_marker) OR stored_at < @orphanedBefore)`;
 
 /** The late events of a household that the core learned of after their batch was closed. */
@@ -477,6 +477,39 @@ export class EventLog {
     return rows.map((row) => String(row.location_id));
   }
 
+  /** The households whose late events wait for a marker. */
+  async waitingLocations(
+    session: SqlSession,
+    signal: AbortSignal,
+  ): Promise<readonly string[]> {
+    const rows = await session.all(
+      {
+        sql: "SELECT DISTINCT location_id FROM event WHERE recovery_pending IS NOT NULL",
+        params: {},
+      },
+      signal,
+    );
+    return rows.map((row) => String(row.location_id));
+  }
+
+  /**
+   * The household is missing from the inventory. Its waiting late events keep their batch and
+   * ownership until `placeForRecovery`, and no marker closes them before.
+   */
+  async setAside(
+    session: SqlSession,
+    locationId: string,
+    signal: AbortSignal,
+  ): Promise<void> {
+    await session.run(
+      {
+        sql: "UPDATE event SET recovery_unplaced=@any WHERE location_id=@locationId AND recovery_pending IS NOT NULL",
+        params: { locationId, any: UNPLACED.any },
+      },
+      signal,
+    );
+  }
+
   /** The household is known now: its late events join the recovery, if they count for it. */
   async placeForRecovery(
     session: SqlSession,
@@ -487,7 +520,7 @@ export class EventLog {
     const least = ownership === "owned" ? UNPLACED.owned_only : UNPLACED.any;
     await session.run(
       {
-        sql: "UPDATE event SET recovery_pending=@ownership WHERE location_id=@locationId AND recovery_unplaced >= @least",
+        sql: "UPDATE event SET recovery_pending=COALESCE(recovery_pending,@ownership) WHERE location_id=@locationId AND recovery_unplaced >= @least",
         params: { locationId, ownership, least },
       },
       signal,

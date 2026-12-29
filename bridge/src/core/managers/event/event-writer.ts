@@ -245,7 +245,7 @@ export class EventWriter {
     );
   }
 
-  // A recovered motion whose subtype Ring did not give may show a person. A camera whose owner
+  // An official motion whose subtype Ring did not give may show a person. A camera whose owner
   // hides or only stores people gets the same here, so the missing subtype bypasses nothing (K11).
   async #withoutSubtype(
     session: SqlSession,
@@ -257,7 +257,7 @@ export class EventWriter {
       event.kind !== "motion" ||
       event.person !== undefined ||
       !event.device_id ||
-      !estimatedRecordingOf(event) ||
+      !(estimatedRecordingOf(event) || event.data?.person_unknown === true) ||
       action === "drop"
     )
       return action;

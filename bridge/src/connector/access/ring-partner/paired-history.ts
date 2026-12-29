@@ -36,7 +36,8 @@ export interface PairedCameraLink {
   remember(reference: HistoryReference): void;
   /**
    * The recordings remembered since a time. One can be missing in the outbox, when the home stopped
-   * between the two files (K6).
+   * between the two files (K6). It can be from before `activeSince`: only its start tells then that
+   * it must not be used.
    */
   remembered(kind: Kind, since: number): readonly RecordingRow[];
 }
@@ -122,7 +123,7 @@ export function pairedHistory(parts: PairedHistoryParts): PairedHistory {
       },
       remembered: (kind, since) =>
         store
-          .historySince(account, Math.max(since, activeSince))
+          .historySince(account, since)
           .filter((found) => found.kind === kind && isThisCamera(found))
           .map(recordingOf),
     };

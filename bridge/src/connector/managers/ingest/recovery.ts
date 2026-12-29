@@ -343,7 +343,9 @@ export class Recovery {
       const starts = reads.flatMap(({ found }) =>
         found.recordings.map((recording) => recording.startedAt),
       );
-      await this.#reconcile(pair, link, Math.min(floor, ...starts), signal);
+      // As far back as any read above can reach, so that no saved callback falls in between.
+      const reach = Math.min(floor - RETRY_REACH_MS, ...starts);
+      await this.#reconcile(pair, link, reach, signal);
       const held: boolean[] = [];
       for (const read of reads)
         held.push(await this.#keep(pair, link, { ...read, startedAt }, signal));
@@ -392,12 +394,12 @@ export class Recovery {
     signal: AbortSignal,
   ): Promise<KindRead> {
     const { clock, outbox, step } = this.#parts;
-    const { recordings } = outbox;
+    const { recordings: journal } = outbox;
     // Noted as if a read had ended there, so that this one and its retries begin at `from`.
     const start = from + HISTORY_OVERLAP_MS;
-    await step(() => recordings.startAt(link.route, kind, start, signal));
+    await step(() => journal.startAt(link.route, kind, start, signal));
     const previous =
-      (await recordings.scannedTo(link.route, kind, signal)) ?? start;
+      (await journal.scannedTo(link.route, kind, signal)) ?? start;
     const wanted = Math.max(link.activeSince, previous - HISTORY_OVERLAP_MS);
     const isGap = wanted < floor - RETRY_REACH_MS;
     const since = isGap ? floor : wanted;
@@ -408,9 +410,15 @@ export class Recovery {
     const past = read.recordings.filter(({ endedAt }) => endedAt <= latest);
     const isComplete =
       read.isComplete && past.length === read.recordings.length;
-    const saved = link.remembered(kind, since - LONGEST_RECORDING_MS);
+    const reach = since - LONGEST_RECORDING_MS;
+    const saved = link.remembered(kind, reach);
+    // Ring may list these with a later start next time. The journal keeps them out for good (K7).
+    const early = read.starts
+      .filter(({ startedAt: at }) => at >= reach && at < link.activeSince)
+      .map((start) => ({ ...start, endedAt: start.startedAt }));
     // What Ring lists now comes last, so it counts where the two differ.
-    const found = { ...read, recordings: [...saved, ...past], isComplete };
+    const recordings = [...early, ...saved, ...past];
+    const found = { ...read, recordings, isComplete };
     return { kind, since, previous, isGap, found };
   }
 
@@ -423,10 +431,8 @@ export class Recovery {
   ): Promise<boolean> {
     const { outbox, step, count, logger } = this.#parts;
     const { kind, found, startedAt } = read;
-    // A recording from before the link or the pairing is never used, not even its later part.
-    const recordings = found.recordings.filter(
-      (recording) => recording.startedAt >= link.activeSince,
-    );
+    // The journal never uses one from before the link or the pairing, not even its later part.
+    const { recordings } = found;
     // A running recording is read again when it has ended, unless it began before all that is read.
     const running = found.runningSince ?? startedAt;
     const readTo =
