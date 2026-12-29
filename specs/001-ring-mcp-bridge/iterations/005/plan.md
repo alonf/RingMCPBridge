@@ -3,7 +3,7 @@
 **Schema**: v1
 **Spec**: [../../spec.md](../../spec.md)
 **Status**: executing
-**Capacity**: 89/89 story_points
+**Capacity**: 95/95 story_points
 **Started**: 2026-12-27
 **Completed**:
 
@@ -37,7 +37,9 @@ The [16 December test](../004/quality/quality-evidence.md) recovered six LOW row
 
 **Increase to 89** — The fifth review confirmed the seven corrections and reported seven new findings. Five of them block sign-off by that rule. RW needs 35 points instead of 29 for six of them. The seventh goes to the next iteration. The owner approved 89 points and a sixth Codex review under the same rule on 29 December 2026.
 
-**Order** — I01 starts only after V03 passes locally. If recovery needs more points, the owner chose on 28 December 2026 to extend iteration 005 and keep the image work in it. The owner approved 57, later 66, then 77, 83 and 89. Report a new total to the owner before going above it. Never cut recovery, resilience or review to make room. Draft PR #2 is an input to I01. It is not merged as is.
+**Increase to 95** — The sixth review confirmed the six corrections and reported seven new findings. Six of them block sign-off by that rule. RW needs 41 points instead of 35 for them. The seventh goes to the next iteration. The owner approved 95 points and a seventh Codex review on 29 December 2026. After that review, a new problem blocks sign-off only if it makes things worse than the version in use: it exposes private data, duplicates an alert, or loses one that the version in use would deliver.
+
+**Order** — I01 starts only after V03 passes locally. If recovery needs more points, the owner chose on 28 December 2026 to extend iteration 005 and keep the image work in it. The owner approved 57, later 66, then 77, 83, 89 and 95. Report a new total to the owner before going above it. Never cut recovery, resilience or review to make room. Draft PR #2 is an input to I01. It is not merged as is.
 
 ## Tasks
 
@@ -53,17 +55,17 @@ The [16 December test](../004/quality/quality-evidence.md) recovered six LOW row
 | H01 | Verify lease, timer, audit, alert and mixed-version controls under fault injection | FR-012, FR-035, FR-042, FR-043, FR-044, FR-045, FR-046 | US2, US6 | 5 | Implementer | bridge/test/** | done | Claude | — | — |
 | V02 | Reconcile eligible events, client receipts, processing, email and clock evidence | FR-010, FR-014, FR-042, FR-043, SC-001, SC-003, SC-010 | US2, US6 | 3 | Implementer | specs/001-ring-mcp-bridge/iterations/005/quality/** | done | Claude | — | — |
 | RV | Independently review hardening, fixture sensitivity, still-image boundaries and final evidence | FR-011, FR-013, FR-016, FR-020, FR-034, FR-035, FR-042, SC-002 | US2, US3, US6 | 4 | Reviewer | specs/001-ring-mcp-bridge/iterations/005/quality/** | in-progress | Codex | — | — |
-| RW | Resolve findings and rerun affected cases for fresh review | FR-008, FR-011, FR-013, FR-016, FR-018, FR-020, FR-042, SC-002 | US2, US3 | 35 | Implementer | bridge/src/**, bridge/test/** | done | Claude | — | — |
+| RW | Resolve findings and rerun affected cases for fresh review | FR-008, FR-011, FR-013, FR-016, FR-018, FR-020, FR-042, SC-002 | US2, US3 | 41 | Implementer | bridge/src/**, bridge/test/** | done | Claude | — | — |
 
 ## Effort Model
 
 | Setting | Value | Notes |
 | ------- | ----- | ----- |
 | Effort Unit | story_points | Unit used in task effort, capacity, and retro variance. |
-| Capacity per Iteration | 89 | Maximum planned effort before overcommit guidance applies. |
+| Capacity per Iteration | 95 | Maximum planned effort before overcommit guidance applies. |
 | Iteration Bounding | scope | `scope` keeps requirements fixed; `time` enforces a time ceiling. |
 | Time Limit (hours) | n/a | Only applies when iteration bounding is `time`. |
-| Overcommit Threshold | 1.0 | Warn planners when total estimated effort exceeds 89 story_points (capacity 89 x threshold 1.0). |
+| Overcommit Threshold | 1.0 | Warn planners when total estimated effort exceeds 95 story_points (capacity 95 x threshold 1.0). |
 | Defer Strategy | manual | How planning should choose deferrals when the iteration is over capacity. |
 | Calibration Enabled | true | When true, retrospectives should suggest future capacity adjustments. |
 
@@ -80,8 +82,8 @@ Start with P01 and D01. Preserve both failing controls before changing ingest. R
 | Implementation | 26 | R01, R02, I01 |
 | Verification | 16 | V03, H01, V02 |
 | Review | 4 | RV |
-| Rework | 35 | RW |
-| Total | 89 | 89 available, none spare |
+| Rework | 41 | RW |
+| Total | 95 | 95 available, none spare |
 
 ## Technical design
 
@@ -141,6 +143,7 @@ The constitution is an unfilled template. Preserve the existing authorization, d
 - **77 points and a fourth review.** The owner answered "OK, fix all" to the question whether to raise the iteration to 77 points for all 13 open items, followed by one more independent Codex review on the final pushed commit, with no deployment.
 - **83 points, a fifth review and a stopping rule.** The owner answered "OK, fix them" to the question whether to raise the iteration to 83 points for seven findings of the fourth review, move four to the next iteration, accept two history limits, and run one more Codex review on the final pushed commit, with no deployment. After that review, only a problem that loses or duplicates an alert, or exposes private data, blocks sign-off.
 - **89 points and a sixth review.** On 29 December the owner answered "Yes, fix" to the question whether to raise the iteration to 89 points for six findings of the fifth review, move the seventh to the next iteration, and run one more Codex review on the final pushed commit under the same stopping rule, with no deployment.
+- **95 points and a seventh review.** On 29 December the owner answered "yes" to the question whether to raise the iteration to 95 points for six findings of the sixth review, move the seventh to the next iteration, and run one more Codex review on the final pushed commit under a narrower stopping rule, with no deployment.
 
 These answers allocate scope. The plan verdict is a separate step. The [design analysis](design-analysis.md) keeps its wording from 27 December, when the six points were still open.
 

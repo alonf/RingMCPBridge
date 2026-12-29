@@ -850,3 +850,15 @@ The question was: "Do you approve raising iteration 005 to 89 points to fix prob
 
 - **Fixed now**: `af87ac36`, `2ecbe1a6`, `59a5b8cf`, `8ab0299b`, `cf614525` and `6b5f8541`.
 - **Next iteration**: `de275657`, beside the other deferred defects.
+
+## Iteration 005 raised to 95 points, with a seventh review and a narrower stopping rule
+
+Alon, 2026-12-29, in the Claude session:
+
+> yes
+
+The question was: "Do you approve raising iteration 005 to 95 points to fix problems 1 to 6, moving problem 7 to the next iteration, and running one more Codex review on the final pushed commit under this narrower rule, still with no deployment?"
+
+- **Fixed now**: `d5123b45`, `9603ceb0`, `72b4bd2b`, `b9eb07c4`, `28ccc1c5` and `79c53491`.
+- **Next iteration**: `9eb04040`, beside the other deferred defects.
+- **Stopping rule**: after this review, a new problem blocks sign-off only if it makes things worse than the version in use: it exposes private data, duplicates an alert, or loses one that the version in use would deliver. The rest goes to the next iteration.

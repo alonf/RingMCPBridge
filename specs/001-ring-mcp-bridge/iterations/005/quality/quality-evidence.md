@@ -26,14 +26,15 @@ The fourth checkpoint read `dbcc3a0`. The [corrections after it](#fourth-review-
 
 The fifth checkpoint read `da24808`. The [corrections after it](#fifth-review-of-28-december) run from there to the reviewed commit.
 
-**The sixth checkpoint.** The owner asked for one more independent review, of the final commit, before any deployment. Only a problem that loses or duplicates an alert, or exposes private data, blocks sign-off. Everything else goes to the next iteration. Please say for each finding whether it does one of these. Please answer these questions:
+The sixth checkpoint read `2b013eb`. The [corrections after it](#sixth-review-of-29-december) run from there to the reviewed commit.
+
+**The seventh checkpoint.** The owner asked for one more independent review, of the final commit, before any deployment. The stopping rule is narrower now. A new problem blocks sign-off only if it makes things worse than the version in use, `77cf043`: it exposes private data, duplicates an alert, or loses one that `77cf043` would deliver. Everything else goes to the next iteration. Please say for each finding what it does, and whether `77cf043` has the same defect. Please answer these questions:
 
 1. Is each of the six corrections complete, and does its test fail without it?
-2. Can a private reference saved before a crash bring back an event that was already stored, or that a rule dropped? The code is in `links.ts`, `paired-history.ts` and `recovery.ts`.
-3. When Ring names a lens late, can a press still be lost without a report, or be stored twice? The code is in `recording-journal.ts` and `recording-match.ts`.
-4. Can any other order of callbacks, history reads, restarts and failures do so?
-5. Do the test results support what this file says? Check above all [what the SQL Server runs cover](#what-the-sql-server-runs-cover).
-6. Is the description of [going back to the released version](#going-back-to-the-released-version) complete?
+2. Can a recording that began before the current pairing still reach the household in any form? The code is in `recording-history.ts`, `paired-history.ts`, `recovery.ts` and `recording-journal.ts`.
+3. Do the corrections lose or repeat an event that `77cf043` would deliver once? One change is deliberate: see [what the corrections change](#what-the-corrections-change).
+4. Do the test results support what this file says? Check above all [what the SQL Server runs cover](#what-the-sql-server-runs-cover).
+5. Is the description of [going back to the released version](#going-back-to-the-released-version) complete?
 
 **Checks that RV requires**
 
@@ -53,7 +54,7 @@ The fifth checkpoint read `da24808`. The [corrections after it](#fifth-review-of
 6. `bridge/src/core/clients/connector-link/` and `bridge/src/connector/clients/core-link/`: older versions
 7. `bridge/src/core/clients/web/` and migrations 0027 to 0030
 
-**Known and deferred.** Six defects in released code go to the next iteration: `cfa2c62b`, `a81967df`, `ca9a6025`, `b3011cfd`, `af31cfe4` and `77544bc8`. The [hardening gate](hardening-gate.md#existing-defects-outside-this-iteration) describes them. The owner also moved `fe5e7be2`, `6e29a6ab`, `73c5df88` and `809c0789` of the [fourth review](#fourth-review-of-28-december) there, and accepted the limits `27d82355` and `460be75e`. `de275657` of the [fifth review](#fifth-review-of-28-december) goes to the next iteration as well. V02 has unknown field results, listed below.
+**Known and deferred.** Six defects in released code go to the next iteration: `cfa2c62b`, `a81967df`, `ca9a6025`, `b3011cfd`, `af31cfe4` and `77544bc8`. The [hardening gate](hardening-gate.md#existing-defects-outside-this-iteration) describes them. The owner also moved `fe5e7be2`, `6e29a6ab`, `73c5df88` and `809c0789` of the [fourth review](#fourth-review-of-28-december) there, and accepted the limits `27d82355` and `460be75e`. `de275657` of the [fifth review](#fifth-review-of-28-december) and `9eb04040` of the [sixth](#sixth-review-of-29-december) go to the next iteration as well. V02 has unknown field results, listed below.
 
 ## Full local matrix
 
@@ -297,7 +298,7 @@ For this run SQL Server kept its data files in memory. An earlier full run, befo
 | Question | Evidence | Not covered |
 | --- | --- | --- |
 | Does the SQL behave correctly? | The full matrix on SQL Server 2022 with data in memory. The engine, the statements, the locks and the transactions are the same as on disk. | Azure SQL runs its own engine build. |
-| Does it also work on a normal disk? | At `55fdddb` the whole matrix ran on Docker's disk. Every SQL Server test passed. The only failure was a missing folder of schemas. The product changed after that. At `6de125a` and again at `32a6e93` the event log, settings, query and migration tests passed on disk, the last time 142 tests. | |
+| Does it also work on a normal disk? | At `55fdddb` the whole matrix ran on Docker's disk. Every SQL Server test passed. The only failure was a missing folder of schemas. The product changed after that. At `6de125a` and again at `32a6e93` the event log, settings, query and migration tests passed on disk, the last time 142 tests. At `f94a9bd` all core storage, query and migration tests passed on disk, 189 of them on SQL Server. | |
 | Does data survive a crash of the database? | Not tested here. | In-memory data cannot show it. It relies on SQL Server and Azure. |
 | Is it fast enough in production? | No. The local p95 of 5.5 ms does not use Azure SQL. | The database has the Basic size with 5 DTU. Neither its speed under a recovery burst nor its limits were tested. |
 | Does the upgrade work on the live data? | On test data, yes. One upgrade starts from the deployed schema 18 with a row in every table and keeps each row as it was. Another starts from schema 5. | The live database has 18 migrations and gets 12 more. They have not run on a copy of it, so its size and the time they need are unknown. |
@@ -311,7 +312,7 @@ Working with the released version is not the same as being able to undo the upgr
 | After going back to `77cf043` | Result |
 | --- | --- |
 | Core | It runs on the new schema. Its 608 core, store and host tests passed on it with SQLite. It ignores the new tables and columns. |
-| Home outbox | Opened by the new, the released and again the new version. Waiting events were kept and offered for sending. Repeated at `14d01cb`: the record of known recordings also survived, so a new read stored no second event. Repeated at `c3a06fa`: a press that was held before the change is still sent after the new upgrade. The released version ignores it meanwhile. |
+| Home outbox | Opened by the new, the released and again the new version. Waiting events were kept and offered for sending. Repeated at `14d01cb`: the record of known recordings also survived, so a new read stored no second event. Repeated at `78bd70f`: a press that was held before the change is still sent after the new upgrade. The released version ignores it meanwhile. |
 | Photos and clips | The released home does not find them for official-camera events that the new version recorded. After a new upgrade it finds them again. |
 | Repeated callbacks | The released home makes its event IDs by the old rule. If Ring repeats a callback across the change, for up to about 73 minutes, the same press can be stored twice. After a new upgrade that account link keeps the old rule. |
 | Recovery | Presses on a paired camera whose callback was lost are missed again, as before. |
@@ -431,7 +432,7 @@ The Implementer disputes none of them. Temporary tests, since removed, reproduce
 
 ## Sixth review of 29 December
 
-Codex reviewed `2b013eb` in run `run-20261229-073514730-ffcd7e53`. Its seven commands passed. It ran no tests itself, and it notes that the records it saw do not confirm the test counts, the SQL Server runs or the rollback runs. It confirmed all six corrections of the fifth review. The verdict is `findings`: seven new ones, while the eleven deferred defects and accepted limits stay open. **None of the seven below is fixed, and the iteration is not ready for sign-off.**
+Codex reviewed `2b013eb` in run `run-20261229-073514730-ffcd7e53`. Its seven commands passed. It ran no tests itself, and it notes that the records it saw do not confirm the test counts, the SQL Server runs or the rollback runs. It confirmed all six corrections of the fifth review. The verdict is `findings`: seven new ones, while the eleven deferred defects and accepted limits stay open. On the same day the owner chose the first six to fix now and moved the seventh to the next iteration.
 
 The Implementer disputes none of them. Temporary tests, since removed, reproduced the first six. For `28ccc1c5` the test ran the catch-up directly, and the wait of one minute before its first run was read in the code. `9eb04040` was confirmed by reading the code. The last column applies the owner's rule.
 
@@ -446,6 +447,33 @@ The Implementer disputes none of them. Temporary tests, since removed, reproduce
 | `9eb04040` | major | Ring names the lens after the event was published. The private reference does not learn it, so the photo of a camera with two lenses cannot be fetched. | no | No |
 
 `72b4bd2b` was left by the correction of `8ab0299b`. `d5123b45` and `9603ceb0` are cases that the corrections of `af87ac36` and `2ecbe1a6` do not cover.
+
+**The six corrections.** The tests are in `bba8bc0` and `00271b9`, and the corrections in `78bd70f`. On `00271b9`, in a separate checkout, 18 tests failed: 16 of the new ones, and two older ones that expect the reader's new field. Two more new tests passed there. They check that a push setting changes nothing, and that a household that comes back as shared gets no summary.
+
+| Finding | Correction | Tests that failed first |
+| --- | --- | --- |
+| `d5123b45` | The reader gives each recording its earliest start, also from a row that still runs or ended before the time asked. The journal keeps a recording from before the pairing as dropped, before anything else is written. | `recording-history.test.ts`: "gives a recording listed twice its earliest start, …", in two forms. `paired-history.test.ts`. `recording-journal.test.ts`: "remembers that a recording began before the pairing, …" and "remembers it also when the rest of the read could not be kept". `recovery.test.ts`: "never sends a recording from before the pairing that Ring lists with a later start, …", in three forms |
+| `9603ceb0` | The look at saved callbacks reaches as far back as any history read can. | `recovery.test.ts`: "sends a press saved before a crash when the first good read comes more than 24 hours after it" |
+| `72b4bd2b` | Once an event is out of order, the camera's history is read to its end, or counts as not read. | `ring-api-adapter.test.ts`: "reads on to the end once a page was out of order" and "does not call a camera complete when the pages after a disorder do not end" |
+| `b9eb07c4` | The home marks a signed motion without a subtype. The core then applies the owner's choice for people, if that is to drop or only store them. | `paired-event.test.ts`. `event-path.test.ts`: "gives a signed motion that does not say whether it was a person the owner's … for people, …", for drop and store |
+| `28ccc1c5` | The home notes from when it tracks as it starts. | `ingest.test.ts`: "finds a press from an outage that began before the first catch-up" |
+| `79c53491` | The late events of a missing household wait, with their batch and ownership, until an inventory names it again. | `recovery-batches.test.ts`: "keeps the late events of a household that is missing when their marker comes, …" |
+
+**A search around the pairing.** Beside the tests, 3602 random cases ran once on `78bd70f`. Recordings began up to 20 seconds before or after a pairing. Ring listed them twice, running, with other intervals or not at all, and the home stopped in the middle of a write more than 4000 times. Nothing that began before the pairing was sent, nothing was sent twice, and every recording that a completed read had listed was sent. An earlier run with crashes had found two early recordings sent, because a crash also undid the note that they were early. That is why this note is now written first.
+
+### What the corrections change
+
+- **Motion without a subtype.** If the owner drops or only stores a camera's person events, a signed motion for which Ring names no subtype is now dropped or only stored too. `77cf043` delivers it as plain motion. This is deliberate: the [contract](../../../contracts/connector-link.md) asks for it, and `b9eb07c4` reports its absence. No field record says how often Ring leaves the subtype out. It works only when both the home and the core are updated.
+- **Community history out of order.** One event out of order now makes each read of that camera go on to the end, at most 20 pages. If that does not reach it, the household can be told again that history may be incomplete.
+- **A limit remains.** If the home stops while a read's result is not written down at all, and Ring leaves the recording out of every later read, the home cannot know of it.
+
+**Two older tests changed with the corrections.** A new home's first pass now reads community history too, so "that comes just after a history scan is one live press, with no late copy (K2)" presses 10 seconds later. The simulated Ring cloud now ends a cancelled request at once, as a real request does. Without that, its test waited for the answer while the home stopped.
+
+**Full matrix at `78bd70f`, 29 December 2026.** All 159 test files passed: 2411 tests passed, 17 were skipped and the two known defects of H01 failed as expected. No test timed out. Coverage is 95.66% of lines and 88.85% of branches. SQL Server kept its data in memory, and the run was split into three parallel parts whose coverage was merged. The 156 browser checks passed on the same commit.
+
+**The changed statements on SQL Server.** The new statements for a missing household had run only on SQLite in that matrix. `f94a9bd` adds a test that runs them on both databases and changes no product code. It passed in memory and on disk.
+
+**With the released version, at `78bd70f`.** The released home with the new core passed all 21 tests. The new home with the released core passed 40 and showed only the two intended differences listed under H01, with a limit of 20 seconds for each test. The three rollback checks are among the 40. The signed motion test of `paired-camera.test.ts` also passed in both directions without a subtype, in a temporary copy.
 
 ## Evidence still required
 

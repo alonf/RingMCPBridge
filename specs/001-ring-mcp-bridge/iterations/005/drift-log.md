@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 11
-**Resolution rate**: 100% (11/11 resolved)
+**Total drift events**: 12
+**Resolution rate**: 100% (12/12 resolved)
 **Specification drift**: DRIFT-005-01 extends FR-013 to delayed callbacks. DRIFT-005-06 amends US3 and FR-016 for photo size
 
 ## Events
@@ -105,6 +105,13 @@
 - **Requirement citation**: FR-008, FR-010, FR-011, FR-013, FR-036, FR-042, SC-002.
 - **Resolution**: Six are fixed, each after a test that failed first. Two of these corrections were incomplete at first and were completed before the review. The owner moved `de275657` to the next iteration. The [evidence](quality/quality-evidence.md#fifth-review-of-28-december) lists all seven. The owner approved 89 points and a sixth review on 29 December 2026.
 - **Class closure**: `recording-journal-orders-more.test.ts` now also runs random cases in which Ring names a lens late. On the unfixed code it finds the lost press by itself. NONE beyond their own tests for the crash, the pairing, the page order and the summary, because the order tests use only the outbox file.
+
+### DRIFT-005-12 — The sixth review found more ways around the pairing, the order and the person setting
+
+- **Observed**: Codex reported seven new findings on `2b013eb`, three of them blocking. Ring can list a recording again with a later start, which hid that it began before a new pairing. A saved press could fall out of the time that recovery looks at. The reader of community history forgot a disorder at the next page. A signed motion that names no subtype passed the owner's setting for people. A new installation tracked nothing in its first minute. A household missing from one inventory lost its summary.
+- **Requirement citation**: FR-008, FR-009, FR-010, FR-011, FR-013, FR-036, FR-042, SC-002.
+- **Resolution**: Six are fixed, each after a test that failed first. The owner moved `9eb04040` to the next iteration. The [evidence](quality/quality-evidence.md#sixth-review-of-29-december) lists all seven. The owner approved 95 points, a seventh review and a narrower stopping rule on 29 December 2026.
+- **Class closure**: A search of 3602 random cases around the start of a pairing ran once on the corrected code, with crashes and with recordings listed twice. It found nothing sent that began earlier, nothing sent twice and nothing missing. NONE beyond their own tests for the other five.
 
 <!--
   Every new ### DRIFT-... event includes:

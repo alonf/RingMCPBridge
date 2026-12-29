@@ -104,7 +104,7 @@ Iteration 005 (P01). Both ends refuse a message with a field they do not know, a
 - A recording gets no event when a callback of its own can explain it.
 - A recording that cannot be explained is published. When it could just as well be another recording that misses its press, the home publishes neither and sends `health.history_incomplete`. It does so whether Ring lists the two together or one after the other. While a callback may still come, the home waits.
 - When Ring moves a recording's start, or lists one recording twice, the home keeps the widest interval it was given.
-- A recording that waits for its callback is written down at once, with its private reference in the sealed file. It is decided later, under the rules that hold then, also after a restart and when Ring no longer lists it. One that began before the current pairing or account link is never used.
+- A recording that waits for its callback is written down at once, with its private reference in the sealed file. It is decided later, under the rules that hold then, also after a restart and when Ring no longer lists it. One that began before the current pairing or account link is never used, also when Ring lists it again with a later start.
 - When Ring names a recording's lens only later, the home decides again. It sends the event that turns out to be missing, or `health.history_incomplete` when a callback's event may be missing.
 - The private reference is saved before the outbox knows the recording. If the home stops in between, the next read takes the recording from that reference, even if Ring no longer lists it.
 
@@ -151,13 +151,17 @@ The 3 minutes apply only to signed callbacks of paired cameras. They keep Ring's
 
 **Calls to Ring.** Both APIs share one queue, one call at a time, with callbacks first and history last. Each API has its own spacing, backoff and circuit, so an outage of one does not stop the other. A callback's household check, and the token refresh it may need, can start beside a running call and passes the backoff and an open circuit. Otherwise a slow recording request would make the callback miss its 4 seconds.
 
-**Official motion without a subtype.** The home stores plain motion and never claims a person. If a household rule would drop either plain motion or a person there, it drops the event and counts it.
+**Official motion without a subtype.** The home stores plain motion and never claims a person. If a household rule would drop either plain motion or a person there, it drops the event and counts it. A signed motion of this kind carries `data.person_unknown: true` [P]. The core then applies the owner's choice for the camera's person events, if that is to drop or only store them. The core keeps the field for itself: neither the tools nor a push show it. Community motion without `person` carries no such mark and follows the rules for plain motion.
+
+**A household that is missing from an inventory.** If a batch ends meanwhile, the household's late events keep waiting. It gets its summary when an inventory names it again with the same ownership.
+
+**Community history out of order.** Ring lists a camera's events from new to old. After the first event that breaks this order, the home reads the camera's history to its end. If 20 pages do not reach it, the camera counts as not read.
 
 **Mixed versions.**
 
 | Connector               | Core                        | Result                                                                                                                                                                                                                                                             |
 | ----------------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| previous                | 005                         | Events carry no batch ID, so each marker closes all late events that have none, as before.                                                                                                                                                                         |
+| previous                | 005                         | Events carry no batch ID, so each marker closes all late events that have none, as before. A signed motion without a subtype carries no mark, so it counts as plain motion, as before.                                                                                                                                                                         |
 | 005                     | previous (after a rollback) | The core stores `data` without reading it. History events are late as before and keep the estimate in their summary text. A marker closes every waiting late event, so one outage can give more than one summary. A delayed callback is pushed as live, as before. |
 | rolled back to previous | 005                         | Waiting messages were written in accepted shapes and are sent as they are. The home finds no photo or clip for events whose IDs name the account link or come from history.                                                                                                                                                                                         |
 

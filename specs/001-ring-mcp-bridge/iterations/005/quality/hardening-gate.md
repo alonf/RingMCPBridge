@@ -174,7 +174,7 @@ Codex reviewed `da24808`. It confirmed all seven corrections and reported seven 
 
 ### Sixth checkpoint
 
-Codex reviewed `2b013eb`. It confirmed all six corrections and reported seven new findings. By the owner's rule six of them block sign-off. The [quality evidence](quality-evidence.md#sixth-review-of-29-december) lists them. None is fixed yet.
+Codex reviewed `2b013eb`. It confirmed all six corrections and reported seven new findings. By the owner's rule six of them block sign-off. The [quality evidence](quality-evidence.md#sixth-review-of-29-december) lists them. Six are fixed, each after a test that failed first. The owner moved `9eb04040` to the next iteration and approved a seventh review under a narrower rule.
 
 ## Notes
 
