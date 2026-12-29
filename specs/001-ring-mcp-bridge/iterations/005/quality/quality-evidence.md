@@ -429,6 +429,24 @@ The Implementer disputes none of them. Temporary tests, since removed, reproduce
 
 **With the released version, at `c3a06fa`.** The released home with the new core passed all 21 tests. The new home with the released core passed 40 and showed only the two intended differences listed under H01, with a limit of 20 seconds for each test. The three rollback checks are among the 40.
 
+## Sixth review of 29 December
+
+Codex reviewed `2b013eb` in run `run-20261229-073514730-ffcd7e53`. Its seven commands passed. It ran no tests itself, and it notes that the records it saw do not confirm the test counts, the SQL Server runs or the rollback runs. It confirmed all six corrections of the fifth review. The verdict is `findings`: seven new ones, while the eleven deferred defects and accepted limits stay open. **None of the seven below is fixed, and the iteration is not ready for sign-off.**
+
+The Implementer disputes none of them. Temporary tests, since removed, reproduced the first six. For `28ccc1c5` the test ran the catch-up directly, and the wait of one minute before its first run was read in the code. `9eb04040` was confirmed by reading the code. The last column applies the owner's rule.
+
+| Finding | Severity | Defect | In `77cf043` too | Blocks by the owner's rule |
+| --- | --- | --- | --- | --- |
+| `d5123b45` | blocking | Ring lists a recording twice, once with a start before a new pairing and once after it. The home drops the first row and publishes the second under the new household. The same happens when a later read lists only the later start. | Recovery is new | Yes, exposes |
+| `9603ceb0` | blocking | The home stops between saving a signed press and writing its event, and its first good read comes more than 24 hours after the press. The history read still reaches back far enough, but the look at saved callbacks does not. The press is lost without a report. | Recovery is new | Yes, loses |
+| `72b4bd2b` | blocking | For an unpaired camera, one page is out of order and the next one reaches old events. The home forgets the disorder and stops, so a newer event on a third page is lost without a report. | yes, for any order | Yes, loses |
+| `b9eb07c4` | major | The owner chose to drop or only store a camera's person events. A signed motion callback that names no subtype is still kept and handled as plain motion, although it may show a person. | yes | Yes, exposes |
+| `28ccc1c5` | major | A new installation stops within its first minute. Presses at unpaired cameras until it is back are never looked for. | yes | Yes, loses |
+| `79c53491` | major | An inventory leaves out a household for a while, and a recovery batch ends meanwhile. The household never gets its summary. The events stay in the log. | yes | Yes, loses |
+| `9eb04040` | major | Ring names the lens after the event was published. The private reference does not learn it, so the photo of a camera with two lenses cannot be fetched. | no | No |
+
+`72b4bd2b` was left by the correction of `8ab0299b`. `d5123b45` and `9603ceb0` are cases that the corrections of `af87ac36` and `2ecbe1a6` do not cover.
+
 ## Evidence still required
 
 The [verification matrix](../plan.md#traceability-summary) defines the required controls, separate reader evidence and field limits. The [004 observations](../../004/quality/quality-evidence.md) include a failed recovery test and incomplete timing evidence. The review timestamp above is the scaffold timestamp, and independent review is outstanding.

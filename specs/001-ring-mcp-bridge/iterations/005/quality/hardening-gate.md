@@ -172,6 +172,10 @@ Codex reviewed `dbcc3a0`. It confirmed 9 of the 11 corrections that it had to ch
 
 Codex reviewed `da24808`. It confirmed all seven corrections and reported seven new findings. By the owner's rule five of them block sign-off. The [quality evidence](quality-evidence.md#fifth-review-of-28-december) lists them. Six are fixed, each after a test that failed first. The owner moved `de275657` to the next iteration and approved a sixth review under the same rule.
 
+### Sixth checkpoint
+
+Codex reviewed `2b013eb`. It confirmed all six corrections and reported seven new findings. By the owner's rule six of them block sign-off. The [quality evidence](quality-evidence.md#sixth-review-of-29-december) lists them. None is fixed yet.
+
 ## Notes
 
 The computed verdict reflects coverage of the five concerns at planning time only. Codex signed off the design controls and has not approved any code. The three follow-up checks ran outside the Specrew review rounds, so Specrew's own record shows only round 1 with its findings. The owner approved `before-implement` on 28 December 2026.
