@@ -1,6 +1,7 @@
 // The recovery passes (iteration 005, R02) over a real outbox and made-up histories: what each pass
 // keeps, when the batch ends, and when the next pass is due (K1 to K11, K13).
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { officialMotion } from "../../../../test/scenarios/index.ts";
 import { FakeClock, formatUtc } from "../../../utilities/clock/index.ts";
 import { Logger } from "../../../utilities/logging/index.ts";
 import { OutboxStore } from "../../access/outbox-store/index.ts";
@@ -12,7 +13,6 @@ import type {
   RecordingRead,
   RecordingRow,
 } from "../../access/ring-partner/index.ts";
-import { readRecordings } from "../../access/ring-partner/recording-history.ts";
 import type { NormalizedEvent } from "../../engines/normalize/index.ts";
 import { HomeView } from "./home-view.ts";
 import { Recovery } from "./recovery.ts";
@@ -524,39 +524,18 @@ describe("a recovery pass", () => {
     expect((await sent()).events).toMatchObject([{ body: { person: true } }]);
   });
 
-  /** What Ring's own answer gives for one motion with this label. */
-  function motionLabelled(subType: string): Promise<RecordingRead> {
-    const start = START - 50_000;
-    const row = {
-      type: "history-events",
-      id: "motion",
-      attributes: {
-        ...{ event_type: "motion", start, end: start + 20_000 },
-        sub_type: subType,
-      },
-      relationships: { source: { data: { type: "devices", id: "ring-cam" } } },
-    };
-    return readRecordings(
-      {
-        ...{ api: "https://ring.test", deviceId: "ring-cam" },
-        ...{ kind: "motion", since: START - HOUR },
-      },
-      () => Promise.resolve(Response.json({ data: [row] })),
-    );
-  }
-
   it("still drops a person when Ring lists the held motion again with an empty subtype", async () => {
     keeps = ({ person }) => person !== true;
-    recordings.motion = await motionLabelled("human");
+    recordings.motion = await officialMotion(START - 50_000, "human");
     recovery.sessionOpened();
     await recovery.runIfDue(signal);
-    recordings.motion = await motionLabelled("");
+    recordings.motion = await officialMotion(START - 50_000, "");
     await minutesOfPasses(5);
     expect((await sent()).events).toEqual([]);
   });
 
   it("takes a motion whose only subtype is empty as one without a subtype", async () => {
-    recordings.motion = await motionLabelled("");
+    recordings.motion = await officialMotion(START - 50_000, "");
     recovery.sessionOpened();
     await minutesOfPasses(5);
     const [event] = (await sent()).events;
