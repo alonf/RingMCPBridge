@@ -112,8 +112,27 @@ export interface OutboxStoreOptions {
   readonly random?: () => number;
 }
 
-/** How long a queued camera event is remembered: longer than the 24 hours history is read back. */
+/** How long a camera event is remembered: longer than the 24 hours history is read back. */
 const CAMERA_EVENT_SEEN_MS = 48 * 3_600_000;
+
+/** The time in which a camera's presses came from its pairing, not from the community history. */
+export interface PairedSpan {
+  readonly cameraId: string;
+  readonly locationId: string;
+  readonly from: number;
+  readonly to: number;
+}
+
+/** What a complete read of one camera's community history found and told nobody of. */
+export interface SettledHistory {
+  /** The pairings that held at the end of the read. */
+  readonly pairedSince: readonly {
+    readonly locationId: string;
+    readonly from: number;
+  }[];
+  /** The events that a rule dropped. */
+  readonly droppedEventIds: readonly string[];
+}
 
 /** SQLite's primary result codes for a lock another connection holds: SQLITE_BUSY, SQLITE_LOCKED. */
 const LOCK_HELD_CODES: ReadonlySet<number> = new Set([5, 6]);
@@ -146,6 +165,13 @@ const DELETE_MESSAGE = "DELETE FROM outbox WHERE message_id = @message_id";
 const MARK_ALL_UNSENT =
   "UPDATE outbox SET sent_at = NULL WHERE sent_at IS NOT NULL";
 const COUNT_MESSAGES = "SELECT COUNT(*) AS depth FROM outbox";
+const NOTE_CAMERA_EVENT =
+  "INSERT INTO camera_event_seen (event_id, expires_at) VALUES (@eventId, @expiresAt) ON CONFLICT (event_id) DO NOTHING";
+const SAVE_PAIRED_SPAN = `INSERT INTO camera_paired_span (camera_id, location_id, paired_from, paired_to)
+  VALUES (@cameraId, @locationId, @from, @to)
+  ON CONFLICT (camera_id, location_id, paired_from) DO UPDATE SET paired_to = MAX(paired_to, excluded.paired_to)`;
+const READ_PAIRED_SPANS =
+  "SELECT camera_id, location_id, paired_from, paired_to FROM camera_paired_span";
 
 const SELECT_EVENTS_TO_RESEND =
   "SELECT seq, message_id, body, attempts FROM outbox WHERE kind = 'event' AND sent_at IS NOT NULL AND due_at <= @now ORDER BY seq";
@@ -536,13 +562,7 @@ export class OutboxStore {
     return this.#guard(signal, "The event could not be written.", () =>
       this.#layer.transaction(async (session) => {
         const now = this.#clock.now();
-        const added = await session.run(
-          statement(
-            "INSERT INTO camera_event_seen (event_id, expires_at) VALUES (@eventId, @expiresAt) ON CONFLICT (event_id) DO NOTHING",
-            { eventId, expiresAt: now + CAMERA_EVENT_SEEN_MS },
-          ),
-          signal,
-        );
+        const added = await noteCameraEvent(session, { eventId, now }, signal);
         if (added === 0 || (await isWaiting(session, eventId, signal))) {
           return "duplicate";
         }
@@ -612,6 +632,12 @@ export class OutboxStore {
       await this.#layer.run(
         statement("DELETE FROM camera_event_seen WHERE expires_at <= @now", {
           now: this.#clock.now(),
+        }),
+        signal,
+      );
+      await this.#layer.run(
+        statement("DELETE FROM camera_paired_span WHERE paired_to <= @before", {
+          before: this.#clock.now() - CAMERA_EVENT_SEEN_MS,
         }),
         signal,
       );
@@ -734,21 +760,46 @@ export class OutboxStore {
     return checkpoints;
   }
 
+  /**
+   * Moves a camera's checkpoint and, in one transaction, keeps what that read told nobody of. A
+   * later read starts before the checkpoint, and must not tell it then.
+   */
   async checkpointCamera(
     cameraId: string,
     at: number,
     signal: AbortSignal,
+    settled: SettledHistory = { pairedSince: [], droppedEventIds: [] },
   ): Promise<void> {
     await this.#guard(signal, "The outbox could not be written.", () =>
-      this.#layer.run(
-        statement(
-          `INSERT INTO camera_history_checkpoint(camera_id, scanned_at) VALUES (@cameraId, @at)
-         ON CONFLICT(camera_id) DO UPDATE SET scanned_at = MAX(scanned_at, excluded.scanned_at)`,
-          { cameraId, at },
-        ),
-        signal,
-      ),
+      this.#layer.transaction(async (session) => {
+        for (const { locationId, from } of settled.pairedSince) {
+          await session.run(
+            statement(SAVE_PAIRED_SPAN, { cameraId, locationId, from, to: at }),
+            signal,
+          );
+        }
+        for (const eventId of settled.droppedEventIds)
+          await noteCameraEvent(session, { eventId, now: at }, signal);
+        await session.run(
+          statement(
+            `INSERT INTO camera_history_checkpoint(camera_id, scanned_at) VALUES (@cameraId, @at)
+           ON CONFLICT(camera_id) DO UPDATE SET scanned_at = MAX(scanned_at, excluded.scanned_at)`,
+            { cameraId, at },
+          ),
+          signal,
+        );
+      }, signal),
     );
+  }
+
+  /** The times in which cameras were paired, as far as their community history was read. */
+  async pairedSpans(signal: AbortSignal): Promise<readonly PairedSpan[]> {
+    const rows = await this.#guard(
+      signal,
+      "The outbox could not be read.",
+      () => this.#layer.all(statement(READ_PAIRED_SPANS), signal),
+    );
+    return rows.map(pairedSpanIn);
   }
 
   /** The events waiting for their ack, and how long the oldest has waited (the heartbeat's backlog). */
@@ -930,6 +981,33 @@ function eventOf(row: SqlRow): OutboxEvent {
 
 function isKnownKind(kind: string): kind is OutboxKind {
   return KNOWN_KINDS.has(kind);
+}
+
+/** Remembers a camera event, so that no reread queues it. Resolves 0 when it was known already. */
+function noteCameraEvent(
+  session: SqlSession,
+  event: { readonly eventId: string; readonly now: number },
+  signal: AbortSignal,
+): Promise<number> {
+  const { eventId, now } = event;
+  const expiresAt = now + CAMERA_EVENT_SEEN_MS;
+  return session.run(
+    statement(NOTE_CAMERA_EVENT, { eventId, expiresAt }),
+    signal,
+  );
+}
+
+function pairedSpanIn(row: SqlRow): PairedSpan {
+  const { camera_id: cameraId, location_id: locationId } = row;
+  const { paired_from: from, paired_to: to } = row;
+  if (
+    typeof cameraId !== "string" ||
+    typeof locationId !== "string" ||
+    typeof from !== "number" ||
+    typeof to !== "number"
+  )
+    throw unreadableRow();
+  return { cameraId, locationId, from, to };
 }
 
 function unreadableRow(): OutboxStoreError {

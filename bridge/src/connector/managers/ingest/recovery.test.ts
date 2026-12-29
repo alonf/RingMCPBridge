@@ -562,7 +562,8 @@ describe("a recovery pass", () => {
     const [event] = (await sent()).events;
     expect(event?.body).toMatchObject({ kind: "motion" });
     expect(event?.body).not.toHaveProperty("person");
-    expect(event?.body).toMatchObject({ data: { person_unknown: true } });
+    // To the core, an estimated time also says that nobody ruled a person out.
+    expect(event?.body).toHaveProperty("data.recording");
   });
 
   it("takes no recording from the future, and does not let it hold the batch", async () => {

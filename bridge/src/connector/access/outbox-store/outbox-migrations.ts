@@ -121,8 +121,10 @@ export const OUTBOX_MIGRATIONS: readonly Migration<"sqlite">[] = [
   //   A recording that is held keeps its subtype too, because Ring may not list it again.
   // - `official_history_progress`: how far each paired camera's official history was read.
   // - `recovery_batch`: the open batch, at most one. Its ID becomes the marker's `message_id`.
-  // - `camera_event_seen`: camera events already queued, so that a reread of the community history
-  //   does not queue them again.
+  // - `camera_event_seen`: camera events already queued or dropped by a rule, so that a reread of
+  //   the community history does not queue them again.
+  // - `camera_paired_span`: the time in which a camera's presses came from its pairing, as far as
+  //   its community history was read. They are not told again when the pairing changes.
   {
     version: 9,
     name: "recording-observations-and-recovery-batch",
@@ -162,6 +164,13 @@ export const OUTBOX_MIGRATIONS: readonly Migration<"sqlite">[] = [
           CONSTRAINT camera_event_seen_pk PRIMARY KEY (event_id)
         ) STRICT`,
         "CREATE INDEX camera_event_seen_expiry ON camera_event_seen(expires_at)",
+        `CREATE TABLE camera_paired_span (
+          camera_id TEXT NOT NULL,
+          location_id TEXT NOT NULL,
+          paired_from INTEGER NOT NULL,
+          paired_to INTEGER NOT NULL,
+          CONSTRAINT camera_paired_span_pk PRIMARY KEY (camera_id, location_id, paired_from)
+        ) STRICT`,
       ],
     },
   },

@@ -60,6 +60,11 @@ export const HISTORY_WINDOW_MS = 24 * HOUR_MS;
 const RETRY_REACH_MS = HOUR_MS;
 /** How much of what was read already is read again, for recordings Ring listed late (K5) [P]. */
 export const HISTORY_OVERLAP_MS = 15 * MINUTE_MS;
+/**
+ * The same for the community history. It is read every hour, so a press that Ring lists up to an
+ * hour late is still found [P].
+ */
+export const COMMUNITY_OVERLAP_MS = HOUR_MS;
 /** How long after its end a recording may still get its callback (K2, K9) [P]. */
 export const CALLBACK_LIVE_FOR_MS = 3 * MINUTE_MS;
 /** The longest recording expected. One that began this long before a read may belong to it [P]. */

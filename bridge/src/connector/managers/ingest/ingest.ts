@@ -65,6 +65,8 @@ import type {
   OutboxBody,
   OutboxDraft,
   OutboxStore,
+  PairedSpan,
+  SettledHistory,
   StateVersions,
 } from "../../access/outbox-store/index.ts";
 import { RingAdapterError } from "../../access/ring-adapter/index.ts";
@@ -95,7 +97,7 @@ import { eventBody } from "./event-body.ts";
 import { pairedCamera, pairedEvent } from "./paired-event.ts";
 import {
   CALLBACK_LIVE_FOR_MS,
-  HISTORY_OVERLAP_MS,
+  COMMUNITY_OVERLAP_MS,
   HISTORY_WINDOW_MS,
   incompleteHistoryReport,
   Recovery,
@@ -353,7 +355,7 @@ export class Ingest {
 
   #usesCallback(event: NormalizedEvent) {
     return (
-      (event.kind === "motion" || event.kind === "doorbell.ding") &&
+      isRecorded(event) &&
       this.#paired.some(
         (p) =>
           p.deviceId === event.device_id &&
@@ -471,6 +473,25 @@ export class Ingest {
     }
   }
 
+  // What a complete read of this camera's history told nobody of.
+  #settledFor(
+    cameraId: string,
+    dropped: readonly NormalizedEvent[],
+    now: number,
+  ): SettledHistory {
+    const pairedSince = this.#paired
+      .filter((pair) => pair.deviceId === cameraId)
+      .map(({ locationId, activeFrom }) => ({
+        locationId,
+        from: Date.parse(activeFrom),
+      }))
+      .filter(({ from }) => from <= now);
+    const droppedEventIds = dropped
+      .filter((event) => event.device_id === cameraId)
+      .map((event) => event.event_id);
+    return { pairedSince, droppedEventIds };
+  }
+
   #householdsOf(cameraIds: readonly string[]): readonly string[] {
     return cameraIds.flatMap(
       (id) => this.#latest?.view.device(id)?.location_id ?? [],
@@ -505,13 +526,15 @@ export class Ingest {
       }
       const floor = now - HISTORY_WINDOW_MS;
       const checkpoints = await this.#outbox.cameraCheckpoints(signal);
+      const spans = await this.#outbox.pairedSpans(signal);
+      const dropped: NormalizedEvent[] = [];
       let oldest = now;
       const read = await history.cameraHistory((cameraId) => {
         const checkpoint = checkpoints.get(cameraId);
         const since = checkpoint ?? mark;
         oldest = Math.min(oldest, since);
         // Ring lists some events late, so a part is read again (K16).
-        const from = Math.max(mark, since - HISTORY_OVERLAP_MS);
+        const from = Math.max(mark, since - COMMUNITY_OVERLAP_MS);
         return Math.max(from, floor);
       }, signal);
       const limited = oldest < floor || read.truncated;
@@ -531,8 +554,11 @@ export class Ingest {
           this.#count("push_unusable");
           continue;
         }
-        if (this.#usesCallback(event) || !this.#keeps(event, found.ownership))
+        if (this.#usesCallback(event) || wasPaired(event, spans)) continue;
+        if (!this.#keeps(event, found.ownership)) {
+          dropped.push(event);
           continue;
+        }
         const body = eventBody(event, now, true);
         const written = await this.#step(() =>
           this.#outbox.appendCameraEvent(
@@ -558,7 +584,8 @@ export class Ingest {
         const isUntold =
           pastWindow.includes(cameraId) && !this.#latest?.view.device(cameraId);
         if (isUntold) continue;
-        await this.#outbox.checkpointCamera(cameraId, now, signal);
+        const settled = this.#settledFor(cameraId, dropped, now);
+        await this.#outbox.checkpointCamera(cameraId, now, signal, settled);
       }
       if (recovered + duplicates > 0) {
         this.#logger.info("ingest_catchup_done", { recovered, duplicates });
@@ -1172,6 +1199,28 @@ function inventoryDraft(
     kind: "inventory",
     body: view.inventory(versions, sessionId()),
   });
+}
+
+/** Whether a paired camera makes this event from its recording, not from the community's copy. */
+function isRecorded({ kind }: NormalizedEvent): boolean {
+  return kind === "motion" || kind === "doorbell.ding";
+}
+
+/** Whether the camera's pairing answered for this event, though it may be gone or changed now. */
+function wasPaired(
+  event: NormalizedEvent,
+  spans: readonly PairedSpan[],
+): boolean {
+  return (
+    isRecorded(event) &&
+    spans.some(
+      ({ cameraId, locationId, from, to }) =>
+        cameraId === event.device_id &&
+        locationId === event.location_id &&
+        event.occurred_at >= from &&
+        event.occurred_at <= to,
+    )
+  );
 }
 
 function ringFailure(error: unknown): InventoryOutcome {

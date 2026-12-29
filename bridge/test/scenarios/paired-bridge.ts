@@ -204,8 +204,13 @@ async function outboxOfLastRelease(
     },
     {
       sql: "INSERT INTO catchup_mark (mark_id, last_event_at) VALUES (1, @at)",
-      params: { at: clock.now() - HOUR_MS },
+      params: { at: clock.now() - 2 * HOUR_MS },
     },
+    // It has just read every camera's community history.
+    ...[PAIRED, UNPAIRED].map(({ deviceId }) => ({
+      sql: "INSERT INTO camera_history_checkpoint (camera_id, scanned_at) VALUES (@deviceId, @at)",
+      params: { deviceId, at: clock.now() },
+    })),
   ];
   for (const statement of statements) await layer.run(statement, signal);
   await layer.close();

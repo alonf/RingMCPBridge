@@ -71,8 +71,9 @@ export const historyRow = z.object({
     event_type: z.string(),
     start: stamp,
     end: stamp.nullish(),
-    // Ring documents neither for history rows, so a value in another shape counts as absent.
-    sub_type: z.string().optional().catch(undefined),
+    // Ring documents neither for history rows, so a value in another shape counts as absent. So
+    // does an empty subtype: it must not hide a person that Ring named before.
+    sub_type: z.string().min(1).optional().catch(undefined),
     component_ids: z.array(z.string()).optional().catch(undefined),
   }),
   relationships: z.object({

@@ -4,7 +4,7 @@
 // bridge says so.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { driveFor, driveUntil } from "../support/index.ts";
-import { PAIRED, startPairedBridge } from "./paired-bridge.ts";
+import { PAIRED, startPairedBridge, UNPAIRED } from "./paired-bridge.ts";
 import type { PairedBridge, Reader, ReadEvent } from "./paired-bridge.ts";
 import type { CloudPress } from "./simulated-ring-cloud.ts";
 
@@ -332,6 +332,21 @@ describe("an upgrade from the last release (K1)", () => {
       const before = bridge.stored.length;
       await bridge.restartHome({ fromLastRelease: true });
       expect(await recovered(20 * MINUTE_MS)).toEqual([]);
+      expect(bridge.stored).toHaveLength(before);
+    },
+    SCENARIO_TIMEOUT_MS,
+  );
+
+  it(
+    "adds nothing for an unpaired camera's press, though its last hour is read again",
+    async () => {
+      bridge.cloud.press(UNPAIRED);
+      expect((await recovered()).filter(isPress)).toHaveLength(1);
+      const before = bridge.stored.length;
+      const reads = bridge.cloud.reads.community;
+      await bridge.restartHome({ fromLastRelease: true });
+      expect(await recovered(20 * MINUTE_MS)).toEqual([]);
+      expect(bridge.cloud.reads.community).toBeGreaterThan(reads);
       expect(bridge.stored).toHaveLength(before);
     },
     SCENARIO_TIMEOUT_MS,
