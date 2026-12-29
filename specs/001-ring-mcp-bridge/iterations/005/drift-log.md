@@ -103,7 +103,7 @@
 
 - **Observed**: Codex reported seven new findings on `da24808`, four of them blocking. The home could publish a held press from before a new pairing, lose one after a crash between its two files, and lose one when Ring named a lens late. For an unpaired camera, an older event hid a newer one on the same page. The core could send one recovery summary twice.
 - **Requirement citation**: FR-008, FR-010, FR-011, FR-013, FR-036, FR-042, SC-002.
-- **Resolution**: Six are fixed, each after a test that failed first. The owner moved `de275657` to the next iteration. The [evidence](quality/quality-evidence.md#fifth-review-of-28-december) lists all seven. The owner approved 89 points and a sixth review on 29 December 2026.
+- **Resolution**: Six are fixed, each after a test that failed first. Two of these corrections were incomplete at first and were completed before the review. The owner moved `de275657` to the next iteration. The [evidence](quality/quality-evidence.md#fifth-review-of-28-december) lists all seven. The owner approved 89 points and a sixth review on 29 December 2026.
 - **Class closure**: `recording-journal-orders-more.test.ts` now also runs random cases in which Ring names a lens late. On the unfixed code it finds the lost press by itself. NONE beyond their own tests for the crash, the pairing, the page order and the summary, because the order tests use only the outbox file.
 
 <!--

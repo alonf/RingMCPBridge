@@ -311,7 +311,7 @@ Working with the released version is not the same as being able to undo the upgr
 | After going back to `77cf043` | Result |
 | --- | --- |
 | Core | It runs on the new schema. Its 608 core, store and host tests passed on it with SQLite. It ignores the new tables and columns. |
-| Home outbox | Opened by the new, the released and again the new version. Waiting events were kept and offered for sending. Repeated at `14d01cb`: the record of known recordings also survived, so a new read stored no second event. Repeated at `7c75b37`: a press that was held before the change is still sent after the new upgrade. The released version ignores it meanwhile. |
+| Home outbox | Opened by the new, the released and again the new version. Waiting events were kept and offered for sending. Repeated at `14d01cb`: the record of known recordings also survived, so a new read stored no second event. Repeated at `c3a06fa`: a press that was held before the change is still sent after the new upgrade. The released version ignores it meanwhile. |
 | Photos and clips | The released home does not find them for official-camera events that the new version recorded. After a new upgrade it finds them again. |
 | Repeated callbacks | The released home makes its event IDs by the old rule. If Ring repeats a callback across the change, for up to about 73 minutes, the same press can be stored twice. After a new upgrade that account link keeps the old rule. |
 | Recovery | Presses on a paired camera whose callback was lost are missed again, as before. |
@@ -408,20 +408,26 @@ The Implementer disputes none of them. Temporary tests, since removed, reproduce
 | `6b5f8541` | major | A held motion of a person loses that label when Ring lists it again without its subtype. Its summary is still pushed, with a lower priority. | no | No |
 | `de275657` | major | An unpaired camera fails for 15 minutes before the inventory names its household. That household is then never told, even if the camera keeps failing. | The notice is new | No |
 
-**The six corrections.** The tests are in `49c6db5` and the corrections in `675f45f`. All 13 new tests failed on `49c6db5` in a separate checkout.
+**The six corrections.** The tests are in `49c6db5` and the corrections in `675f45f`. All 13 new tests failed on `49c6db5` in a separate checkout. A last check before the review found that two corrections were incomplete. `74f1bf1` has three more tests that failed first, and `c3a06fa` closes both gaps.
 
 | Finding | Correction | Tests that failed first |
 | --- | --- | --- |
-| `af87ac36` | A held recording from before the current pairing or account link is dropped before anything is decided. | `recovery.test.ts`: "never sends a press from before a new pairing, although it was held". `recording-journal.test.ts`: "never uses a held recording from before the pairing, …", in three forms |
+| `af87ac36` | A held recording from before the current pairing or account link is dropped before anything is decided. A recording that began before the pairing is also left alone when Ring lists it again with a later start. | `recovery.test.ts`: "never sends a press from before a new pairing, although it was held". `recording-journal.test.ts`: "never uses a held recording from before the pairing, …", in three forms, and "decides nothing again about … recording from before the pairing", in two |
 | `2ecbe1a6` | Each read also takes the references saved around its time, so a crash between the two files loses nothing. | `recovery.test.ts`: "sends a press whose reference was saved before a crash, when Ring no longer lists it". `links.test.ts`: "gives back the history references since a time, …" |
 | `59a5b8cf` | The journal keeps the lens that Ring names last. An explanation that no longer fits is looked for again. If a callback's event may be missing, the household is told. | `recording-journal.test.ts`: "decides again when Ring names the lens …" and "says that an event may be missing when a published recording turns out to be another lens's". `recording-journal-orders-more.test.ts`: "random recordings whose lens Ring names later" |
-| `8ab0299b` | Every event of a page is read. When a page does not run from new to old, the next page is read too. | `ring-api-adapter.test.ts`: "finds a press after an older event, on the same page and on the next one" |
+| `8ab0299b` | Every event of a page is read. When a page does not run from new to old, or is newer than the page before it, the next page is read too. | `ring-api-adapter.test.ts`: "finds a press after an older event, on the same page and on the next one" and "reads on when a page is newer than the one before it" |
 | `cf614525` | The core remembers a finished push for an hour, so an older offer is ignored. | `delivery.test.ts`: "is not sent again when an offer read before it finished arrives afterwards" |
 | `6b5f8541` | The subtype known before counts when Ring leaves it out. | `recovery.test.ts`: "still knows a person in a held motion that Ring lists again without its subtype". `recording-journal.test.ts`: "remembers a held recording's subtype …" |
 
 **A wider search.** Beside the committed cases, 2400 other random orders ran once on the corrections: 600 where Ring leaves recordings out, 600 where it names lenses late and 1200 with both. In five of the cases with only late lenses the test's judge reported a lost press although the home had sent its notice. The judge counted a notice only for a recording, and with a late lens it can stand for a callback. It was extended for that mode only. A run of 2400 new cases with late lenses then found nothing.
 
-**A limit remains.** If a camera gets a new pairing while a press is held, the press from before it is not sent and not reported. The new pairing can belong to another household, which must not learn of it.
+**Two limits remain.** For an unpaired camera, reading stops at the page that reaches events already read, when all pages so far ran from new to old. A newer event on a later page would be missed without a report. Ring does not document this order. The accepted limit `27d82355` is similar and covers only the official history of paired cameras. The other limit: if a camera gets a new pairing while a press is held, the press from before it is not sent and not reported. The new pairing can belong to another household, which must not learn of it.
+
+**Full matrix at `c3a06fa`, 29 December 2026.** All 157 test files passed: 2393 tests passed, 17 were skipped and the two known defects of H01 failed as expected. No test timed out. Coverage is 95.66% of lines and 88.83% of branches. SQL Server kept its data in memory, and the run was split into three parallel parts whose coverage was merged. The 156 browser checks passed on the same commit. No SQL of the core changed, so the run on a normal disk was not repeated.
+
+**An earlier run had three timeouts.** At `675f45f`, with 15 workers, 2387 tests passed and three timed out: an order test, "keeps ten places for live events while a hundred recovered ones wait (K14)" and "refuses a connector on mode A's folder before it opens its home". The order test needs about 44 seconds alone, before the corrections and after them. The other two passed when their files ran without the rest. The limit of the order tests was raised from 120 to 300 seconds, and the run above used 9 workers.
+
+**With the released version, at `c3a06fa`.** The released home with the new core passed all 21 tests. The new home with the released core passed 40 and showed only the two intended differences listed under H01, with a limit of 20 seconds for each test. The three rollback checks are among the 40.
 
 ## Evidence still required
 
