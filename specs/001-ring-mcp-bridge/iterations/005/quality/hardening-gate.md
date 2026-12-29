@@ -178,7 +178,7 @@ Codex reviewed `2b013eb`. It confirmed all six corrections and reported seven ne
 
 ### Seventh checkpoint
 
-Codex reviewed `f4f55a1`. It confirmed all six corrections and reported ten new findings. By the owner's narrower rule two of them block sign-off, `0d9f74ca` and `383d31ec`. The [quality evidence](quality-evidence.md#seventh-review-of-29-december) lists all ten beside the version in use. None is fixed yet.
+Codex reviewed `f4f55a1`. It confirmed all six corrections and reported ten new findings. By the owner's narrower rule two of them block sign-off, `0d9f74ca` and `383d31ec`. Whether `b13938b0` does for unpaired cameras is for the owner to decide. The [quality evidence](quality-evidence.md#seventh-review-of-29-december) lists all ten beside the version in use. None is fixed yet.
 
 ## Notes
 

@@ -483,15 +483,15 @@ The Implementer disputes none of the defects. Each was compared with `77cf043`, 
 
 | Finding | Severity | Defect | `77cf043` | Blocks by the owner's rule |
 | --- | --- | --- | --- | --- |
-| `0d9f74ca` | blocking | The owner removes a doorbell's pairing, or lets it start later. A press of the last 15 minutes, already sent under its callback, is found again in the community history under another ID. | Repeats it only if no scan ran between the press and the change. The new code repeats it in both cases, because it reads 15 minutes again. | Yes, duplicates |
+| `0d9f74ca` | blocking | The owner removes a doorbell's pairing, or lets it start later. A recent press, already sent under its callback, is found again in the community history under another ID. | Repeats every press since its last scan. The new code reads 15 minutes further back, so it also repeats a press from the 15 minutes before that scan. | Yes, duplicates. Only a change of the pairing causes it, not the update itself. |
 | `383d31ec` | blocking | Ring first names a held motion a person, and later gives an empty subtype. The empty value wins. The motion is kept as plain motion although the owner drops person events. No record shows that Ring sends an empty subtype. | Does not recover a paired camera's motion | Yes, exposes |
 | `bbe80d39` | blocking | A camera moves to another household while the home runs. Its history still counts for the former household, with that household's rules. | The same | No |
 | `35d4cb71` | major | Only the running copy of a recording names its lens. The lens is lost, so another lens's callback can explain the recording and hide a press. | Recovers no paired press | No |
-| `60284823` | major | The home notes a callback's arrival after the household check. A callback that arrives just under 3 minutes after the press can count as late, and is told in the summary instead of live. | Pushes it live | No: still told, up to 4 seconds from the limit |
+| `60284823` | major | The home notes a callback's arrival after the household check, which may take 4 seconds. A callback that arrives just under 3 minutes after the press can count as late, and is told in the summary instead of live. | Pushes it live | No, as a judgement: the alert changes its form but is still told |
 | `37ff66b6` | major | A push that failed is tried again while an inventory leaves out its household. The saved push is then cleared. | Saves no push, so the failure alone loses it | No |
 | `a4b778bf` | major | The owner turns on push for a camera that was off when the home started. Its live events do not arrive until the home restarts. | The same | No |
 | `b77d7459` | major | A pairing starts at a later time. Until then, community history that cannot be read brings no warning. | Never warns | No |
-| `b13938b0` | major | Ring lists a press more than about 15 minutes after it happened, and the scans have moved on. It is lost without a report. | Worse or equal, see below | No |
+| `b13938b0` | major | Ring lists a press more than about 15 minutes after it happened, and the scans have moved on. It is lost without a report. | For an unpaired camera, finds it at some times when the new code does not, and the reverse, see below. Recovers no paired press. | For the owner to decide: by its words yes at those times, for unpaired cameras only |
 | `564273a4` | major | A live motion push names a person, and the history row for it does not. The two get different IDs, so the motion is told twice. | The same | No |
 
 **How late Ring may list a press.** The community half of `b13938b0` ran on both versions with a press at an unpaired doorbell in a 15-minute outage, at 12 places within the hour. The table counts how many of the 12 were found.
@@ -504,7 +504,9 @@ The Implementer disputes none of the defects. Each was compared with `77cf043`, 
 | 30 minutes | 0 | 0 | 8 | 8 |
 | 45 minutes | 0 | 0 | 5 | 5 |
 
-With the session open, the two versions scan at other minutes, so from 20 minutes on each finds some presses that the other misses. No version is better there. How late Ring really lists an event is not known.
+The totals are equal while the session stays open, but the places are not. From 20 minutes on, `77cf043` found the press at two or three of the 12 places where the new code did not, and the new code at as many others. How late Ring really lists an event is not known.
+
+**A trial of three small corrections.** They were tried in a separate copy and are not in the product. Reading an unpaired camera's history back for 60 minutes instead of 15 found the press in all 120 cases of the table. Noting a press that the scan leaves to the pairing removed the extra repeat of `0d9f74ca`. The repeat that `77cf043` has too remains. Reading an empty subtype as absent keeps the earlier "person", which settles `383d31ec`. The 226 existing tests of the changed parts passed with all three.
 
 ## Evidence still required
 
