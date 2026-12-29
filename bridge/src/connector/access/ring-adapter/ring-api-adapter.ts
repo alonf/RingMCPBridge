@@ -1010,6 +1010,8 @@ export class RingApiAdapter implements RingPort, RingPushPort, RingHistoryPort {
     let emptyPages = 0;
     // An entry that could not be read may be the press someone missed (K16).
     let isUnreadable = false;
+    // When the last event read happened, also on the page before.
+    let previous = Infinity;
     for (let page = 0; page < maxPages; page += 1) {
       const pageKey = key;
       let answer: RingClientCameraEvents;
@@ -1036,7 +1038,6 @@ export class RingApiAdapter implements RingPort, RingPushPort, RingHistoryPort {
       // Ring lists from new to old. A page that does not says nothing about the next one.
       let reached = false;
       let isInOrder = true;
-      let previous = Infinity;
       for (const event of answer.events) {
         const entry = historyEntry(event, camera, locationId);
         if (entry === undefined) {

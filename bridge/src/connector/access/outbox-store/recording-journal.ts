@@ -495,6 +495,8 @@ async function openRecordings(
     const seen = await observationOf(session, key, signal);
     if (seen) await updateRecording(session, key, item, signal);
     const recording = seen ? widerOf(item, seen) : item;
+    // Ring can list it with a later start than before.
+    if (recording.startedAt < scan.activeSince) continue;
     const isRenamed = seen !== undefined && recording.lens !== seen.lens;
     if (isRenamed && seen.outcome === "published") renamed.push(recording);
     if (seen && !isOpen(seen, isRenamed)) continue;
