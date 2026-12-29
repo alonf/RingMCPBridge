@@ -862,3 +862,15 @@ The question was: "Do you approve raising iteration 005 to 95 points to fix prob
 - **Fixed now**: `d5123b45`, `9603ceb0`, `72b4bd2b`, `b9eb07c4`, `28ccc1c5` and `79c53491`.
 - **Next iteration**: `9eb04040`, beside the other deferred defects.
 - **Stopping rule**: after this review, a new problem blocks sign-off only if it makes things worse than the version in use: it exposes private data, duplicates an alert, or loses one that the version in use would deliver. The rest goes to the next iteration.
+
+## Iteration 005 raised to 98 points, with an eighth review under the same rule
+
+Alon, 2026-12-29, in the Claude session:
+
+> yes
+
+The question was: "Do you approve raising iteration 005 to 98 points to fix problems 1 to 3, moving the other seven to the next iteration, and running one more Codex review on the final pushed commit under the same narrower rule, still with no deployment?"
+
+- **Fixed now**: `0d9f74ca`, `383d31ec` and `b13938b0`.
+- **Next iteration**: `60284823`, `bbe80d39`, `a4b778bf`, `564273a4`, `37ff66b6`, `b77d7459` and `35d4cb71`, beside the other deferred defects.
+- **Still needed**: both rounds of the review allowance are used, so the eighth review waits for the owner's typed reset.

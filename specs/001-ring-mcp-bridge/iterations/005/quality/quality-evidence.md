@@ -28,11 +28,13 @@ The fifth checkpoint read `da24808`. The [corrections after it](#fifth-review-of
 
 The sixth checkpoint read `2b013eb`. The [corrections after it](#sixth-review-of-29-december) run from there to the reviewed commit.
 
-**The seventh checkpoint.** The owner asked for one more independent review, of the final commit, before any deployment. The stopping rule is narrower now. A new problem blocks sign-off only if it makes things worse than the version in use, `77cf043`: it exposes private data, duplicates an alert, or loses one that `77cf043` would deliver. Everything else goes to the next iteration. Please say for each finding what it does, and whether `77cf043` has the same defect. Please answer these questions:
+The seventh checkpoint read `f4f55a1`. The [corrections after it](#the-three-corrections-after-the-seventh-review) run from there to the reviewed commit.
 
-1. Is each of the six corrections complete, and does its test fail without it?
-2. Can a recording that began before the current pairing still reach the household in any form? The code is in `recording-history.ts`, `paired-history.ts`, `recovery.ts` and `recording-journal.ts`.
-3. Do the corrections lose or repeat an event that `77cf043` would deliver once? One change is deliberate: see [what the corrections change](#what-the-corrections-change).
+**The eighth checkpoint.** The owner asked for one more independent review, of the final commit, before any deployment. The stopping rule is the same as in the seventh. A new problem blocks sign-off only if it makes things worse than the version in use, `77cf043`: it exposes private data, duplicates an alert, or loses one that `77cf043` would deliver. Everything else goes to the next iteration. Please say for each finding what it does, and whether `77cf043` has the same defect. Please answer these questions:
+
+1. Is each of the three corrections complete, and does its test fail without it?
+2. After a pairing or a rule changes, can the home still tell something again, or stay silent about something, where `77cf043` would not? The code is in `catchUp` of `ingest.ts` and in `checkpointCamera` of `outbox-store.ts`.
+3. Do the corrections lose or repeat an event that `77cf043` would deliver once? See [the three corrections](#the-three-corrections-after-the-seventh-review) and the older [deliberate change](#what-the-corrections-change).
 4. Do the test results support what this file says? Check above all [what the SQL Server runs cover](#what-the-sql-server-runs-cover).
 5. Is the description of [going back to the released version](#going-back-to-the-released-version) complete?
 
@@ -54,7 +56,7 @@ The sixth checkpoint read `2b013eb`. The [corrections after it](#sixth-review-of
 6. `bridge/src/core/clients/connector-link/` and `bridge/src/connector/clients/core-link/`: older versions
 7. `bridge/src/core/clients/web/` and migrations 0027 to 0030
 
-**Known and deferred.** Six defects in released code go to the next iteration: `cfa2c62b`, `a81967df`, `ca9a6025`, `b3011cfd`, `af31cfe4` and `77544bc8`. The [hardening gate](hardening-gate.md#existing-defects-outside-this-iteration) describes them. The owner also moved `fe5e7be2`, `6e29a6ab`, `73c5df88` and `809c0789` of the [fourth review](#fourth-review-of-28-december) there, and accepted the limits `27d82355` and `460be75e`. `de275657` of the [fifth review](#fifth-review-of-28-december) and `9eb04040` of the [sixth](#sixth-review-of-29-december) go to the next iteration as well. V02 has unknown field results, listed below.
+**Known and deferred.** Six defects in released code go to the next iteration: `cfa2c62b`, `a81967df`, `ca9a6025`, `b3011cfd`, `af31cfe4` and `77544bc8`. The [hardening gate](hardening-gate.md#existing-defects-outside-this-iteration) describes them. The owner also moved `fe5e7be2`, `6e29a6ab`, `73c5df88` and `809c0789` of the [fourth review](#fourth-review-of-28-december) there, and accepted the limits `27d82355` and `460be75e`. `de275657` of the [fifth review](#fifth-review-of-28-december) and `9eb04040` of the [sixth](#sixth-review-of-29-december) go to the next iteration as well. So do `60284823`, `bbe80d39`, `a4b778bf`, `564273a4`, `37ff66b6`, `b77d7459` and `35d4cb71` of the [seventh](#seventh-review-of-29-december). V02 has unknown field results, listed below.
 
 ## Full local matrix
 
@@ -312,7 +314,7 @@ Working with the released version is not the same as being able to undo the upgr
 | After going back to `77cf043` | Result |
 | --- | --- |
 | Core | It runs on the new schema. Its 608 core, store and host tests passed on it with SQLite. It ignores the new tables and columns. |
-| Home outbox | Opened by the new, the released and again the new version. Waiting events were kept and offered for sending. Repeated at `14d01cb`: the record of known recordings also survived, so a new read stored no second event. Repeated at `78bd70f`: a press that was held before the change is still sent after the new upgrade. The released version ignores it meanwhile. |
+| Home outbox | Opened by the new, the released and again the new version. Waiting events were kept and offered for sending. Repeated at `14d01cb`: the record of known recordings also survived, so a new read stored no second event. Repeated at `78bd70f`: a press that was held before the change is still sent after the new upgrade. The released version ignores it meanwhile. Repeated at `66b978c` with the paired times and the dropped events: both were kept. |
 | Photos and clips | The released home does not find them for official-camera events that the new version recorded. After a new upgrade it finds them again. |
 | Repeated callbacks | The released home makes its event IDs by the old rule. If Ring repeats a callback across the change, for up to about 73 minutes, the same press can be stored twice. After a new upgrade that account link keeps the old rule. |
 | Recovery | Presses on a paired camera whose callback was lost are missed again, as before. |
@@ -477,7 +479,7 @@ The Implementer disputes none of them. Temporary tests, since removed, reproduce
 
 ## Seventh review of 29 December
 
-Codex reviewed `f4f55a1` in run `run-20261229-100215510-ff3a6c97`. Its seven commands passed. It ran no tests itself, and it notes that the records it saw do not confirm the test counts, the SQL Server runs or the rollback runs. It confirmed all six corrections of the sixth review. The verdict is `findings`: ten new ones, while the twelve deferred defects and accepted limits stay open. **None of the ten is fixed.**
+Codex reviewed `f4f55a1` in run `run-20261229-100215510-ff3a6c97`. Its seven commands passed. It ran no tests itself, and it notes that the records it saw do not confirm the test counts, the SQL Server runs or the rollback runs. It confirmed all six corrections of the sixth review. The verdict is `findings`: ten new ones, while the twelve deferred defects and accepted limits stay open. On the same day the owner chose `0d9f74ca`, `383d31ec` and `b13938b0` to fix now and moved the other seven to the next iteration.
 
 The Implementer disputes none of the defects. Each was compared with `77cf043`, because the owner's rule depends on it. Temporary tests in separate copies reproduced `0d9f74ca`, `bbe80d39`, `a4b778bf`, `564273a4` and the community half of `b13938b0` on both versions. They reproduced `383d31ec`, `35d4cb71`, `b77d7459` and the paired half of `b13938b0` on the new code only, since `77cf043` has no such recovery. `60284823` and `37ff66b6` were confirmed by reading the code of both. The last column applies the owner's narrower rule.
 
@@ -491,7 +493,7 @@ The Implementer disputes none of the defects. Each was compared with `77cf043`, 
 | `37ff66b6` | major | A push that failed is tried again while an inventory leaves out its household. The saved push is then cleared. | Saves no push, so the failure alone loses it | No |
 | `a4b778bf` | major | The owner turns on push for a camera that was off when the home started. Its live events do not arrive until the home restarts. | The same | No |
 | `b77d7459` | major | A pairing starts at a later time. Until then, community history that cannot be read brings no warning. | Never warns | No |
-| `b13938b0` | major | Ring lists a press more than about 15 minutes after it happened, and the scans have moved on. It is lost without a report. | For an unpaired camera, finds it at some times when the new code does not, and the reverse, see below. Recovers no paired press. | For the owner to decide: by its words yes at those times, for unpaired cameras only |
+| `b13938b0` | major | Ring lists a press more than about 15 minutes after it happened, and the scans have moved on. It is lost without a report. | For an unpaired camera, finds it at some times when the new code does not, and the reverse, see below. Recovers no paired press. | By its words yes at those times, for unpaired cameras only. The owner chose to fix it. |
 | `564273a4` | major | A live motion push names a person, and the history row for it does not. The two get different IDs, so the motion is told twice. | The same | No |
 
 **How late Ring may list a press.** The community half of `b13938b0` ran on both versions with a press at an unpaired doorbell in a 15-minute outage, at 12 places within the hour. The table counts how many of the 12 were found.
@@ -506,7 +508,40 @@ The Implementer disputes none of the defects. Each was compared with `77cf043`, 
 
 The totals are equal while the session stays open, but the places are not. From 20 minutes on, `77cf043` found the press at two or three of the 12 places where the new code did not, and the new code at as many others. How late Ring really lists an event is not known.
 
-**A trial of three small corrections.** They were tried in a separate copy and are not in the product. Reading an unpaired camera's history back for 60 minutes instead of 15 found the press in all 120 cases of the table. Noting a press that the scan leaves to the pairing removed the extra repeat of `0d9f74ca`. The repeat that `77cf043` has too remains. Reading an empty subtype as absent keeps the earlier "person", which settles `383d31ec`. The 226 existing tests of the changed parts passed with all three.
+**A first trial.** Three small corrections were tried in a separate copy. Two of them did not enter the product in this form, see below. Reading an unpaired camera's history back for 60 minutes instead of 15 found the press in all 120 cases of the table. Noting a press that the scan leaves to the pairing removed the extra repeat of `0d9f74ca`. The repeat that `77cf043` has too remains. Reading an empty subtype as absent keeps the earlier "person", which settles `383d31ec`. The 226 existing tests of the changed parts passed with all three.
+
+### The three corrections after the seventh review
+
+The tests are in `f1ae996` and the corrections in `66b978c`. On `f1ae996` eight tests failed. In the last one, one expectation about a history motion was wrong and was corrected with the fix. One more test passed there and guards what the correction must not break: a press whose history could not be read while its camera was paired.
+
+| Finding | Correction | Tests that failed first |
+| --- | --- | --- |
+| `0d9f74ca` | With the place in a paired camera's community history, the home saves in one transaction for which time the pairing answers. A later read leaves that time out. | `ingest.test.ts`: "does not tell a press again that its callback told, …", for a pairing removed and one set to start later, each also with a press that Ring lists late. "still tells a press from before the pairing that Ring listed late" |
+| `b13938b0`, unpaired cameras | The community history is read 60 minutes back instead of 15. The official history keeps its 15 minutes. So that the wider look tells nothing that a rule dropped, the home saves those event IDs as well. | `ingest.test.ts`: "finds a press that Ring lists almost an hour late" and "keeps silent about what a rule dropped, also after the rule is gone" |
+| `383d31ec` | An empty subtype in Ring's history counts as none. | `recording-history.test.ts`: "takes the subtype and the only lens, …". `recovery.test.ts`: "still drops a person when Ring lists the held motion again with an empty subtype" and "takes a motion whose only subtype is empty as one without a subtype" |
+
+**Compared with the version in use.** The same temporary scenarios ran on `77cf043`, on the first trial and on the correction. The table counts what was told from the community history after the change.
+
+| Scenario | `77cf043` | First trial | `66b978c` |
+| --- | --- | --- | --- |
+| Pairing removed or moved, press listed at once | 0 | 0 | 0 |
+| Pairing removed or moved, press listed 20 or 40 minutes late, a read in between | 0 | **1** | 0 |
+| Pairing removed or moved, history not fully read while paired | 1 | **0** | 1 |
+| A rule that dropped a press is removed after a read | 0 | **1** | 0 |
+
+**Late listings again.** The scenario of the table above ran with delays of 5, 20, 45, 55, and each minute from 57 to 62, at 12 places within the hour, with and without a new session. `66b978c` found the press in all 240 cases. `77cf043` found it in 52 of them, so none that the new code missed.
+
+**The update itself.** The first read after an update looks back over an hour that the released version already sent. `recovery-completeness.test.ts` now starts from an outbox of that version with a fresh place in the history: the press at an unpaired camera is read again and brings no second event and no summary.
+
+**Limits that remain.** A press at an unpaired camera that Ring lists more than about an hour late can still be missed without a report. After an outage of more than an hour, `77cf043` can find such a press when its own next read happens to come later. A press between the last read and a change of the pairing can come twice, as in `77cf043`. The paired half of `b13938b0` keeps its 15 minutes, because `77cf043` recovers no paired press at all.
+
+**Full matrix at `66b978c`, 29 December 2026.** All 159 test files passed: 2424 tests passed, 17 were skipped and the two known defects of H01 failed as expected. No test timed out. Coverage is 95.66% of lines and 88.86% of branches. SQL Server kept its data in memory, and the run was split into three parallel parts whose coverage was merged. The 156 browser checks passed on the same commit. In a first run beside other suites, one of them could not connect to the local page server. The whole set then passed on its own.
+
+**After that run** only a test changed. The dependency check found that a new test read a component's inner file. `c60663f` moves that part to the shared test folder. The 161 tests of the two folders concerned passed, and the two tests still fail without the correction.
+
+**SQL Server on a normal disk.** Not repeated. Since `f94a9bd`, whose runs passed on disk, nothing under `bridge/src/core` changed. The home's outbox uses SQLite only.
+
+**With the released version, at `66b978c`.** The released home with the new core passed all 21 tests. The new home with the released core passed 41 and showed only the two intended differences listed under H01, with a limit of 20 seconds for each test. The new update test is among the 41. One outbox file was also opened by the new, the released and again the new version. The places in the history, the paired times and the dropped events were kept.
 
 ## Evidence still required
 

@@ -124,7 +124,7 @@ The 3 minutes apply only to signed callbacks of paired cameras. They keep Ring's
 - A failed history read keeps the batch open, and the home tries again with a growing wait.
 - Each kind of recording is read on its own. When one kind fails, the home still sends what the other kind showed. Before it stores anything, it checks that Ring still lists the camera in the paired household, for kept callbacks as well. When a later page of a read fails, the home uses the pages it has, and its place in the history does not move.
 - A recording that ends in the future is not used, and makes its read incomplete.
-- A read starts 15 minutes before the end of the last complete one, up to 25 hours ago, so a few failed tries lose nothing. When more time passed, the home writes a `health.history_incomplete` event for the household, once, together with the progress that leaves the gap behind. The time counts from the first try, also when that one failed.
+- A read of Ring's official history starts 15 minutes before the end of the last complete one, up to 25 hours ago, so a few failed tries lose nothing. When more time passed, the home writes a `health.history_incomplete` event for the household, once, together with the progress that leaves the gap behind. The time counts from the first try, also when that one failed.
 - After 15 minutes of failures with a session open, or when the account link is gone, the home writes a `health.history_incomplete` event for each affected household and then ends the batch. The 15 minutes count for each camera on its own, so one that keeps failing does not hide another. It keeps its place in the history, so a later read continues from there. What that read finds goes into a new batch.
 - While no session is open, the batch stays open. An empty batch gives no summary.
 
@@ -140,6 +140,7 @@ The 3 minutes apply only to signed callbacks of paired cameras. They keep Ring's
 | -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
 | Hold evidence found only in history while the link is up, so that a callback still on its way stays live | until 3 minutes after the recording ends                                            |
 | Reread before the last complete read, because Ring lists an event only after it ends                     | 15 minutes                                                                          |
+| The same for the community history of an unpaired camera [P] | 60 minutes |
 | Repeat the read after a reconnect                                                                        | until 15 minutes after it                                                           |
 | Oldest history read                                                                                      | the latest of 24 hours ago, the current account link and the pairing's `activeFrom` |
 | How much older than those 24 hours a read may start, to join the last complete one | 1 hour |
@@ -154,6 +155,12 @@ The 3 minutes apply only to signed callbacks of paired cameras. They keep Ring's
 **Official motion without a subtype.** The home stores plain motion and never claims a person. If a household rule would drop either plain motion or a person there, it drops the event and counts it. A signed motion of this kind carries `data.person_unknown: true` [P]. The core then applies the owner's choice for the camera's person events, if that is to drop or only store them. The core keeps the field for itself: neither the tools nor a push show it. Community motion without `person` carries no such mark and follows the rules for plain motion.
 
 **A household that is missing from an inventory.** If a batch ends meanwhile, the household's late events keep waiting. It gets its summary when an inventory names it again with the same ownership.
+
+**An empty subtype.** The home treats an empty subtype in Ring's history as none. So it does not hide a person that Ring named before, and a motion with nothing else counts as one without a subtype. When Ring later gives another subtype that is not empty, that one counts.
+
+**When a pairing changes.** Each complete read of a paired camera's community history also notes, together with its place, that the pairing answers for that time. If the pairing is removed or set to start later, the home does not tell those presses and motions again from the community history, also when Ring lists one only then. A press after the last such read can still come twice, once from its callback and once from the community history. In the same way, the home notes what a rule dropped, so removing the rule does not bring it back.
+
+**What Ring lists late.** The community history is read every hour and 60 minutes back. A press at an unpaired camera that Ring lists later than that can be missed without a report.
 
 **Community history out of order.** Ring lists a camera's events from new to old. After the first event that breaks this order, the home reads the camera's history to its end. If 20 pages do not reach it, the camera counts as not read.
 

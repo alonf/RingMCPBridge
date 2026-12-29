@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 12
-**Resolution rate**: 100% (12/12 resolved)
+**Total drift events**: 13
+**Resolution rate**: 100% (13/13 resolved)
 **Specification drift**: DRIFT-005-01 extends FR-013 to delayed callbacks. DRIFT-005-06 amends US3 and FR-016 for photo size
 
 ## Events
@@ -112,6 +112,13 @@
 - **Requirement citation**: FR-008, FR-009, FR-010, FR-011, FR-013, FR-036, FR-042, SC-002.
 - **Resolution**: Six are fixed, each after a test that failed first. The owner moved `9eb04040` to the next iteration. The [evidence](quality/quality-evidence.md#sixth-review-of-29-december) lists all seven. The owner approved 95 points, a seventh review and a narrower stopping rule on 29 December 2026.
 - **Class closure**: A search of 3602 random cases around the start of a pairing ran once on the corrected code, with crashes and with recordings listed twice. It found nothing sent that began earlier, nothing sent twice and nothing missing. NONE beyond their own tests for the other five.
+
+### DRIFT-005-13 — The seventh review found a repeat after a pairing change, an empty label and late listings
+
+- **Observed**: Codex reported ten new findings on `f4f55a1`. After a doorbell's pairing ends or moves, a press that its callback told could be told again from the community history. An empty subtype from Ring could hide that a held motion showed a person. A press at an unpaired camera that Ring listed more than about 15 minutes late could be lost.
+- **Requirement citation**: FR-008, FR-013, FR-036, FR-042, SC-002.
+- **Resolution**: These three are fixed, each after a test that failed first. The owner moved the other seven to the next iteration. The [evidence](quality/quality-evidence.md#seventh-review-of-29-december) lists all ten. The owner approved 98 points and an eighth review under the same rule on 29 December 2026.
+- **Class closure**: The first form of two corrections was tried in a copy and compared with `77cf043` before anything entered the product. It would have repeated a press, lost another and told a dropped one. The [final form](quality/quality-evidence.md#the-three-corrections-after-the-seventh-review) behaves as `77cf043` in those cases. NONE beyond their own tests otherwise.
 
 <!--
   Every new ### DRIFT-... event includes:
