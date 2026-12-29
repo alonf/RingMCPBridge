@@ -227,6 +227,7 @@ describe("the official history reader", () => {
       recordings: [],
       isComplete: true,
       runningSince: 300_000,
+      starts: [{ sourceId: "running", startedAt: 300_000 }],
     });
   });
 

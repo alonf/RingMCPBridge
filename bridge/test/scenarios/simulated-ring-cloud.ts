@@ -186,14 +186,16 @@ export class SimulatedRingCloud implements RingPushPort, RingHistoryPort {
       throw new Error("The test reached an address it does not simulate.");
     if (!new Headers(init?.headers).get("authorization"))
       return new Response(null, { status: 401 });
+    // A cancelled request ends at once, as a real one does.
+    const signal = init?.signal ?? undefined;
     const device = DEVICE_PATH.exec(url.pathname)?.[1];
     if (device !== undefined) {
-      await this.#clock.sleep(this.answersAfterMs.household);
+      await this.#clock.sleep(this.answersAfterMs.household, signal);
       return this.#device(device);
     }
     const history = HISTORY_PATH.exec(url.pathname)?.[1];
     if (history !== undefined) {
-      await this.#clock.sleep(this.answersAfterMs.history);
+      await this.#clock.sleep(this.answersAfterMs.history, signal);
       return this.#recordings(history, url);
     }
     if (CAPABILITIES_PATH.test(url.pathname))

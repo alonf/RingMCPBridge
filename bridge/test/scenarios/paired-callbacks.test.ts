@@ -48,7 +48,7 @@ describe("a signed callback", () => {
   it(
     "that comes just after a history scan is one live press, with no late copy (K2)",
     async () => {
-      await wait(2 * MINUTE_MS);
+      await wait(2 * MINUTE_MS + 10_000);
       const press = bridge.cloud.press(PAIRED);
       const before = bridge.cloud.reads.official;
       await driveUntil(

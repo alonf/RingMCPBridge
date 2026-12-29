@@ -559,6 +559,20 @@ describe("the history scan", () => {
     expect(await eventIds(store)).toEqual([]);
   });
 
+  it("remembers it also when the rest of the read could not be kept", async () => {
+    const store = await open();
+    const activeSince = RECORDING.startedAt + 1;
+    const later = { ...RECORDING, startedAt: activeSince + 1 };
+    const other = { ...later, sourceId: "other" };
+    const publish = () => {
+      throw new Error("The process ends here.");
+    };
+    const cutOff = scan([RECORDING, other], { activeSince, publish });
+    await expect(store.recordings.storeScan(cutOff, signal)).rejects.toThrow();
+    await store.recordings.storeScan(scan([later], { activeSince }), signal);
+    expect(await eventIds(store)).toEqual([]);
+  });
+
   it("says that an event may be missing when a published recording turns out to be another lens's", async () => {
     const store = await open();
     await store.recordings.storeScan(scan(), signal);
