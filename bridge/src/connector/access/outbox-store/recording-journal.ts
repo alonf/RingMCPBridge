@@ -26,6 +26,7 @@ import type {
   SqlStatement,
 } from "../../../utilities/query-layer/index.ts";
 import {
+  isPressMissing,
   judgeRecording,
   recordingsFor,
 } from "../../engines/recording-match/index.ts";
@@ -118,10 +119,18 @@ export interface HistoryScan {
   readonly gap?: BatchReport | undefined;
   /** What must be told when a recording's press may be missing. Kept together with the finding. */
   readonly unclear: () => BatchReport | undefined;
-  /** What to keep of a recording that is held back. */
-  readonly hold: (recording: OfficialRecording) => HeldReference;
+  /** Nothing that began earlier is used: it belongs to an earlier pairing or account link. */
+  readonly activeSince: number;
+  /** What to keep of a recording that is held back. `subType` is the one known before. */
+  readonly hold: (
+    recording: OfficialRecording,
+    subType: string | undefined,
+  ) => HeldReference;
   /** The event for a recording that no callback explains, or `undefined` when a rule drops it. */
-  readonly publish: (recording: OfficialRecording) => EventDraft | undefined;
+  readonly publish: (
+    recording: OfficialRecording,
+    subType: string | undefined,
+  ) => EventDraft | undefined;
   /** The same for a held one that this read does not list. */
   readonly publishHeld: (recording: HeldRecording) => EventDraft | undefined;
 }
@@ -267,8 +276,16 @@ export class RecordingJournal {
         routeKey: keyOf(routeParts(scan.route)),
         kind: scan.kind,
       };
-      const open = await openRecordings(session, scan, scope, signal);
-      const outcome = await this.#settle(session, scan, scope, open, signal);
+      const found = await openRecordings(session, scan, scope, signal);
+      const settled = await this.#settle(
+        session,
+        scan,
+        scope,
+        found.open,
+        signal,
+      );
+      const lost = await lostToLens(session, scope, found.renamed, signal);
+      const outcome = { ...settled, ambiguous: settled.ambiguous + lost };
       const unclear = outcome.ambiguous > 0 ? scan.unclear() : undefined;
       for (const report of [scan.gap, unclear])
         if (report) await insertReport(session, report, this.#now(), signal);
@@ -446,16 +463,25 @@ async function observationOf(
   return row === undefined ? undefined : observationIn(row);
 }
 
+/** What a scan has to decide about. */
+interface Found {
+  readonly open: ReadonlyMap<string, OpenRecording>;
+  /** Published recordings that Ring has now given a lens. */
+  readonly renamed: readonly OfficialRecording[];
+}
+
 // The scan's recordings without an event or an explanation, and the held ones it does not list.
 // One seen before keeps the widest interval that Ring gave it, because pre-roll video can move a
-// recording's start (K18).
+// recording's start (K18). When Ring names a lens only now, an explanation has to be found again.
 async function openRecordings(
   session: SqlSession,
   scan: HistoryScan,
   scope: Scope,
   signal: AbortSignal,
-): Promise<ReadonlyMap<string, OpenRecording>> {
+): Promise<Found> {
+  await dropEarlier(session, scope, scan.activeSince, signal);
   const open = new Map<string, OpenRecording>();
+  const renamed: OfficialRecording[] = [];
   const listed = new Set<string>();
   for (const item of widest(scan.recordings)) {
     const { sourceId } = item;
@@ -467,14 +493,16 @@ async function openRecordings(
     ]);
     listed.add(key);
     const seen = await observationOf(session, key, signal);
-    if (seen) await widenInterval(session, key, item, signal);
-    if (seen && !isOpen(seen)) continue;
+    if (seen) await updateRecording(session, key, item, signal);
     const recording = seen ? widerOf(item, seen) : item;
+    const isRenamed = seen !== undefined && recording.lens !== seen.lens;
+    if (isRenamed && seen.outcome === "published") renamed.push(recording);
+    if (seen && !isOpen(seen, isRenamed)) continue;
     open.set(key, {
       recording,
       isTold: seen?.outcome === "ambiguous",
-      hold: () => scan.hold(recording),
-      publish: () => scan.publish(recording),
+      hold: () => scan.hold(recording, seen?.subType),
+      publish: () => scan.publish(recording, seen?.subType),
     });
   }
   for (const held of await heldRecordings(session, scope, signal)) {
@@ -488,11 +516,49 @@ async function openRecordings(
         scan.publishHeld({ ...recording, eventId: present(eventId), subType }),
     });
   }
-  return open;
+  return { open, renamed };
 }
 
-function isOpen({ outcome }: Observation): boolean {
-  return outcome === "ambiguous" || outcome === "held";
+function isOpen({ outcome }: Observation, isRenamed: boolean): boolean {
+  return (
+    outcome === "ambiguous" ||
+    outcome === "held" ||
+    (outcome === "matched" && isRenamed)
+  );
+}
+
+// A held recording from before the pairing or the account link is never used (K7).
+async function dropEarlier(
+  session: SqlSession,
+  { routeKey, kind }: Scope,
+  activeSince: number,
+  signal: AbortSignal,
+): Promise<void> {
+  await session.run(
+    statement(
+      `UPDATE source_observation SET outcome = 'dropped'
+       WHERE route_key = @routeKey AND kind = @kind AND outcome = 'held' AND started_at < @activeSince`,
+      { routeKey, kind, activeSince },
+    ),
+    signal,
+  );
+}
+
+// How many of these published recordings no longer stand for the callback of another lens, so that
+// its press has no event.
+async function lostToLens(
+  session: SqlSession,
+  scope: Scope,
+  renamed: readonly OfficialRecording[],
+  signal: AbortSignal,
+): Promise<number> {
+  let lost = 0;
+  for (const { startedAt: from, endedAt: to } of renamed)
+    if (
+      isPressMissing(await evidenceAround(session, scope, { from, to }, signal))
+    )
+      lost += 1;
+  return lost;
 }
 
 // Ring's pages can list one recording twice, with two intervals.
@@ -624,7 +690,7 @@ function observed(sourceKey: string, recording: OpenRecording["recording"]) {
   return { sourceKey, source: "history", startedAt, endedAt, lens } as const;
 }
 
-// Only a held or an ambiguous recording is ever saved again, once later evidence decides about it.
+// Only a recording without an event of its own is ever saved again, once later evidence decides.
 async function insertObservation(
   session: SqlSession,
   observation: NewObservation,
@@ -638,7 +704,7 @@ async function insertObservation(
        VALUES (@sourceKey, @source, @routeKey, @kind, @lens, @startedAt, @endedAt, @outcome, @eventId, @subType, @expiresAt)
        ON CONFLICT (source_key) DO UPDATE
          SET outcome = excluded.outcome, event_id = excluded.event_id, sub_type = COALESCE(excluded.sub_type, sub_type)
-         WHERE outcome IN ('ambiguous', 'held')`,
+         WHERE outcome IN ('ambiguous', 'held', 'matched')`,
       {
         ...fields,
         lens: lens ?? null,
@@ -651,16 +717,19 @@ async function insertObservation(
   );
 }
 
-async function widenInterval(
+// The widest interval Ring gave, and the lens it named last.
+async function updateRecording(
   session: SqlSession,
   sourceKey: string,
-  { startedAt, endedAt }: OfficialRecording,
+  { startedAt, endedAt, lens }: OfficialRecording,
   signal: AbortSignal,
 ): Promise<void> {
   await session.run(
     statement(
-      "UPDATE source_observation SET started_at = MIN(started_at, @startedAt), ended_at = MAX(ended_at, @endedAt) WHERE source_key = @sourceKey",
-      { sourceKey, startedAt, endedAt },
+      `UPDATE source_observation SET lens = COALESCE(@lens, lens),
+         started_at = MIN(started_at, @startedAt), ended_at = MAX(ended_at, @endedAt)
+       WHERE source_key = @sourceKey`,
+      { sourceKey, startedAt, endedAt, lens: lens ?? null },
     ),
     signal,
   );

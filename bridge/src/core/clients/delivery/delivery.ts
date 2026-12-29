@@ -52,6 +52,9 @@ import { CallbackError } from "./callback-transport.ts";
 import type { CallbackTransport } from "./callback-transport.ts";
 import { signedHeaders, signingKeyOf } from "./webhook-signature.ts";
 
+/** Longer than any offer of a kept push is on its way from the database to Delivery [P]. */
+const OFFER_LIFETIME_MS = 3_600_000;
+
 /** The one event type the bridge offers. */
 export const EVENT_TYPE = "ring.event";
 /** How long a subscription lasts unless the client asks for less: one day [P]. */
@@ -214,6 +217,8 @@ export class Delivery {
   readonly #keptInFlight = new Set<string>();
   // Which streams and subscriptions a kept push has finished with, while it is not finished itself.
   readonly #keptReached = new Map<string, Set<unknown>>();
+  // The kept pushes that finished lately. An offer read before that can still arrive.
+  readonly #keptFinished = new Map<string, number>();
   readonly #eventType: EventTypeDescription;
   readonly #listeners = new Map<
     (event: BridgeEvent) => void,
@@ -345,7 +350,10 @@ export class Delivery {
       );
     if (message.pushKept !== true) {
       this.#track(deliver());
-    } else if (!this.#keptInFlight.has(event.event_id)) {
+    } else if (
+      !this.#keptInFlight.has(event.event_id) &&
+      !this.#keptFinished.has(event.event_id)
+    ) {
       this.#track(this.#deliverKept(event.event_id, deliver));
     }
   }
@@ -362,10 +370,18 @@ export class Delivery {
     try {
       if (!(await deliver(reached)) || this.#stopping.signal.aborted) return;
       await this.#options.pushFinished?.(eventId, this.#stopping.signal);
-      this.#keptReached.delete(eventId);
+      this.#noteFinished(eventId);
     } finally {
       this.#keptInFlight.delete(eventId);
     }
+  }
+
+  #noteFinished(eventId: string): void {
+    const now = this.#options.clock.now();
+    for (const [id, finishedAt] of this.#keptFinished)
+      if (now - finishedAt > OFFER_LIFETIME_MS) this.#keptFinished.delete(id);
+    this.#keptFinished.set(eventId, now);
+    this.#keptReached.delete(eventId);
   }
 
   /** A single bounded attempt per mediator. A stream write has no remote acknowledgement. */

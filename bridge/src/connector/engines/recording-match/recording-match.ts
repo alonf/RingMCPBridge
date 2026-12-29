@@ -132,6 +132,15 @@ export function judgeRecording(
   return missing > 0 && candidates.length <= missing ? "missing" : "unclear";
 }
 
+/**
+ * Whether a callback without an event has no published recording left to stand for it. Ring can name
+ * a recording's lens later than the recording, and it can be another one than the callback's.
+ */
+export function isPressMissing({ callbacks, recordings }: Evidence): boolean {
+  const unsent = callbacks.filter(isUnsent);
+  return paired(unsent, recordings.filter(isPublished)).size < unsent.length;
+}
+
 // Everything that callbacks connect with the recording, directly or through other recordings.
 function connectedTo(first: KnownRecording, evidence: Evidence): Evidence {
   const recordings = new Set([first]);

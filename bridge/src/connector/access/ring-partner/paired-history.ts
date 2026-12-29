@@ -5,7 +5,7 @@ import { z } from "zod";
 import type { RecordingCallback } from "./camera-callback.ts";
 import type { HistoryReference, PairedReference } from "./links.ts";
 import type { CameraPair } from "./pairings.ts";
-import type { RecordingRead } from "./recording-history.ts";
+import type { RecordingRead, RecordingRow } from "./recording-history.ts";
 
 type Kind = RecordingCallback["kind"];
 
@@ -34,6 +34,11 @@ export interface PairedCameraLink {
   isInHousehold(signal: AbortSignal): Promise<boolean>;
   /** Keeps the private reference of an event that only history shows. */
   remember(reference: HistoryReference): void;
+  /**
+   * The recordings remembered since a time. One can be missing in the outbox, when the home stopped
+   * between the two files (K6).
+   */
+  remembered(kind: Kind, since: number): readonly RecordingRow[];
 }
 
 /** Opens a paired camera's evidence, or `undefined` when its account is not linked. */
@@ -74,6 +79,7 @@ export interface PairedHistoryParts {
       since: number,
     ): { eventId: string; reference: PairedReference }[];
     saveHistoryRecording(reference: HistoryReference): void;
+    historySince(account: string, since: number): readonly PairedReference[];
   };
 }
 
@@ -91,6 +97,8 @@ export function pairedHistory(parts: PairedHistoryParts): PairedHistory {
       ringDeviceId: deviceId,
       ringHouseholdId: householdId,
     } = pair;
+    const isThisCamera = (reference: PairedReference) =>
+      reference.deviceId === deviceId && reference.householdId === householdId;
     const activeSince = Math.max(linkedAt, time.parse(pair.activeFrom));
     return {
       route: { account, linkedAt, householdId, deviceId },
@@ -99,11 +107,7 @@ export function pairedHistory(parts: PairedHistoryParts): PairedHistory {
       callbacks: (since) =>
         store
           .callbacksSince(account, Math.max(since, activeSince))
-          .filter(
-            ({ reference }) =>
-              reference.deviceId === deviceId &&
-              reference.householdId === householdId,
-          ),
+          .filter(({ reference }) => isThisCamera(reference)),
       recordings: (kind, since, readSignal) =>
         ring.recordings(access, deviceId, kind, since, readSignal),
       isInHousehold: async (readSignal) =>
@@ -116,6 +120,19 @@ export function pairedHistory(parts: PairedHistoryParts): PairedHistory {
       remember: (reference) => {
         store.saveHistoryRecording(reference);
       },
+      remembered: (kind, since) =>
+        store
+          .historySince(account, Math.max(since, activeSince))
+          .filter((found) => found.kind === kind && isThisCamera(found))
+          .map(recordingOf),
     };
+  };
+}
+
+function recordingOf(reference: PairedReference): RecordingRow {
+  const { eventId, time: startedAt, endedAt, components, subType } = reference;
+  return {
+    ...{ sourceId: eventId, startedAt, endedAt: endedAt ?? startedAt },
+    ...{ lens: components[0], subType },
   };
 }

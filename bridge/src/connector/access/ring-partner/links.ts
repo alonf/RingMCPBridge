@@ -56,6 +56,7 @@ export interface HistoryReference extends Omit<
   readonly linkedAt: number;
   readonly endedAt: number;
   readonly lens?: string | undefined;
+  readonly subType?: string | undefined;
 }
 /** The bridge's event id for a reference. */
 const referenceEventId = (reference: {
@@ -155,10 +156,12 @@ export class PilotLinks {
   /** Keeps the reference of an event that only Ring's history shows. A repeated scan replaces it. */
   saveHistoryRecording(reference: HistoryReference) {
     const { account, time, lens } = reference;
-    const { householdId, deviceId, eventId, kind, endedAt } = reference;
+    const { householdId, deviceId, eventId, kind, endedAt, subType } =
+      reference;
     const record: PairedReference = {
       ...{ account, householdId, deviceId, eventId, kind, time, endedAt },
       components: lens === undefined ? [] : [lens],
+      ...(subType === undefined ? {} : { subType }),
       identity: historyIdentity(reference),
       source: "history",
     };
@@ -175,6 +178,19 @@ export class PilotLinks {
   }
   /** The account's callbacks since a time, with their event ids, oldest first (K1, K6). */
   callbacksSince(account: string, since: number) {
+    return this.#referencesSince(account, "callback", since);
+  }
+  /** The account's recordings from Ring's history since a time, oldest first (K6). */
+  historySince(account: string, since: number) {
+    return this.#referencesSince(account, "history", since).map(
+      ({ reference }) => reference,
+    );
+  }
+  #referencesSince(
+    account: string,
+    source: PairedReference["source"],
+    since: number,
+  ) {
     return this.#db
       .prepare(
         "SELECT event FROM paired_recordings WHERE owner=? AND deadline>=? ORDER BY deadline",
@@ -182,7 +198,7 @@ export class PilotLinks {
       .all(hash(account), since + REFERENCE_KEPT_MS)
       .flatMap(({ event }) => {
         const reference = this.#reference(account, String(event));
-        return reference?.source === "callback"
+        return reference?.source === source
           ? [{ eventId: String(event), reference }]
           : [];
       });

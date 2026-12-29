@@ -23,6 +23,9 @@
 //   together with the progress that leaves the gap behind. A read starts a little before the end of
 //   the last complete one, up to an hour further back than that, so a few failed tries lose nothing.
 //   The time counts from the first try, also when it failed.
+// - **A crash between the two files.** A recording's private reference is saved before the outbox
+//   knows the recording. So each read also takes the references saved around its time, whether or
+//   not Ring still lists them (K6).
 import { createHash } from "node:crypto";
 import type { Clock } from "../../../utilities/clock/index.ts";
 import type { Logger } from "../../../utilities/logging/index.ts";
@@ -59,6 +62,8 @@ const RETRY_REACH_MS = HOUR_MS;
 export const HISTORY_OVERLAP_MS = 15 * MINUTE_MS;
 /** How long after its end a recording may still get its callback (K2, K9) [P]. */
 export const CALLBACK_LIVE_FOR_MS = 3 * MINUTE_MS;
+/** The longest recording expected. One that began this long before a read may belong to it [P]. */
+const LONGEST_RECORDING_MS = HOUR_MS;
 /** How far Ring's clock may be ahead of the home's. A recording that ends later is not one [P]. */
 const CLOCK_TOLERANCE_MS = MINUTE_MS;
 /** Reads repeat this often until this long after a session opened (K5) [P]. */
@@ -403,7 +408,9 @@ export class Recovery {
     const past = read.recordings.filter(({ endedAt }) => endedAt <= latest);
     const isComplete =
       read.isComplete && past.length === read.recordings.length;
-    const found = { ...read, recordings: past, isComplete };
+    const saved = link.remembered(kind, since - LONGEST_RECORDING_MS);
+    // What Ring lists now comes last, so it counts where the two differ.
+    const found = { ...read, recordings: [...saved, ...past], isComplete };
     return { kind, since, previous, isGap, found };
   }
 
@@ -429,11 +436,13 @@ export class Recovery {
         .filter(({ subType }) => subType !== undefined)
         .map(({ sourceId, subType }) => [sourceId, subType]),
     );
-    const typed = (recording: OfficialRecording): TypedRecording => ({
-      ...recording,
-      kind,
-      subType: subTypes.get(recording.sourceId),
-    });
+    const referenceTo = (
+      recording: OfficialRecording,
+      knownSubType: string | undefined,
+    ) => {
+      const subType = subTypes.get(recording.sourceId) ?? knownSubType;
+      return this.#reference(link, { ...recording, kind, subType });
+    };
     const kept = await step(() =>
       outbox.recordings.storeScan(
         {
@@ -448,13 +457,12 @@ export class Recovery {
               : undefined,
           unclear: () => incompleteHistoryReport(pair.locationId, this.#parts),
           holdAfter: startedAt - CALLBACK_LIVE_FOR_MS,
-          hold: (recording) => this.#reference(link, typed(recording)),
-          publish: (recording) => {
-            const { eventId, remember } = this.#reference(
-              link,
-              typed(recording),
-            );
-            const held = { ...typed(recording), eventId };
+          activeSince: link.activeSince,
+          hold: referenceTo,
+          publish: (recording, knownSubType) => {
+            const reference = referenceTo(recording, knownSubType);
+            const { eventId, subType, remember } = reference;
+            const held = { ...recording, kind, eventId, subType };
             return this.#draft(pair, link, held, remember);
           },
           publishHeld: (held) =>
@@ -482,7 +490,7 @@ export class Recovery {
     const { kind, sourceId, startedAt, endedAt, subType, lens } = recording;
     const reference = {
       ...link.route,
-      ...{ kind, eventId: sourceId, time: startedAt, endedAt, lens },
+      ...{ kind, eventId: sourceId, time: startedAt, endedAt, lens, subType },
     };
     return {
       eventId: historyEventId(reference),

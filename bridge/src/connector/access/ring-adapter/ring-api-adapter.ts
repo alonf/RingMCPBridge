@@ -784,8 +784,8 @@ export class RingApiAdapter implements RingPort, RingPushPort, RingHistoryPort {
   /**
    * The owned cameras' history newer than `sinceMs`, newest first (T053). Each page is one call
    * through the gate, so history never reaches Ring faster than the other reads. A camera's
-   * history ends at the first event not newer than `sinceMs`; a camera that still has newer events
-   * after `maxPages` pages makes the read `truncated`. An event with no usable id or time is left
+   * history ends with the page that reaches `sinceMs`, if that page runs from new to old; a camera
+   * that still has newer events after `maxPages` pages makes the read `truncated`. An event with no usable id or time is left
    * out.
    */
   async directCamera(home: string, id: string, signal: AbortSignal) {
@@ -1033,14 +1033,19 @@ export class RingApiAdapter implements RingPort, RingPushPort, RingHistoryPort {
         });
         return { entries, truncated: true, failure: error };
       }
+      // Ring lists from new to old. A page that does not says nothing about the next one.
       let reached = false;
+      let isInOrder = true;
+      let previous = Infinity;
       for (const event of answer.events) {
         const entry = historyEntry(event, camera, locationId);
-        if (entry !== undefined && entry.occurred_at <= sinceMs) {
-          reached = true;
-          break;
+        if (entry === undefined) {
+          isUnreadable = true;
+          continue;
         }
-        if (entry === undefined) isUnreadable = true;
+        isInOrder &&= entry.occurred_at <= previous;
+        previous = entry.occurred_at;
+        if (entry.occurred_at <= sinceMs) reached = true;
         else entries.push(entry);
       }
       key = answer.meta?.pagination_key;
@@ -1049,7 +1054,8 @@ export class RingApiAdapter implements RingPort, RingPushPort, RingHistoryPort {
       const isAtEnd =
         !key ||
         (isEmpty && (key === pageKey || emptyPages === EMPTY_PAGES_AT_END));
-      if (reached || isAtEnd) return { entries, truncated: isUnreadable };
+      if ((reached && isInOrder) || isAtEnd)
+        return { entries, truncated: isUnreadable };
     }
     return { entries, truncated: true };
   }
