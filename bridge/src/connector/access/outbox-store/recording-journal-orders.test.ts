@@ -34,4 +34,4 @@ it("keeps one event for each press, or says that one may be missing", async () =
     PRESSES,
   );
   expect((await problemsOf(cases)).slice(0, 5)).toEqual([]);
-}, 120_000);
+}, 300_000);

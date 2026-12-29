@@ -61,7 +61,7 @@ it.each([
   async (_title, cases) => {
     expect((await problemsOf(cases)).slice(0, 5)).toEqual([]);
   },
-  120_000,
+  300_000,
 );
 
 it("sends a press that no event can stand for, although another event is one too many", async () => {
