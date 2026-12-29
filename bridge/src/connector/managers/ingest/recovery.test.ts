@@ -33,6 +33,7 @@ const NONE: RecordingRead = {
   recordings: [],
   isComplete: true,
   runningSince: undefined,
+  starts: [],
 };
 
 let clock: FakeClock;
@@ -449,6 +450,67 @@ describe("a recovery pass", () => {
     recovery.sessionOpened();
     await minutesOfPasses(10);
     expect((await sent()).events).toEqual([]);
+  });
+
+  it.each(["on the same page", "in an earlier read", "while it still ran"])(
+    "never sends a recording from before the pairing that Ring lists with a later start, first listed %s",
+    async (where) => {
+      const pairedAt = START - HOUR;
+      pairs = [{ ...PAIR, activeFrom: formatUtc(pairedAt) }];
+      const endedAt = pairedAt + 20_000;
+      const early = { sourceId: "early", startedAt: pairedAt - 5_000, endedAt };
+      const late = { ...early, startedAt: pairedAt + 2_000 };
+      const { sourceId, startedAt } = early;
+      if (where === "on the same page") recordings.ding = listed(early, late);
+      else if (where === "in an earlier read") recordings.ding = listed(early);
+      else
+        recordings.ding = {
+          ...NONE,
+          ...{ runningSince: startedAt, starts: [{ sourceId, startedAt }] },
+        };
+      const all: unknown[] = [];
+      for (let n = 0; n < 2; n += 1) {
+        recovery = open();
+        recovery.sessionOpened();
+        await recovery.runIfDue(signal);
+        all.push(...(await sent()).events);
+        recordings.ding = listed(late);
+        await clock.advance(MINUTE);
+      }
+      expect(all).toEqual([]);
+    },
+  );
+
+  it("sends a press saved before a crash when the first good read comes more than 24 hours after it", async () => {
+    recovery.sessionOpened();
+    await recovery.runIfDue(signal);
+    await sent();
+    const pressed = START + MINUTE;
+    callbacks = [
+      {
+        eventId: "pressed",
+        reference: {
+          ...{ account: "account", householdId: "ring-home" },
+          ...{ deviceId: "ring-cam", eventId: "ring-id", kind: "ding" },
+          ...{ time: pressed, components: [], identity: undefined },
+          source: "callback",
+        },
+      },
+    ];
+    account = "down";
+    await clock.advance(24 * HOUR - MINUTE);
+    recovery = open();
+    recovery.sessionOpened();
+    await recovery.runIfDue(signal);
+    await clock.advance(3 * MINUTE);
+    account = "linked";
+    const all: unknown[] = [];
+    for (let n = 0; n < 5; n += 1) {
+      await recovery.runIfDue(signal);
+      all.push(...(await sent()).events.map(({ eventId }) => eventId));
+      await clock.advance(MINUTE);
+    }
+    expect(all).toEqual(["pressed"]);
   });
 
   it("still knows a person in a held motion that Ring lists again without its subtype", async () => {

@@ -570,6 +570,43 @@ describe("Event: the event path (T047)", () => {
       expect(actions.get("nobody")).toBe("inherit");
     },
   );
+  it.each([
+    ["drop", undefined],
+    ["store_only", "store_only"],
+    ["push", "inherit"],
+  ] as const)(
+    "gives a signed motion that does not say whether it was a person the owner's %s for people, and other motion its own rule (K11)",
+    async (personAction, expected) => {
+      const test = await withHome();
+      await new MediaPermissions(test.layer).save(
+        "loc-1",
+        CAMERA.device_id,
+        "",
+        { enabled: false, sound: false, approved: false, personAction },
+        never,
+      );
+      const motion = { device_id: CAMERA.device_id, kind: "motion" };
+      const sent = {
+        unknown: { ...motion, data: { person_unknown: true } },
+        // Released homes send plain motion like this, live and from history.
+        released: motion,
+        history: { ...motion, from_history: true },
+        nobody: { ...motion, person: false },
+      };
+      for (const [id, changes] of Object.entries(sent))
+        await test.event.event(event(id, changes), SESSION, never);
+      const actions = Object.fromEntries(
+        test.stored.map((row) => [row.event.event_id, row.action]),
+      );
+      const { unknown, ...others } = actions;
+      expect(unknown).toBe(expected);
+      expect(others).toEqual({
+        released: "inherit",
+        history: "inherit",
+        nobody: "inherit",
+      });
+    },
+  );
   it("ranks a person at a camera by the device type the push carries, before State holds the camera", async () => {
     const test = await harness();
 

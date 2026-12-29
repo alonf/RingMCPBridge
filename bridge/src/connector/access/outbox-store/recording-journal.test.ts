@@ -548,6 +548,17 @@ describe("the history scan", () => {
     },
   );
 
+  it("remembers that a recording began before the pairing, also when Ring lists a later start afterwards", async () => {
+    const store = await open();
+    const activeSince = RECORDING.startedAt + 1;
+    const later = { ...RECORDING, startedAt: activeSince + 1 };
+    for (const listed of [[later, RECORDING], [later]])
+      expect(
+        await store.recordings.storeScan(scan(listed, { activeSince }), signal),
+      ).toEqual(NOTHING);
+    expect(await eventIds(store)).toEqual([]);
+  });
+
   it("says that an event may be missing when a published recording turns out to be another lens's", async () => {
     const store = await open();
     await store.recordings.storeScan(scan(), signal);

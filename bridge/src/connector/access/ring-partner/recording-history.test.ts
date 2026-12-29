@@ -61,6 +61,7 @@ describe("the official history reader", () => {
       ],
       isComplete: false,
       runningSince: undefined,
+      starts: [{ sourceId: "press", startedAt: 200_000 }],
     });
     expect(asked).toHaveLength(2);
   });
@@ -191,6 +192,26 @@ describe("the official history reader", () => {
     expect(failure).toBeInstanceOf(RecordingHistoryError);
     expect(asked).toHaveLength(1);
   });
+
+  it.each([
+    ["ended before the time asked", SINCE - 10_000],
+    ["is still running", null],
+  ])(
+    "gives a recording listed twice its earliest start, also from a row that %s",
+    async (_title, end) => {
+      const early = SINCE - 20_000;
+      const { found } = read({
+        [FIRST]: {
+          data: [row("twice", SINCE + 2_000), row("twice", early, { end })],
+        },
+      });
+      const { recordings, starts } = await found;
+      expect(recordings).toMatchObject([
+        { sourceId: "twice", startedAt: early, endedAt: SINCE + 12_000 },
+      ]);
+      expect(starts).toContainEqual({ sourceId: "twice", startedAt: early });
+    },
+  );
 
   it("reports a recording still running, and leaves out other kinds and cameras", async () => {
     const { found } = read({

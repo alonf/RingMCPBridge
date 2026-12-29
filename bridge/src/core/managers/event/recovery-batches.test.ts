@@ -209,6 +209,44 @@ describe("a marker", () => {
     expect(await test.summaries()).toEqual([1, 1, 1]);
   });
 
+  it("keeps the late events of a household that is missing when their marker comes, and gives its summary once it is back", async () => {
+    const test = await setUp();
+    await test.inventory("loc-1", "loc-2");
+    const batch = randomUUID();
+    const away = { location_id: "loc-2" };
+    await test.send("known", inBatch(batch));
+    await test.send("late", { ...away, ...inBatch(batch) });
+    await test.send("previous-connector", away);
+    await test.inventory("loc-1");
+    await test.close(batch);
+    await test.close(randomUUID());
+    expect(await test.summaries()).toEqual([1]);
+
+    await test.inventory("loc-1", "loc-2");
+    expect(await test.summaries()).toEqual([1, 2]);
+    expect(test.stored.at(-1)).toMatchObject({
+      pushKept: true,
+      event: { location_id: "loc-2", kind: "bridge.events_recovered" },
+    });
+    await test.inventory("loc-1", "loc-2");
+    await test.close(randomUUID());
+    expect(await test.summaries()).toEqual([1, 2]);
+  });
+
+  it("gives no summary when the missing household comes back as shared (FR-036)", async () => {
+    const test = await setUp();
+    await test.inventory("loc-1", "loc-2");
+    const batch = randomUUID();
+    await test.send("late", { location_id: "loc-2", ...inBatch(batch) });
+    await test.inventory("loc-1");
+    await test.close(batch);
+    await test.households("shared", ["loc-2"]);
+    expect(await test.summaries()).toEqual([]);
+    await test.inventory("loc-1", "loc-2");
+    await test.close(randomUUID());
+    expect(await test.summaries()).toEqual([]);
+  });
+
   it("does the same for the events without a batch and those that lost their marker", async () => {
     const test = await setUp();
     const away = { location_id: "loc-2" };

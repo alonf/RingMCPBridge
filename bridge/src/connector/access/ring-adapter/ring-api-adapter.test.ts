@@ -1805,6 +1805,37 @@ describe("RingApiAdapter camera history", () => {
     expect(read.entries.map((entry) => entry.ring_event_id)).toContain("5");
   });
 
+  it("reads on to the end once a page was out of order", async () => {
+    const { asked, read } = await pagesRead({
+      first: { events: [eventOf("1", 20), eventOf("2", 30)], next: "b" },
+      b: { events: [eventOf("3", -1)], next: "c" },
+      c: { events: [eventOf("4", 15, "ding")], next: "" },
+    });
+    expect(asked).toHaveLength(3);
+    expect(read.entries.map((entry) => entry.ring_event_id)).toContain("4");
+    expect(read.truncated).toBe(false);
+  });
+
+  it("does not call a camera complete when the pages after a disorder do not end", async () => {
+    const pages = Object.fromEntries(
+      Array.from({ length: 40 }, (_, n) => [
+        n === 0 ? "first" : String(n),
+        {
+          events:
+            n === 0
+              ? [eventOf("1", 20), eventOf("2", 30)]
+              : [eventOf(String(n + 2), -n)],
+          next: String(n + 1),
+        },
+      ]),
+    );
+    const { read } = await pagesRead(pages);
+    expect(read.truncated).toBe(true);
+    expect(read.entries.map((entry) => entry.ring_event_id)).toEqual(
+      expect.arrayContaining(["1", "2"]),
+    );
+  });
+
   it("stops at the first older event when the page runs from new to old", async () => {
     const { asked, read } = await pagesRead({
       first: {

@@ -1681,6 +1681,22 @@ describe("Ingest: the catch-up", () => {
     expect(codes[2]).toContain("dropped_by_rule");
   });
 
+  it("finds a press from an outage that began before the first catch-up", async () => {
+    const store = await openStore();
+    const history = new FakeHistory();
+    const first = catchUpIngest(store, history);
+    first.start();
+    await clock.advance(30_000);
+    await first.stop();
+    history.entries = [entry("9000001", START + 2 * 60_000)];
+    await clock.advance(5 * 60_000);
+    const second = catchUpIngest(store, history);
+    second.start();
+    await second.catchUp(signal);
+    expect((await store.eventBacklog(signal)).count).toBe(1);
+    await second.stop();
+  });
+
   it("starts tracking at its first run, and recovers nothing then", async () => {
     const store = await openStore();
     const history = new FakeHistory();
