@@ -39,6 +39,8 @@ export interface Case {
   readonly steps: readonly Step[];
   /** Ring moved a recording's start, so an event sent earlier can turn out to be one too many. */
   readonly isRevised?: boolean;
+  /** Ring named a lens late, so a callback matched earlier can turn out to have no event. */
+  readonly isLensLate?: boolean;
 }
 
 /** What the home has done for one case so far. */
@@ -51,17 +53,18 @@ export class Ledger {
 
   list(listed: readonly Recording[]): void {
     for (const recording of listed) {
-      const { from, to } = this.recordings.get(recording.id) ?? recording;
+      const { from, to, lens } = this.recordings.get(recording.id) ?? recording;
       this.recordings.set(recording.id, {
         ...recording,
         from: Math.min(from, recording.from),
         to: Math.max(to, recording.to),
+        lens: recording.lens ?? lens,
       });
     }
   }
 
   /** What is wrong, or nothing. */
-  problem({ isRevised }: Case): string | undefined {
+  problem({ isRevised, isLensLate }: Case): string | undefined {
     const recordings = [...this.recordings.values()];
     const published = recordings.filter(({ id }) => this.events.has(id));
     const silent = this.presses.filter(({ id }) => !this.events.has(id));
@@ -70,15 +73,22 @@ export class Ledger {
       this.presses.length + recordings.length - most(this.presses, recordings);
     if (!isRevised && this.events.size > least)
       return `${String(this.events.size)} events for ${String(least)} presses`;
-    const isKept = assignments(silent, published, fits).some((standIns) =>
-      without(quiet, this.reported + this.held).some(
-        (explained) =>
-          assignments(
-            [...explained, ...standIns],
-            this.presses,
-            (recording, press) => fits(press, recording),
-          ).length > 0,
-      ),
+    // A notice stands for one press: of a recording, or of a callback when its lens came late.
+    const isKept = without(silent, isLensLate ? this.reported : 0).some(
+      (matched) =>
+        assignments(matched, published, fits).some((standIns) =>
+          without(
+            quiet,
+            this.reported + this.held - (silent.length - matched.length),
+          ).some(
+            (explained) =>
+              assignments(
+                [...explained, ...standIns],
+                this.presses,
+                (recording, press) => fits(press, recording),
+              ).length > 0,
+          ),
+        ),
     );
     return isKept ? undefined : "a press was lost without a notice";
   }
@@ -203,12 +213,17 @@ function seeded(seed: number): (below: number) => number {
 
 /**
  * Up to four recordings with lenses, revised starts, recent recordings and lost callbacks. When
- * Ring forgets, a later read can leave out what an earlier one listed.
+ * Ring forgets, a later read can leave out what an earlier one listed. When it names lenses late, a
+ * recording can be listed without its lens at first.
  */
-export function randomCase(seed: number, isForgetful = false): Case {
+export function randomCase(
+  seed: number,
+  { isForgetful = false, isLensLate = false } = {},
+): Case {
   const random = seeded(seed);
   const isRevised = random(3) === 0;
-  const lenses = random(3) === 0 ? ["left", "right"] : [undefined];
+  const hasLenses = random(3) === 0 || isLensLate;
+  const lenses = hasLenses ? ["left", "right"] : [undefined];
   const presses: Press[] = [];
   const recordings = Array.from({ length: 1 + random(4) }, (_, n) => {
     const from = random(30);
@@ -238,13 +253,16 @@ export function randomCase(seed: number, isForgetful = false): Case {
     const { from, to } = item;
     const first = isRevised ? Math.min(to, from + random(4)) : from;
     const kept = isForgetful ? listed.filter(() => random(2) > 0) : listed;
-    listed = [...kept, { ...item, from: first }];
+    const isUnnamed = isLensLate && random(2) === 0;
+    const lens = isUnnamed ? undefined : item.lens;
+    listed = [...kept, { ...item, from: first, lens }];
     return { listed, holdAfter: random(4) === 0 ? random(50) : undefined };
   });
   return {
     name: `random ${String(seed)}`,
     steps: [...steps, { listed: isForgetful ? [] : recordings }],
     isRevised,
+    isLensLate,
   };
 }
 
@@ -320,6 +338,7 @@ export async function take(
       ),
       scannedTo: START,
       holdAfter: START + (step.holdAfter ?? 3_600) * SECOND,
+      activeSince: START,
       hold: ({ sourceId }) => ({
         eventId: sourceId,
         remember: () => undefined,

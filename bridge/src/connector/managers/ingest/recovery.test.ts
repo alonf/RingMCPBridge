@@ -48,6 +48,7 @@ let isCurrent: boolean;
 let inHousehold: boolean;
 let isCameraListed: boolean;
 let canRemember: (deviceId: string) => boolean;
+let crashAfterRemembering: boolean;
 let pairs: CameraPair[];
 let callbacks: { eventId: string; reference: PairedReference }[];
 let recordings: Record<"ding" | "motion", RecordingRead>;
@@ -69,6 +70,7 @@ beforeEach(async () => {
   inHousehold = true;
   isCameraListed = true;
   canRemember = () => true;
+  crashAfterRemembering = false;
   pairs = [PAIR];
   callbacks = [];
   recordings = { ding: NONE, motion: NONE };
@@ -81,14 +83,17 @@ beforeEach(async () => {
 });
 afterEach(() => store.close());
 
-const linkOf = ({ ringDeviceId: deviceId }: CameraPair): PairedCameraLink => ({
+const linkOf = ({
+  ringDeviceId: deviceId,
+  activeFrom,
+}: CameraPair): PairedCameraLink => ({
   route: {
     account: "account",
     linkedAt: START - 30 * HOUR,
     householdId: "ring-home",
     deviceId,
   },
-  activeSince: START - 30 * HOUR,
+  activeSince: Math.max(START - 30 * HOUR, Date.parse(activeFrom)),
   isCurrent: () => isCurrent,
   callbacks: (since) => callbacks.filter((c) => c.reference.time >= since),
   recordings: (kind, since) => {
@@ -100,7 +105,14 @@ const linkOf = ({ ringDeviceId: deviceId }: CameraPair): PairedCameraLink => ({
   remember: (reference) => {
     if (!canRemember(deviceId)) throw new Error("The file is damaged.");
     remembered.push(reference);
+    if (crashAfterRemembering) throw new Error("The process ends here.");
   },
+  remembered: (kind, since) =>
+    remembered
+      .filter((r) => r.kind === kind && r.time >= since)
+      .map(({ eventId, time, endedAt, lens, subType }) => ({
+        ...{ sourceId: eventId, startedAt: time, endedAt, lens, subType },
+      })),
 });
 
 function open(): Recovery {
@@ -402,6 +414,52 @@ describe("a recovery pass", () => {
       ]);
     },
   );
+
+  it("sends a press whose reference was saved before a crash, when Ring no longer lists it", async () => {
+    recovery.sessionOpened();
+    recordings.motion = listed(
+      recording("person", START - 10 * MINUTE, { subType: "human" }),
+    );
+    // The process ends after the sealed file is written and before the outbox is.
+    crashAfterRemembering = true;
+    await recovery.runIfDue(signal);
+    expect(await sent()).toEqual({ events: [], markers: [] });
+    crashAfterRemembering = false;
+    recordings.motion = NONE;
+    recovery = open();
+    recovery.sessionOpened();
+    await clock.advance(MINUTE);
+    await recovery.runIfDue(signal);
+    const { events, markers } = await sent();
+    expect(events).toMatchObject([{ body: { kind: "motion", person: true } }]);
+    expect(markers).toEqual(["catchup_done"]);
+    await minutesOfPasses(10);
+    expect((await sent()).events).toEqual([]);
+  });
+
+  it("never sends a press from before a new pairing, although it was held", async () => {
+    recovery.sessionOpened();
+    recordings.ding = listed(recording("held", START - 50_000));
+    await recovery.runIfDue(signal);
+    recordings.ding = NONE;
+    const activeFrom = formatUtc(START + MINUTE);
+    pairs = [{ ...PAIR, locationId: "other-home", activeFrom }];
+    await clock.advance(2 * MINUTE);
+    recovery = open();
+    recovery.sessionOpened();
+    await minutesOfPasses(10);
+    expect((await sent()).events).toEqual([]);
+  });
+
+  it("still knows a person in a held motion that Ring lists again without its subtype", async () => {
+    recovery.sessionOpened();
+    const motion = recording("person", START - 50_000);
+    recordings.motion = listed({ ...motion, subType: "human" });
+    await recovery.runIfDue(signal);
+    recordings.motion = listed(motion);
+    await minutesOfPasses(5);
+    expect((await sent()).events).toMatchObject([{ body: { person: true } }]);
+  });
 
   it("takes no recording from the future, and does not let it hold the batch", async () => {
     recovery.sessionOpened();

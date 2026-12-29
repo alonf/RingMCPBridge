@@ -398,6 +398,20 @@ describe("Delivery: a kept push (K12)", () => {
     return { test, finished };
   }
 
+  it("is not sent again when an offer read before it finished arrives afterwards", async () => {
+    const { test, finished } = await keeping();
+    const heard: unknown[] = [];
+    test.delivery.listen((event) => heard.push(event));
+    test.delivery.eventStored({ ...summary, action: "push" });
+    await expect.poll(() => finished).toEqual(["summary"]);
+    test.delivery.eventStored({ ...summary, action: "push" });
+    await settle();
+    await test.clock.advance(1_000);
+    await settle();
+    expect(test.eventsTo("/hook")).toHaveLength(1);
+    expect(heard).toHaveLength(1);
+  });
+
   it("ends when the subscription accepts it, and is not sent twice meanwhile", async () => {
     const { test, finished } = await keeping();
     let answer: (response: { status: number; body: string }) => void = () =>

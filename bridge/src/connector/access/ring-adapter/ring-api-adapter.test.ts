@@ -1774,6 +1774,39 @@ describe("RingApiAdapter camera history", () => {
     return { asked, read };
   }
 
+  it("finds a press after an older event, on the same page and on the next one", async () => {
+    const { asked, read } = await pagesRead({
+      first: {
+        events: [
+          eventOf("900003", 40, "ding"),
+          eventOf("900001", -20),
+          eventOf("900002", 30, "ding"),
+        ],
+        next: "b",
+      },
+      b: { events: [eventOf("900004", 20, "ding")], next: "" },
+    });
+    expect(read.entries.map((entry) => entry.ring_event_id)).toEqual([
+      "900003",
+      "900002",
+      "900004",
+    ]);
+    expect(read.completeCameras).toEqual(["42"]);
+    expect(asked).toHaveLength(2);
+  });
+
+  it("stops at the first older event when the page runs from new to old", async () => {
+    const { asked, read } = await pagesRead({
+      first: {
+        events: [eventOf("900001", 30), eventOf("900002", -20)],
+        next: "b",
+      },
+    });
+    expect(asked).toHaveLength(1);
+    expect(read.entries).toHaveLength(1);
+    expect(read.truncated).toBe(false);
+  });
+
   it("finds a press behind an empty page", async () => {
     const { read } = await pagesRead({
       first: { events: [], next: "b" },

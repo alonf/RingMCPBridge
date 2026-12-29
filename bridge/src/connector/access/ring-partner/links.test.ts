@@ -141,6 +141,19 @@ it("lists the callbacks since a time, oldest first, without the recordings from 
   expect(links.callbacksSince("someone-else", 0)).toEqual([]);
 });
 
+it("gives back the history references since a time, with their interval, lens and subtype", () => {
+  save(PRESS);
+  links.saveHistoryRecording({
+    ...{ ...HISTORY, eventId: "old", time: NOW - HOUR_MS - 1 },
+  });
+  links.saveHistoryRecording({ ...HISTORY, lens: "left", subType: "human" });
+  const { eventId, time, endedAt } = HISTORY;
+  expect(links.historySince(ACCOUNT, NOW - HOUR_MS)).toMatchObject([
+    { eventId, time, endedAt, components: ["left"], subType: "human" },
+  ]);
+  expect(links.historySince("someone-else", 0)).toEqual([]);
+});
+
 it("forgets every reference when the account link is removed, and never stores Ring's ids in the clear", async () => {
   const press = save(PRESS);
   links.saveHistoryRecording(HISTORY);

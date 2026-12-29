@@ -5,7 +5,7 @@ import { copyFile, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeClock } from "../../../utilities/clock/index.ts";
 import {
   openSqliteQueryLayer,
@@ -102,6 +102,7 @@ function scan(
     recordings,
     scannedTo: clock.now(),
     holdAfter: clock.now() - 3 * 60_000,
+    activeSince: 0,
     hold: ({ sourceId }) => draft("event-" + sourceId),
     publish: ({ sourceId }) => draft("event-" + sourceId),
     publishHeld: ({ eventId }) => draft(eventId),
@@ -464,6 +465,81 @@ describe("the history scan", () => {
       ...NOTHING,
       matched: 1,
     });
+  });
+
+  it("remembers a held recording's subtype when Ring lists it again without one", async () => {
+    const store = await open();
+    const hold = () => ({ ...draft("event-a"), subType: "human" });
+    const publish = vi.fn(() => draft("event-a"));
+    const held = scan([RECORDING], { holdAfter: RECORDING.endedAt - 1, hold });
+    await store.recordings.storeScan(held, signal);
+    await store.recordings.storeScan(scan([RECORDING], { publish }), signal);
+    expect(publish).toHaveBeenCalledWith(
+      expect.objectContaining({ sourceId: RECORDING.sourceId }),
+      "human",
+    );
+  });
+
+  it.each([
+    ["left out", []],
+    ["listed again", [RECORDING]],
+    [
+      "listed with a later start",
+      [{ ...RECORDING, startedAt: PRESSED_AT + 1 }],
+    ],
+  ])(
+    "never uses a held recording from before the pairing, %s",
+    async (_title, recordings) => {
+      const store = await open();
+      const holdAfter = RECORDING.endedAt - 1;
+      await store.recordings.storeScan(
+        scan([RECORDING], { holdAfter }),
+        signal,
+      );
+      const activeSince = RECORDING.startedAt + 1;
+      const later = scan(recordings, { activeSince });
+      expect(await store.recordings.storeScan(later, signal)).toMatchObject({
+        published: 0,
+        held: 0,
+      });
+      expect(await store.recordings.storeScan(scan([]), signal)).toEqual(
+        NOTHING,
+      );
+      expect(await eventIds(store)).toEqual([]);
+    },
+  );
+
+  it("decides again when Ring names the lens of a recording that another lens's callback explained", async () => {
+    const store = await open();
+    const right = callback("a", { lens: "right" });
+    await store.recordings.storeCallback(right, signal);
+    expect(await store.recordings.storeScan(scan(), signal)).toMatchObject({
+      matched: 1,
+    });
+    const left = scan([{ ...RECORDING, lens: "left" }]);
+    expect(await store.recordings.storeScan(left, signal)).toEqual({
+      ...NOTHING,
+      published: 1,
+    });
+    expect(await store.recordings.storeScan(left, signal)).toEqual(NOTHING);
+    expect(await eventIds(store)).toHaveLength(2);
+  });
+
+  it("says that an event may be missing when a published recording turns out to be another lens's", async () => {
+    const store = await open();
+    await store.recordings.storeScan(scan(), signal);
+    expect(
+      await store.recordings.storeCallback(
+        callback("a", { lens: "right" }),
+        signal,
+      ),
+    ).toBe("matched");
+    const left = scan([{ ...RECORDING, lens: "left" }]);
+    expect(await store.recordings.storeScan(left, signal)).toEqual({
+      ...NOTHING,
+      ambiguous: 1,
+    });
+    expect(await store.recordings.storeScan(left, signal)).toEqual(NOTHING);
   });
 
   it("does not ask again about a recording that a rule dropped", async () => {

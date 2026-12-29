@@ -46,7 +46,15 @@ it.each([
   ],
   [
     "random recordings that later reads leave out",
-    Array.from({ length: RANDOM_CASES }, (_, seed) => randomCase(seed, true)),
+    Array.from({ length: RANDOM_CASES }, (_, seed) =>
+      randomCase(seed, { isForgetful: true }),
+    ),
+  ],
+  [
+    "random recordings whose lens Ring names later",
+    Array.from({ length: RANDOM_CASES }, (_, seed) =>
+      randomCase(seed, { isLensLate: true }),
+    ),
   ],
 ])(
   "keeps one event for each press, or says that one may be missing: %s",
