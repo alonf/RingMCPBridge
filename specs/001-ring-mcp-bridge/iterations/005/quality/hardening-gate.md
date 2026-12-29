@@ -180,6 +180,10 @@ Codex reviewed `2b013eb`. It confirmed all six corrections and reported seven ne
 
 Codex reviewed `f4f55a1`. It confirmed all six corrections and reported ten new findings. By the owner's narrower rule two of them block sign-off, `0d9f74ca` and `383d31ec`. Whether `b13938b0` does for unpaired cameras was for the owner to decide. The [quality evidence](quality-evidence.md#seventh-review-of-29-december) lists all ten beside the version in use. These three are fixed, each after a test that failed first. The owner moved the other seven to the next iteration and approved an eighth review under the same rule.
 
+### Eighth checkpoint
+
+Codex reviewed `9a36352`. It confirmed `383d31ec`, keeps `0d9f74ca` and `b13938b0` open and reported six new findings, three of them blocking. The [quality evidence](quality-evidence.md#eighth-review-of-29-december) lists them. Four are fixed, each after a test that failed first. The upgrade limit `0baf86ad` is documented. The owner moved its fix and `9fab76a6` to the next iteration and approved a ninth review under the same rule.
+
 ## Notes
 
 The computed verdict reflects coverage of the five concerns at planning time only. Codex signed off the design controls and has not approved any code. The three follow-up checks ran outside the Specrew review rounds, so Specrew's own record shows only round 1 with its findings. The owner approved `before-implement` on 28 December 2026.

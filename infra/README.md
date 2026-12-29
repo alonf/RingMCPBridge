@@ -61,6 +61,8 @@ After an upgrade, check `/readyz`, then call authenticated `get_health`. Wait fo
 gh workflow run deploy.yml --ref $branch -f action=deploy -f image_tag='<previous-full-SHA>'
 ```
 
+**After rolling back from the first release with an event audit chain (iteration 005), do not upgrade to that same build again.** The older core adds events without continuing the chain. The newer one then reports a broken chain, and about a month later it stops deleting old events. Wait for a build that names the fix for `0baf86ad`. The [evidence](../specs/001-ring-mcp-bridge/iterations/005/quality/quality-evidence.md#going-back-to-the-released-version) has the details.
+
 Wait for smoke to pass and rerun the home updater. Database recovery is a separate operation.
 
 Going back changes the program, not the data. The database keeps its new schema. After going back from iteration 005 to the release of 2 December 2026 (`77cf043`):

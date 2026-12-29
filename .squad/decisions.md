@@ -886,3 +886,15 @@ The question was: "Do you accept that the new version can miss an event in this 
 - **The case**: after an outage or an incomplete read, the pairing or the rules of an unpaired camera change before the home has picked up an event. The version in use can still find that event, and the new one does not go back for it.
 - **Measured**: 9 of 1200 simulated events, with far more outages and changes than in normal use. The new version found 68 events that the version in use missed. Without a change of settings it lost none.
 - **Still needed**: the owner's typed reset for the eighth review.
+
+## Iteration 005 raised to 104 points, with a ninth review under the same rule
+
+Alon, 2026-12-29, in the Claude session:
+
+> yes
+
+The question was: "Do you approve raising iteration 005 to 104 points to fix these four problems and document the upgrade limit, moving `9fab76a6` and the `0baf86ad` fix to iteration 006, and running one more Codex review on the final pushed commit under the same rule, still with no deployment?"
+
+- **Fixed now**: `ebb41b03`, `86bc21f8`, `8b592c58` and `99f4d458`.
+- **Documented now**: after going back to the version in use, do not upgrade again with this build (`0baf86ad`). Its fix goes to the next iteration, and so does `9fab76a6`.
+- **The accepted rare loss**: the figure of 9 in 1200 came from a simulation that was too narrow. A harder one found 43 losses in 573 events with the version that was reviewed. The corrected version lost none of 958, so it no longer needs that acceptance.

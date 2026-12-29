@@ -1,6 +1,6 @@
 # Ring MCP Bridge tasks for iteration 005
 
-The [approved plan](iterations/005/plan.md) assigns 98 points to 11 work items. The checklist uses the plan IDs as the execution ledger keys. The [004 checklist](tasks-iteration-004.md) preserves its results, including the V02 and V03 items that 004 left open. The IDs V02 and V03 below are the 005 items. Use the [spec](spec.md), [connector link](contracts/connector-link.md), [tool contract](contracts/mcp-tools.md), [data model](data-model.md) and [design decisions](iterations/005/design-analysis.md) when writing tests. Claude implements and Codex reviews.
+The [approved plan](iterations/005/plan.md) assigns 104 points to 11 work items. The checklist uses the plan IDs as the execution ledger keys. The [004 checklist](tasks-iteration-004.md) preserves its results, including the V02 and V03 items that 004 left open. The IDs V02 and V03 below are the 005 items. Use the [spec](spec.md), [connector link](contracts/connector-link.md), [tool contract](contracts/mcp-tools.md), [data model](data-model.md) and [design decisions](iterations/005/design-analysis.md) when writing tests. Claude implements and Codex reviews.
 
 ## Hardening review
 
@@ -34,7 +34,7 @@ Goal: an approved service such as KnownFaces receives event stills in the camera
 
 ## Rework
 
-- [X] RW [US2] [US3] [assigned_to: Implementer] [effort: 44] For each accepted Codex finding, commit the failing regression before its fix in `bridge/test/`, rerun the affected and full checks, and return the changed tree to RV. Link findings and reruns in `iterations/005/quality/quality-evidence.md`. If the findings need more points than approved, report the new total to the owner first. (Trace: FR-008, FR-011, FR-013, FR-016, FR-018, FR-020, FR-042, SC-002)
+- [X] RW [US2] [US3] [assigned_to: Implementer] [effort: 50] For each accepted Codex finding, commit the failing regression before its fix in `bridge/test/`, rerun the affected and full checks, and return the changed tree to RV. Link findings and reruns in `iterations/005/quality/quality-evidence.md`. If the findings need more points than approved, report the new total to the owner first. (Trace: FR-008, FR-011, FR-013, FR-016, FR-018, FR-020, FR-042, SC-002)
 
 ## Dependencies and acceptance
 
@@ -42,7 +42,7 @@ Goal: an approved service such as KnownFaces receives event stills in the camera
 2. P01, then D01, R01, R02 and V03 in that order. The failing D01 results are committed before R01 changes any product file.
 3. P01 and P02 edit the same contract files, so they run one after the other. I01 needs both P02 and V03.
 4. H01 may run alongside D01 and R01, because it only adds tests under other folders. V02 reads existing records and may run at any time. V03, H01, V02 and RW take turns writing the quality evidence file.
-5. On 28 December 2026 the owner decided that if recovery outgrows its 22 points, iteration 005 is extended and the image work stays in it. After the hardening review the owner chose the reduced scope at 53 points. The Reviewer estimated 57, which the owner approved with `before-implement`. The rework after the second review raised it to 66, the rework after the third to 77, the rework after the fourth to 83, the rework after the fifth to 89, the rework after the sixth to 95 and the rework after the seventh to 98. The owner approved each. Going above 98 points means reporting the new total to the owner first. Recovery, resilience and review are never cut to make room.
+5. On 28 December 2026 the owner decided that if recovery outgrows its 22 points, iteration 005 is extended and the image work stays in it. After the hardening review the owner chose the reduced scope at 53 points. The Reviewer estimated 57, which the owner approved with `before-implement`. The rework after the second review raised it to 66, the rework after the third to 77, the rework after the fourth to 83, the rework after the fifth to 89, the rework after the sixth to 95, the rework after the seventh to 98 and the rework after the eighth to 104. The owner approved each. Going above 104 points means reporting the new total to the owner first. Recovery, resilience and review are never cut to make room.
 6. All tests use simulated Ring interfaces and synthetic images. A pull request, merge, deployment, live Ring call, outage, device action or real photo needs the owner's separate authorization.
 7. The smallest useful delivery is P01, D01, R01, R02 and V03, followed by review.
 
@@ -50,7 +50,7 @@ Two results stay open after local tests pass. The failed outage test (SC-002) ne
 
 ## Bidirectional traceability
 
-Traceability check passed for all 11 plan IDs, 98 points and 71 links to 25 requirements and success criteria. Requirements, owners and estimates match the plan. The table reverses the mapping for the iteration scope.
+Traceability check passed for all 11 plan IDs, 104 points and 71 links to 25 requirements and success criteria. Requirements, owners and estimates match the plan. The table reverses the mapping for the iteration scope.
 
 | Requirement or criterion | Tasks |
 | --- | --- |

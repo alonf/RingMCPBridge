@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 13
-**Resolution rate**: 100% (13/13 resolved)
+**Total drift events**: 14
+**Resolution rate**: 100% (14/14 resolved)
 **Specification drift**: DRIFT-005-01 extends FR-013 to delayed callbacks. DRIFT-005-06 amends US3 and FR-016 for photo size
 
 ## Events
@@ -118,7 +118,14 @@
 - **Observed**: Codex reported ten new findings on `f4f55a1`. After a doorbell's pairing ends or moves, a press that its callback told could be told again from the community history. An empty subtype from Ring could hide that a held motion showed a person. A press at an unpaired camera that Ring listed more than about 15 minutes late could be lost.
 - **Requirement citation**: FR-008, FR-013, FR-036, FR-042, SC-002.
 - **Resolution**: These three are fixed, each after a test that failed first. The owner moved the other seven to the next iteration. The [evidence](quality/quality-evidence.md#seventh-review-of-29-december) lists all ten. The owner approved 98 points and an eighth review under the same rule on 29 December 2026.
-- **Class closure**: Three earlier forms of the wider read were compared with `77cf043` and corrected. They would have repeated a press or motion, lost another, told a dropped one, or told a new household about the time before it had the camera. In the [final form](quality/quality-evidence.md#the-three-corrections-after-the-seventh-review), one rule covers every change of settings. 240 random histories, read at the same times by both versions, found nothing lost and nothing repeated, and they do find the faults of an earlier form. With its own read times the new version lost 9 of 1200 events that `77cf043` told, each after an outage or an incomplete read with a change of settings close to it. The owner accepted that limit on 29 December 2026.
+- **Class closure**: Three earlier forms of the wider read were compared with `77cf043` and corrected. They would have repeated a press or motion, lost another, told a dropped one, or told a new household about the time before it had the camera. In the [final form](quality/quality-evidence.md#the-three-corrections-after-the-seventh-review), one rule covers every change of settings. 240 random histories, read at the same times by both versions, found nothing lost and nothing repeated, and they do find the faults of an earlier form. With its own read times the new version lost 9 of 1200 events that `77cf043` told, and the owner accepted that limit on 29 December 2026. DRIFT-005-14 corrects this: the comparison was too narrow, and the loss is now fixed.
+
+### DRIFT-005-14 — The wider read hid presses, and the comparison that checked it was too narrow
+
+- **Observed**: Codex reported six new findings on `9a36352`. A person alert could hide the press that followed under the same Ring ID. An extra read could lose a press after a change of rules, without any outage. A restored pairing could tell an old press again. An empty lens name could create a second press. The Implementer's comparison with `77cf043` had found none of this, because its histories had no extra reads, no new sessions and no visit with one Ring ID.
+- **Requirement citation**: FR-008, FR-013, FR-036, FR-042, SC-002. DRIFT-002-17 already said that Ring keeps one ID for a whole visit.
+- **Resolution**: The four are fixed, each after a test that failed first. The upgrade limit `0baf86ad` is documented, and its fix goes to the next iteration with `9fab76a6`. The [evidence](quality/quality-evidence.md#eighth-review-of-29-december) lists all six. The owner approved 104 points and a ninth review under the same rule on 29 December 2026.
+- **Class closure**: Only the reads that `77cf043` makes too can move a camera's place, and every other read can only add a press. The harder comparison has the three missing parts and finds 43 losses in the reviewed version. The [corrected version](quality/quality-evidence.md#the-four-corrections-after-the-eighth-review) lost and repeated nothing. The comparison is not in the repository, because it needs both versions. Tests for each fault are.
 
 <!--
   Every new ### DRIFT-... event includes:
