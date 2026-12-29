@@ -61,6 +61,8 @@ import type {
   RingDevice,
   RingLocation,
   RingHistoryEntry,
+  CameraHousehold,
+  HistoryStart,
   RingHistoryPort,
   RingHistoryRead,
   RingPort,
@@ -952,7 +954,7 @@ export class RingApiAdapter implements RingPort, RingPushPort, RingHistoryPort {
     return this.#call(signal, () => history({ limit: 100, offset }));
   }
   async cameraHistory(
-    sinceMs: number | ((cameraId: string) => number),
+    sinceMs: number | HistoryStart,
     signal: AbortSignal,
     options: { readonly maxPages?: number } = {},
   ): ReturnType<RingHistoryPort["cameraHistory"]> {
@@ -967,20 +969,21 @@ export class RingApiAdapter implements RingPort, RingPushPort, RingHistoryPort {
     for (const location of this.#locations.values()) {
       for (const camera of location.cameras) {
         if (!this.#cameraEnabled(location, camera)) continue;
+        const household: CameraHousehold = {
+          location_id: location.id,
+          ...(!this.#owns(location) && { ownership: "shared" }),
+        };
         const found = await this.#cameraPages(
           camera,
           location.id,
-          typeof sinceMs === "number" ? sinceMs : sinceMs(String(camera.id)),
+          typeof sinceMs === "number"
+            ? sinceMs
+            : sinceMs(String(camera.id), household),
           maxPages,
           signal,
         );
         entries.push(
-          ...(this.#owns(location)
-            ? found.entries
-            : found.entries.map((entry) => ({
-                ...entry,
-                ownership: "shared" as const,
-              }))),
+          ...found.entries.map((entry) => ({ ...entry, ...household })),
         );
         (found.truncated ? incompleteCameras : completeCameras).push(
           String(camera.id),

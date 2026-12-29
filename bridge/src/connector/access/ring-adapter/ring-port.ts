@@ -167,6 +167,18 @@ export interface RingHistoryRead {
   readonly truncated: boolean;
 }
 
+/** The household a camera is in when its history is read. */
+export type CameraHousehold = Pick<
+  RingHistoryEntry,
+  "location_id" | "ownership"
+>;
+
+/** From when one camera's history is wanted. It is asked for each camera that is read. */
+export type HistoryStart = (
+  cameraId: string,
+  household: CameraHousehold,
+) => number;
+
 /** Ring's history of its cameras, apart from `RingPort` so a reader of state need not carry it. */
 export interface RingHistoryPort {
   /**
@@ -174,7 +186,7 @@ export interface RingHistoryPort {
    * Throws `RingAdapterError` as `RingPort.locations` does.
    */
   cameraHistory(
-    sinceMs: number | ((cameraId: string) => number),
+    sinceMs: number | HistoryStart,
     signal: AbortSignal,
     options?: { readonly maxPages?: number },
   ): Promise<

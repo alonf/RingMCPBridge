@@ -26,6 +26,8 @@ import type {
   RingChange,
   RingDevice,
   RingHistoryEntry,
+  CameraHousehold,
+  HistoryStart,
   RingHistoryPort,
   RingLocation,
   RingPort,
@@ -1566,9 +1568,10 @@ describe("Ingest: the catch-up", () => {
     /** The cameras whose own history cannot be read. */
     unread: readonly string[] = [];
     readonly asked: number[] = [];
+    household: CameraHousehold = { location_id: "loc-1" };
 
     cameraHistory(
-      sinceMs: number | ((id: string) => number),
+      sinceMs: number | HistoryStart,
     ): ReturnType<RingHistoryPort["cameraHistory"]> {
       const cameras = new Set([
         "42",
@@ -1576,7 +1579,10 @@ describe("Ingest: the catch-up", () => {
       ]);
       const marks = new Map<string, number>();
       for (const camera of cameras) {
-        const mark = typeof sinceMs === "number" ? sinceMs : sinceMs(camera);
+        const mark =
+          typeof sinceMs === "number"
+            ? sinceMs
+            : sinceMs(camera, this.household);
         this.asked.push(mark);
         marks.set(camera, mark);
       }
@@ -1904,6 +1910,40 @@ describe("Ingest: the catch-up", () => {
       expect(await runWith({}, home)).toEqual([]);
     });
   });
+
+  it.each<[string, CameraHousehold, CameraHousehold, string[]]>([
+    ["moved", { location_id: "loc-1" }, { location_id: "loc-2" }, ["known-d"]],
+    [
+      "was shared before",
+      { location_id: "loc-1", ownership: "shared" },
+      { location_id: "loc-1" },
+      [],
+    ],
+  ])(
+    "does not tell a household about the time before it had a camera that %s",
+    async (_change, before, after, told) => {
+      const home = { store: await openStore(), history: new FakeHistory() };
+      await home.store.startCatchup(START - 3 * hour, signal);
+      const press = (id: string, at: number, household: CameraHousehold) =>
+        entry(id, at, { kind: "ding", ...household });
+      const known = START - 10 * 60_000;
+      home.history.household = before;
+      home.history.entries = [press("known", known, before)];
+      expect(await runWith({}, home)).toEqual(told);
+      home.history.household = after;
+      home.history.entries = [
+        press("known", known, after),
+        press("listed-late", START - 40 * 60_000, after),
+      ];
+      for (let read = 0; read < 2; read += 1) {
+        await clock.advance(60_000);
+        expect(await runWith({}, home)).toEqual([]);
+      }
+      home.history.entries = [press("new", clock.now() + 1, after)];
+      await clock.advance(60_000);
+      expect(await runWith({}, home)).toEqual(["new-d"]);
+    },
+  );
 
   describe("when Ring changes whether a motion shows a person", () => {
     const motion = (person: boolean) =>

@@ -6,6 +6,7 @@ import { createHmac } from "node:crypto";
 import { z } from "zod";
 import { historyEntry } from "../../src/connector/access/ring-adapter/ring-mapping.ts";
 import type {
+  HistoryStart,
   RingHistoryPort,
   RingPush,
   RingPushPort,
@@ -140,13 +141,21 @@ export class SimulatedRingCloud implements RingPushPort, RingHistoryPort {
   }
 
   cameraHistory(
-    since: number | ((cameraId: string) => number),
+    since: number | HistoryStart,
   ): ReturnType<RingHistoryPort["cameraHistory"]> {
     this.reads.community += 1;
+    // Like the real adapter, it asks for every camera, also one without a press.
+    const starts = new Map(
+      this.#doorbells.map(({ deviceId, locationId }) => [
+        deviceId,
+        typeof since === "number"
+          ? since
+          : since(deviceId, { location_id: locationId }),
+      ]),
+    );
     const entries = this.#listed().flatMap((press) => {
       const { deviceId, locationId, name } = press.doorbell;
-      const from = typeof since === "number" ? since : since(deviceId);
-      if (press.pressedAt <= from) return [];
+      if (press.pressedAt <= (starts.get(deviceId) ?? 0)) return [];
       const row = {
         created_at: new Date(press.pressedAt).toISOString(),
         kind: "ding",

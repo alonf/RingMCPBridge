@@ -35,7 +35,12 @@ import type {
   FakeLocation,
 } from "../../../../test/support/fake-ring-client.ts";
 import { RingAdapterError } from "./ring-adapter-error.ts";
-import type { RingChange, RingDevice, RingPush } from "./ring-port.ts";
+import type {
+  HistoryStart,
+  RingChange,
+  RingDevice,
+  RingPush,
+} from "./ring-port.ts";
 
 const START = Date.UTC(2026, 10, 6, 9, 0, 0);
 const TOKEN = "rotated-token-for-the-test";
@@ -1640,6 +1645,17 @@ describe("RingApiAdapter camera history", () => {
     );
     expect(read.entries).toMatchObject([
       { location_id: "loc-2", device_id: "42", ownership: "shared" },
+    ]);
+    const asked: unknown[] = [];
+    const since: HistoryStart = (cameraId, household) => {
+      asked.push([cameraId, household]);
+      return sinceMs;
+    };
+    await driveFakeClock(clock, adapter.cameraHistory(since, never()));
+    expect(asked).toContainEqual(["42", { location_id: "loc-1" }]);
+    expect(asked).toContainEqual([
+      "42",
+      { location_id: "loc-2", ownership: "shared" },
     ]);
     expect(pushes).toMatchObject([
       { location_id: "loc-2", device_id: "42", ownership: "shared" },

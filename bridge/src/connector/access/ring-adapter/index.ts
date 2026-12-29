@@ -13,6 +13,8 @@ export type {
   RingDevice,
   RingDeviceState,
   RingDeviceType,
+  CameraHousehold,
+  HistoryStart,
   RingHistoryEntry,
   RingHistoryPort,
   RingHistoryRead,
