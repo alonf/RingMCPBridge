@@ -874,3 +874,15 @@ The question was: "Do you approve raising iteration 005 to 98 points to fix prob
 - **Fixed now**: `0d9f74ca`, `383d31ec` and `b13938b0`.
 - **Next iteration**: `60284823`, `bbe80d39`, `a4b778bf`, `564273a4`, `37ff66b6`, `b77d7459` and `35d4cb71`, beside the other deferred defects.
 - **Still needed**: both rounds of the review allowance are used, so the eighth review waits for the owner's typed reset.
+
+## A rare loss after an outage and a change of settings is accepted
+
+Alon, 2026-12-29, in the Claude session:
+
+> 1. Yes, no warrty about this rare case
+
+The question was: "Do you accept that the new version can miss an event in this rare case, as a known limit of iteration 005?"
+
+- **The case**: after an outage or an incomplete read, the pairing or the rules of an unpaired camera change before the home has picked up an event. The version in use can still find that event, and the new one does not go back for it.
+- **Measured**: 9 of 1200 simulated events, with far more outages and changes than in normal use. The new version found 68 events that the version in use missed. Without a change of settings it lost none.
+- **Still needed**: the owner's typed reset for the eighth review.
