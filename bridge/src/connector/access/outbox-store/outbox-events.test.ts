@@ -27,6 +27,8 @@ const SUMMARY = "דלת כניסה נפתחה";
 const signal = new AbortController().signal;
 /** The middle of the jitter's range: a wait is exactly its nominal length. */
 const NO_JITTER = 0.5;
+/** For a test of a hundred writes, each one committed to the disk, beside other tests. */
+const MANY_WRITES_TIMEOUT_MS = 30_000;
 
 let folder: string;
 let clock: FakeClock;
@@ -98,20 +100,24 @@ describe("the Outbox Store's events", () => {
     expect(await restarted.takeDue(10, signal)).toEqual([marker]);
   });
 
-  it("keeps ten places for live events while a hundred recovered ones wait (K14)", async () => {
-    const store = await open();
-    const body = { from_history: true };
-    for (let n = 0; n < 100; n += 1)
-      await store.appendEvent(`old-${String(n)}`, () => body, signal);
-    expect(await store.takeDueEvents(signal)).toHaveLength(RECOVERY_WINDOW);
-    expect(await store.takeDueEvents(signal)).toEqual([]);
-    await store.acknowledge("old-0", signal);
-    await write(store, "press");
-    expect(idsOf(await store.takeDueEvents(signal))).toEqual([
-      "press",
-      "old-40",
-    ]);
-  });
+  it(
+    "keeps ten places for live events while a hundred recovered ones wait (K14)",
+    async () => {
+      const store = await open();
+      const body = { from_history: true };
+      for (let n = 0; n < 100; n += 1)
+        await store.appendEvent(`old-${String(n)}`, () => body, signal);
+      expect(await store.takeDueEvents(signal)).toHaveLength(RECOVERY_WINDOW);
+      expect(await store.takeDueEvents(signal)).toEqual([]);
+      await store.acknowledge("old-0", signal);
+      await write(store, "press");
+      expect(idsOf(await store.takeDueEvents(signal))).toEqual([
+        "press",
+        "old-40",
+      ]);
+    },
+    MANY_WRITES_TIMEOUT_MS,
+  );
 
   it.each([
     ["a delayed callback", { data: { recovery: { delayed: true } } }, 0],
