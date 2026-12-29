@@ -1867,11 +1867,12 @@ describe("Ingest: the catch-up", () => {
       },
     );
 
-    it("still tells a press from before the pairing that Ring listed late", async () => {
-      expect(await runWith(pairedSince(START - 5 * minute), home)).toEqual([]);
+    it("still finds a press from before a pairing that Ring lists late, while nothing changes", async () => {
+      const pairing = pairedSince(START - 5 * minute);
+      expect(await runWith(pairing, home)).toEqual([]);
       await clock.advance(minute);
       home.history.entries = [press("before", 10), press("during", 4)];
-      expect(await runWith(unpaired, home)).toEqual(["before-d"]);
+      expect(await runWith(pairing, home)).toEqual(["before-d"]);
     });
 
     it("still tells a press when the camera's history could not be read while it was paired", async () => {
@@ -1894,7 +1895,72 @@ describe("Ingest: the catch-up", () => {
       home.history.entries = [press("dropped", 10)];
       expect(await runWith({ eventRules }, home)).toEqual([]);
       await clock.advance(minute);
+      // Ring lists this one only now. The rule held when the hour was read.
+      home.history.entries = [press("dropped", 10), press("listed-late", 40)];
       expect(await runWith({}, home)).toEqual([]);
+      await clock.advance(minute);
+      expect(await runWith({}, home)).toEqual([]);
+    });
+  });
+
+  describe("when Ring changes whether a motion shows a person", () => {
+    const motion = (person: boolean) =>
+      entry("one", START - 10 * 60_000, { person });
+    const labels = [
+      ["a person, then plain", true, "one-p"],
+      ["plain, then a person", false, "one-m"],
+    ] as const;
+
+    it.each(labels)(
+      "tells it once from two reads: %s",
+      async (_order, first, told) => {
+        const home = { store: await openStore(), history: new FakeHistory() };
+        await home.store.startCatchup(START - 3 * hour, signal);
+        home.history.entries = [motion(first)];
+        expect(await runWith({}, home)).toEqual([told]);
+        await clock.advance(60_000);
+        home.history.entries = [motion(!first)];
+        expect(await runWith({}, home)).toEqual([]);
+      },
+    );
+
+    it.each(labels)(
+      "tells it once from a read of the last release and one of this: %s",
+      async (_order, first) => {
+        const home = { store: await openStore(), history: new FakeHistory() };
+        await home.store.startCatchup(START - 3 * hour, signal);
+        // The release before kept only the place it had read to.
+        await home.store.checkpointCamera("42", START, signal);
+        home.history.entries = [motion(!first)];
+        await clock.advance(60_000);
+        expect(await runWith({}, home)).toEqual([]);
+        await clock.advance(60_000);
+        expect(await runWith({}, home)).toEqual([]);
+      },
+    );
+
+    it("does not add a row that Ring lists late to the live event", async () => {
+      const store = await openStore();
+      const history = new FakeHistory();
+      await store.startCatchup(START - 3 * hour, signal);
+      const ingest = catchUpIngest(store, history);
+      ingest.pushReceived({
+        device_id: "42",
+        location_id: "loc-1",
+        device_type: "doorbell",
+        payload: {
+          android_config: { category: "com.ring.pn.live-event.motion" },
+          analytics: { triggered_at: START - 10 * 60_000 },
+          data: { event: { ding: { id: "one", subtype: "human" } } },
+        },
+      });
+      await ingest.flush();
+      await ingest.catchUp(signal);
+      await clock.advance(60_000);
+      history.entries = [motion(false)];
+      await ingest.catchUp(signal);
+      const events = await store.takeDueEvents(signal);
+      expect(events.map(({ eventId }) => eventId)).toEqual(["one-p"]);
     });
   });
 
