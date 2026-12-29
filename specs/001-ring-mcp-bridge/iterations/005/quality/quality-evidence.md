@@ -475,6 +475,37 @@ The Implementer disputes none of them. Temporary tests, since removed, reproduce
 
 **With the released version, at `78bd70f`.** The released home with the new core passed all 21 tests. The new home with the released core passed 40 and showed only the two intended differences listed under H01, with a limit of 20 seconds for each test. The three rollback checks are among the 40. The signed motion test of `paired-camera.test.ts` also passed in both directions without a subtype, in a temporary copy.
 
+## Seventh review of 29 December
+
+Codex reviewed `f4f55a1` in run `run-20261229-100215510-ff3a6c97`. Its seven commands passed. It ran no tests itself, and it notes that the records it saw do not confirm the test counts, the SQL Server runs or the rollback runs. It confirmed all six corrections of the sixth review. The verdict is `findings`: ten new ones, while the twelve deferred defects and accepted limits stay open. **None of the ten is fixed.**
+
+The Implementer disputes none of the defects. Each was compared with `77cf043`, because the owner's rule depends on it. Temporary tests in separate copies reproduced `0d9f74ca`, `bbe80d39`, `a4b778bf`, `564273a4` and the community half of `b13938b0` on both versions. They reproduced `383d31ec`, `35d4cb71`, `b77d7459` and the paired half of `b13938b0` on the new code only, since `77cf043` has no such recovery. `60284823` and `37ff66b6` were confirmed by reading the code of both. The last column applies the owner's narrower rule.
+
+| Finding | Severity | Defect | `77cf043` | Blocks by the owner's rule |
+| --- | --- | --- | --- | --- |
+| `0d9f74ca` | blocking | The owner removes a doorbell's pairing, or lets it start later. A press of the last 15 minutes, already sent under its callback, is found again in the community history under another ID. | Repeats it only if no scan ran between the press and the change. The new code repeats it in both cases, because it reads 15 minutes again. | Yes, duplicates |
+| `383d31ec` | blocking | Ring first names a held motion a person, and later gives an empty subtype. The empty value wins. The motion is kept as plain motion although the owner drops person events. No record shows that Ring sends an empty subtype. | Does not recover a paired camera's motion | Yes, exposes |
+| `bbe80d39` | blocking | A camera moves to another household while the home runs. Its history still counts for the former household, with that household's rules. | The same | No |
+| `35d4cb71` | major | Only the running copy of a recording names its lens. The lens is lost, so another lens's callback can explain the recording and hide a press. | Recovers no paired press | No |
+| `60284823` | major | The home notes a callback's arrival after the household check. A callback that arrives just under 3 minutes after the press can count as late, and is told in the summary instead of live. | Pushes it live | No: still told, up to 4 seconds from the limit |
+| `37ff66b6` | major | A push that failed is tried again while an inventory leaves out its household. The saved push is then cleared. | Saves no push, so the failure alone loses it | No |
+| `a4b778bf` | major | The owner turns on push for a camera that was off when the home started. Its live events do not arrive until the home restarts. | The same | No |
+| `b77d7459` | major | A pairing starts at a later time. Until then, community history that cannot be read brings no warning. | Never warns | No |
+| `b13938b0` | major | Ring lists a press more than about 15 minutes after it happened, and the scans have moved on. It is lost without a report. | Worse or equal, see below | No |
+| `564273a4` | major | A live motion push names a person, and the history row for it does not. The two get different IDs, so the motion is told twice. | The same | No |
+
+**How late Ring may list a press.** The community half of `b13938b0` ran on both versions with a press at an unpaired doorbell in a 15-minute outage, at 12 places within the hour. The table counts how many of the 12 were found.
+
+| Listed after the press | Session opens again: `77cf043` | Session opens again: new | Session stays open: `77cf043` | Session stays open: new |
+| --- | --- | --- | --- | --- |
+| 5 minutes | 12 | 12 | 12 | 12 |
+| 12 minutes | 0 | 12 | 11 | 12 |
+| 20 minutes | 0 | 0 | 10 | 10 |
+| 30 minutes | 0 | 0 | 8 | 8 |
+| 45 minutes | 0 | 0 | 5 | 5 |
+
+With the session open, the two versions scan at other minutes, so from 20 minutes on each finds some presses that the other misses. No version is better there. How late Ring really lists an event is not known.
+
 ## Evidence still required
 
 The [verification matrix](../plan.md#traceability-summary) defines the required controls, separate reader evidence and field limits. The [004 observations](../../004/quality/quality-evidence.md) include a failed recovery test and incomplete timing evidence. The review timestamp above is the scaffold timestamp, and independent review is outstanding.
