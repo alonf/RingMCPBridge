@@ -124,7 +124,7 @@ export const OUTBOX_MIGRATIONS: readonly Migration<"sqlite">[] = [
   // - `camera_event_seen`: camera events already queued, and Ring's own ID of every event listed or
   //   queued, so that a reread of the community history does not queue them again.
   // - `camera_reread`: how far back a camera's community history may be read again, and the hash of
-  //   the pairing and rules for which that holds.
+  //   the household, pairing and rules for which that holds.
   {
     version: 9,
     name: "recording-observations-and-recovery-batch",

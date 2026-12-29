@@ -509,19 +509,23 @@ export class Ingest {
       const checkpoints = await this.#outbox.cameraCheckpoints(signal);
       const rereads = await this.#outbox.cameraRereads(signal);
       const rules = this.#eventRules;
-      const planOf = (cameraId: string): RereadPlan =>
-        planReread({
-          ...{ now, mark, checkpoint: checkpoints.get(cameraId) },
-          settings: cameraSettings(cameraId, this.#paired, rules),
-          saved: rereads.get(cameraId),
-        });
+      const plans = new Map<string, RereadPlan>();
       let oldest = now;
-      const read = await history.cameraHistory((cameraId) => {
+      const read = await history.cameraHistory((cameraId, household) => {
         const checkpoint = checkpoints.get(cameraId);
         const since = checkpoint ?? mark;
         oldest = Math.min(oldest, since);
         // Ring lists some events late, so a part is read again (K16).
-        return Math.max(planOf(cameraId).from, floor);
+        const plan = planReread({
+          ...{ now, mark, checkpoint, saved: rereads.get(cameraId) },
+          settings: cameraSettings(
+            { id: cameraId, household },
+            this.#paired,
+            rules,
+          ),
+        });
+        plans.set(cameraId, plan);
+        return Math.max(plan.from, floor);
       }, signal);
       const limited = oldest < floor || read.truncated;
       if (limited) {
@@ -580,10 +584,9 @@ export class Ingest {
         const ringEventIds = read.entries
           .filter((entry) => entry.device_id === cameraId)
           .map((entry) => entry.ring_event_id);
-        await this.#outbox.checkpointCamera(cameraId, now, signal, {
-          ...planOf(cameraId),
-          ringEventIds,
-        });
+        const plan = plans.get(cameraId);
+        const left = plan && { ...plan, ringEventIds };
+        await this.#outbox.checkpointCamera(cameraId, now, signal, left);
       }
       if (recovered + duplicates > 0) {
         this.#logger.info("ingest_catchup_done", { recovered, duplicates });

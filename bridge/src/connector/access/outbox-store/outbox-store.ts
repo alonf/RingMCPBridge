@@ -117,7 +117,7 @@ const CAMERA_EVENT_SEEN_MS = 48 * 3_600_000;
 
 /** How far back a camera's community history may be read again. */
 export interface CameraReread {
-  /** The hash of the pairing and rules for which `since` holds. */
+  /** The hash of the household, pairing and rules for which `since` holds. */
   readonly settings: string;
   readonly since: number;
   /** The end of the last complete read by a release that keeps this. */

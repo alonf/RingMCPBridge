@@ -1,9 +1,11 @@
 // From where one camera's community history is read (iteration 005, RW). Ring lists some events
 // late, so a read goes back before the last one. That must tell nothing that a read which only goes
 // forward would not tell, unless Ring listed it late: so it never goes back past a change of the
-// camera's pairing or rules, and what was seen before is told by its Ring ID, not by its label.
+// camera's household, pairing or rules, and what was seen before is told by its Ring ID, not by its
+// label.
 import { createHash } from "node:crypto";
 import type { CameraReread } from "../../access/outbox-store/index.ts";
+import type { CameraHousehold } from "../../access/ring-adapter/index.ts";
 import type { CameraPair } from "../../access/ring-partner/index.ts";
 import { ruleSource } from "../../../utilities/config/index.ts";
 import type { EventRule } from "../../../utilities/config/index.ts";
@@ -40,15 +42,20 @@ export function planReread(read: {
   return { from, settings, since };
 }
 
-/** The camera's pairing and rules as one value. They hold private IDs, so only a hash is kept. */
+/**
+ * The camera's household, pairing and rules as one value. They hold private IDs, so only a hash is
+ * kept.
+ */
 export function cameraSettings(
-  cameraId: string,
+  camera: { readonly id: string; readonly household: CameraHousehold },
   pairs: readonly CameraPair[],
   rules: readonly EventRule[] = [],
 ): string {
+  const { id, household } = camera;
   const own = [
-    ...pairs.filter((pair) => pair.deviceId === cameraId),
-    ...rules.filter((rule) => ruleSource(rule) === "camera:" + cameraId),
+    { household: [household.location_id, household.ownership ?? "owned"] },
+    ...pairs.filter((pair) => pair.deviceId === id),
+    ...rules.filter((rule) => ruleSource(rule) === "camera:" + id),
   ].map((setting) => JSON.stringify(setting));
   return createHash("sha256").update(own.sort().join("\n")).digest("hex");
 }
