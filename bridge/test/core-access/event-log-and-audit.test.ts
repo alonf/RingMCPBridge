@@ -337,6 +337,40 @@ describeStoreMatrix("the Event Log and the Audit", (store) => {
     ]);
   });
 
+  it("keeps the late events of a missing household from every marker, with their ownership, until it is placed again", async () => {
+    const test = await setUp();
+    const inTransaction = <T>(work: (sql: SqlSession) => Promise<T>) =>
+      test.layer.transaction(work, never());
+    for (const [id, location] of [
+      ["known", "loc-1"],
+      ["missing", "loc-2"],
+    ] as const) {
+      await test.ingest(event(id, { late: true, location_id: location }));
+      const recovery = { ownership: "owned", batchId: "batch" } as const;
+      await inTransaction((sql) =>
+        test.log.markForRecovery(sql, id, recovery, never()),
+      );
+    }
+    const waiting = await inTransaction((sql) =>
+      test.log.waitingLocations(sql, never()),
+    );
+    expect([...waiting].sort()).toEqual(["loc-1", "loc-2"]);
+    const close = (marker: string) =>
+      inTransaction((sql) => test.log.finishRecovery(sql, marker, never()));
+    await inTransaction((sql) => test.log.setAside(sql, "loc-2", never()));
+    expect(await close("batch")).toMatchObject([{ location_id: "loc-1" }]);
+    expect(await close("next")).toEqual([]);
+    const placed = await inTransaction(async (sql) => {
+      expect(await test.log.unplacedLocations(sql, never())).toEqual(["loc-2"]);
+      await test.log.placeForRecovery(sql, "loc-2", "shared", never());
+      return test.log.finishPlaced(sql, "loc-2", never());
+    });
+    expect(placed).toMatchObject([
+      { location_id: "loc-2", ownership: "owned", total: 1 },
+    ]);
+    expect(await close("last")).toEqual([]);
+  });
+
   it("leaves no gap in the log or the audit after a rolled-back write", async () => {
     const test = await setUp();
     await test.ingest(event("evt-1"));
