@@ -591,14 +591,14 @@ The tests are in `8d14931` and the corrections in `182d556`. On `8d14931` eight 
 | Finding | Correction | Tests that failed first |
 | --- | --- | --- |
 | `ebb41b03` | The home knows an event by its camera, its kind and Ring's ID, not by the ID alone. A motion and a person are still one kind. | `ingest.test.ts`: "tells a press that Ring lists late under the ID of a person told from …", live and from the history |
-| `86bc21f8` | Only the regular reads move the place: at the start, for each session, and an hour after the last attempt. `77cf043` makes these reads too. Any other read takes only presses. | `ingest.test.ts`: "lose no press that Ring lists after them, when a rule then changes" and "find a press, and leave a motion to the regular read, when its label is final" |
+| `86bc21f8` | Only the regular reads move the place: at the start, for each session, and an hour after the last attempt. `77cf043` makes these reads too. Any other read takes only presses. One can finish what a regular read left open: see the gap of more than 24 hours below. | `ingest.test.ts`: "lose no press that Ring lists after them, when a rule then changes" and "find a press, and leave a motion to the regular read, when its label is final" |
 | `8b592c58` | The home notes since when it has run with each pairing, and takes nothing from the official history from before that. The rule is in `pairings-in-force.ts`. | `recovery.test.ts`: "leaves a press from before that to the community history: …", for a pairing that is new, restored, and moved back from a later start |
 | `99f4d458` | An empty lens name in Ring's history counts as none. | `recording-history.test.ts`: "takes the subtype and the only lens, …" |
 
 **What else changed.**
 
 - One existing test had to change: "tries again when one camera could not be read, …". Its missed event was a motion and is now a press, because an extra read leaves motions to the regular one. So a motion that was missed can come up to an hour later than in `a5de08d`. That is no later than in `77cf043`.
-- A gap of more than 24 hours is reported when the camera's household is known. While building this, the Implementer found that a regular read and an extra one after it could both report it. The test "reports a camera's gap of more than 24 hours once" now covers three orders and fails without that correction.
+- A gap of more than 24 hours is reported when the camera's household is known. While building this, the Implementer found that a regular read and an extra one after it could both report it. The test "reports a camera's gap of more than 24 hours once" now covers three orders and fails without that correction. When an extra read reports the gap, it sets the place to the time of the regular read that found it, not to its own. `77cf043` moves the place there at once. A temporary test on both versions let Ring list a press from before that read 30 minutes after it: `77cf043` missed it with and without an extra read, and `182d556` missed it only with one.
 - The official history is not part of the random comparison below. Its two corrections rest on their tests.
 
 **A harder random comparison.** Each version chose its own read times. The histories add what the first comparison did not have: new sessions, extra reads at random minutes, and visits in which a motion and a press share one Ring ID. The last row also changes rules while the home runs.
@@ -612,7 +612,7 @@ The tests are in `8d14931` and the corrections in `182d556`. On `8d14931` eight 
 
 This is a simulation of how Ring lists events, not a measurement of Ring. It is not in the repository, because it needs both versions.
 
-**Earlier scenarios again.** The scenarios of the seventh review ran on `182d556` and told the same as on `a5de08d`. Of the 240 late listings it found 238. The other two were listed 61 and 62 minutes late, and `77cf043` misses them as well. In none of these 240 cases, and in none of the 96 with longer delays, did only `77cf043` find the press.
+**Earlier scenarios again.** The scenarios of the seventh review ran on `182d556`. They told the same as on `a5de08d`, except for two of the 240 late listings. `a5de08d` found all 240 and `182d556` found 238. The two were listed 61 and 62 minutes late, and `77cf043` misses them as well. In none of these 240 cases, and in none of the 96 with longer delays, did only `77cf043` find the press.
 
 **Limits that remain.** A press at an unpaired camera that Ring lists more than about an hour late can still be missed without a report. So can one that Ring lists only after the last regular read before a change of the camera's settings or an update. `77cf043` has both limits. A press between the last read and a change of the pairing can come twice, as in `77cf043`. When pairings change in the same step as the update, the home cannot know it, and a press can come twice. A motion that Ring names differently live and in its history can come twice, which is the deferred `564273a4`.
 
