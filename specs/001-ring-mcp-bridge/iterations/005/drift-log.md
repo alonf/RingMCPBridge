@@ -118,7 +118,7 @@
 - **Observed**: Codex reported ten new findings on `f4f55a1`. After a doorbell's pairing ends or moves, a press that its callback told could be told again from the community history. An empty subtype from Ring could hide that a held motion showed a person. A press at an unpaired camera that Ring listed more than about 15 minutes late could be lost.
 - **Requirement citation**: FR-008, FR-013, FR-036, FR-042, SC-002.
 - **Resolution**: These three are fixed, each after a test that failed first. The owner moved the other seven to the next iteration. The [evidence](quality/quality-evidence.md#seventh-review-of-29-december) lists all ten. The owner approved 98 points and an eighth review under the same rule on 29 December 2026.
-- **Class closure**: The first form of two corrections was tried in a copy and compared with `77cf043` before anything entered the product. It would have repeated a press, lost another and told a dropped one. The [final form](quality/quality-evidence.md#the-three-corrections-after-the-seventh-review) behaves as `77cf043` in those cases. NONE beyond their own tests otherwise.
+- **Class closure**: Two earlier forms of the wider read were compared with `77cf043` and rejected. They would have repeated a press or motion, lost another, or told a dropped one. In the [final form](quality/quality-evidence.md#the-three-corrections-after-the-seventh-review), one rule covers every change of settings. 240 random histories on both versions found nothing lost and nothing repeated, and the same histories do find the faults of the earlier form.
 
 <!--
   Every new ### DRIFT-... event includes:

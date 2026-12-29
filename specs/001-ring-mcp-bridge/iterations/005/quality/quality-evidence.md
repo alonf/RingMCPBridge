@@ -33,7 +33,7 @@ The seventh checkpoint read `f4f55a1`. The [corrections after it](#the-three-cor
 **The eighth checkpoint.** The owner asked for one more independent review, of the final commit, before any deployment. The stopping rule is the same as in the seventh. A new problem blocks sign-off only if it makes things worse than the version in use, `77cf043`: it exposes private data, duplicates an alert, or loses one that `77cf043` would deliver. Everything else goes to the next iteration. Please say for each finding what it does, and whether `77cf043` has the same defect. Please answer these questions:
 
 1. Is each of the three corrections complete, and does its test fail without it?
-2. After a pairing or a rule changes, can the home still tell something again, or stay silent about something, where `77cf043` would not? The code is in `catchUp` of `ingest.ts` and in `checkpointCamera` of `outbox-store.ts`.
+2. After a pairing or a rule changes, can the home still tell something again, or stay silent about something, where `77cf043` would not? The code is in `community-reread.ts`, in `catchUp` of `ingest.ts` and in `checkpointCamera` of `outbox-store.ts`.
 3. Do the corrections lose or repeat an event that `77cf043` would deliver once? See [the three corrections](#the-three-corrections-after-the-seventh-review) and the older [deliberate change](#what-the-corrections-change).
 4. Do the test results support what this file says? Check above all [what the SQL Server runs cover](#what-the-sql-server-runs-cover).
 5. Is the description of [going back to the released version](#going-back-to-the-released-version) complete?
@@ -314,7 +314,7 @@ Working with the released version is not the same as being able to undo the upgr
 | After going back to `77cf043` | Result |
 | --- | --- |
 | Core | It runs on the new schema. Its 608 core, store and host tests passed on it with SQLite. It ignores the new tables and columns. |
-| Home outbox | Opened by the new, the released and again the new version. Waiting events were kept and offered for sending. Repeated at `14d01cb`: the record of known recordings also survived, so a new read stored no second event. Repeated at `78bd70f`: a press that was held before the change is still sent after the new upgrade. The released version ignores it meanwhile. Repeated at `66b978c` with the paired times and the dropped events: both were kept. |
+| Home outbox | Opened by the new, the released and again the new version. Waiting events were kept and offered for sending. Repeated at `14d01cb`: the record of known recordings also survived, so a new read stored no second event. Repeated at `78bd70f`: a press that was held before the change is still sent after the new upgrade. The released version ignores it meanwhile. Repeated at `e61b1b3`: how far back a camera may be read and Ring's IDs were kept. Because the released version had read meanwhile, the new one starts from that place. |
 | Photos and clips | The released home does not find them for official-camera events that the new version recorded. After a new upgrade it finds them again. |
 | Repeated callbacks | The released home makes its event IDs by the old rule. If Ring repeats a callback across the change, for up to about 73 minutes, the same press can be stored twice. After a new upgrade that account link keeps the old rule. |
 | Recovery | Presses on a paired camera whose callback was lost are missed again, as before. |
@@ -512,36 +512,44 @@ The totals are equal while the session stays open, but the places are not. From 
 
 ### The three corrections after the seventh review
 
-The tests are in `f1ae996` and the corrections in `66b978c`. On `f1ae996` eight tests failed. In the last one, one expectation about a history motion was wrong and was corrected with the fix. One more test passed there and guards what the correction must not break: a press whose history could not be read while its camera was paired.
+The tests are in `f1ae996` and `6d69f5b`, and the corrections in `66b978c` and `e61b1b3`. On `f1ae996` eight tests failed, and on `6d69f5b` six. One expectation of `f1ae996` about a history motion was wrong and was corrected with `66b978c`. A test that passed from the start guards a press whose history could not be read while its camera was paired.
 
 | Finding | Correction | Tests that failed first |
 | --- | --- | --- |
-| `0d9f74ca` | With the place in a paired camera's community history, the home saves in one transaction for which time the pairing answers. A later read leaves that time out. | `ingest.test.ts`: "does not tell a press again that its callback told, …", for a pairing removed and one set to start later, each also with a press that Ring lists late. "still tells a press from before the pairing that Ring listed late" |
-| `b13938b0`, unpaired cameras | The community history is read 60 minutes back instead of 15. The official history keeps its 15 minutes. So that the wider look tells nothing that a rule dropped, the home saves those event IDs as well. | `ingest.test.ts`: "finds a press that Ring lists almost an hour late" and "keeps silent about what a rule dropped, also after the rule is gone" |
+| `b13938b0`, unpaired cameras | The community history is read 60 minutes back instead of 15. The official history keeps its 15 minutes. | `ingest.test.ts`: "finds a press that Ring lists almost an hour late" |
+| `0d9f74ca` | A camera's community history is read back only while its pairing and rules stay as they were. After a change the next read starts where the last one ended, and later reads go back no further than the end of that next read. A press that the callback told is therefore not found again, also when Ring lists it late. | `ingest.test.ts`: "does not tell a press again that its callback told, …", for a pairing removed and one set to start later, and "keeps silent about what a rule dropped, also after the rule is gone" |
 | `383d31ec` | An empty subtype in Ring's history counts as none. | `recording-history.test.ts`: "takes the subtype and the only lens, …". `recovery.test.ts`: "still drops a person when Ring lists the held motion again with an empty subtype" and "takes a motion whose only subtype is empty as one without a subtype" |
+| Found by the Implementer | Ring can name a motion a person in one read and not in the next, and the event ID holds that label. In the part that is read again, the home now knows an event by Ring's own ID. | `ingest.test.ts`: "tells it once from two reads: …" and "tells it once from a read of the last release and one of this: …", each in both orders, and "does not add a row that Ring lists late to the live event" |
 
-**Compared with the version in use.** The same temporary scenarios ran on `77cf043`, on the first trial and on the correction. The table counts what was told from the community history after the change.
+The rule is in `community-reread.ts`. The place, the settings' hash and Ring's IDs are saved in one transaction. When the outbox has no such record, as after an update, the first read also starts where the last one ended.
 
-| Scenario | `77cf043` | First trial | `66b978c` |
-| --- | --- | --- | --- |
-| Pairing removed or moved, press listed at once | 0 | 0 | 0 |
-| Pairing removed or moved, press listed 20 or 40 minutes late, a read in between | 0 | **1** | 0 |
-| Pairing removed or moved, history not fully read while paired | 1 | **0** | 1 |
-| A rule that dropped a press is removed after a read | 0 | **1** | 0 |
+**Two earlier forms were not enough.** The first trial never entered the product. `66b978c` did, was never pushed on its own, and was replaced after a comparison with `77cf043`. The same temporary scenarios ran on these forms, except where the table says so. The table counts what was told from the community history.
 
-**Late listings again.** The scenario of the table above ran with delays of 5, 20, 45, 55, and each minute from 57 to 62, at 12 places within the hour, with and without a new session. `66b978c` found the press in all 240 cases. `77cf043` found it in 52 of them, so none that the new code missed.
+| Scenario | `77cf043` | First trial | `66b978c` | `e61b1b3` |
+| --- | --- | --- | --- | --- |
+| Pairing removed or moved, press listed at once | 0 | 0 | 0 | 0 |
+| Pairing removed or moved, press listed 20 or 40 minutes late, a read in between | 0 | **1** | 0 | 0 |
+| Pairing removed or moved, history not fully read while paired | 1 | **0** | 1 | 1 |
+| A rule that dropped a press is removed after a read | 0 | **1** | 0 | 0 |
+| The same, with the press listed 20 or 40 minutes late | 0 | not run | **1** | 0 |
+| Ring changes a motion's label between two reads | 1 | not run | **2** | 1 |
+| A live motion, and its row listed 20 minutes late with another label | 1 | not run | **2** | 1 |
 
-**The update itself.** The first read after an update looks back over an hour that the released version already sent. `recovery-completeness.test.ts` now starts from an outbox of that version with a fresh place in the history: the press at an unpaired camera is read again and brings no second event and no summary.
+**A random comparison.** 240 random histories ran on `77cf043` and on `e61b1b3`, with the same read times. Each had five presses or motions, up to 58 minutes late, some also live and some with a label that changed, beside three changes of pairing or rules with a restart, two outages, and sometimes 70 minutes of incomplete reads. `e61b1b3` lost nothing that `77cf043` told and repeated nothing that it told once. It told 49 events that `77cf043` missed. As a control, the same histories found 39 repeats in `66b978c`. This comparison is not in the repository, because it needs both versions.
 
-**Limits that remain.** A press at an unpaired camera that Ring lists more than about an hour late can still be missed without a report. After an outage of more than an hour, `77cf043` can find such a press when its own next read happens to come later. A press between the last read and a change of the pairing can come twice, as in `77cf043`. The paired half of `b13938b0` keeps its 15 minutes, because `77cf043` recovers no paired press at all.
+**With each version's own read times** the two differ at a change of settings. After an outage the new version reads again sooner. A press can then be read under the rules that held at that moment, where `77cf043` reads it later under the new ones.
 
-**Full matrix at `66b978c`, 29 December 2026.** All 159 test files passed: 2424 tests passed, 17 were skipped and the two known defects of H01 failed as expected. No test timed out. Coverage is 95.66% of lines and 88.86% of branches. SQL Server kept its data in memory, and the run was split into three parallel parts whose coverage was merged. The 156 browser checks passed on the same commit. In a first run beside other suites, one of them could not connect to the local page server. The whole set then passed on its own.
+**Late listings again.** The scenario of the table above ran with delays of 5, 20, 45, 55, and each minute from 57 to 62, at 12 places within the hour, with and without a new session. `e61b1b3` found the press in all 240 cases. `77cf043` found it in 52 of them. Delays of 70, 80, 90 and 120 minutes ran after outages of 15 minutes and 2 hours, at 6 places. In none of these 96 cases did only `77cf043` find it.
 
-**After that run** only a test changed. The dependency check found that a new test read a component's inner file. `c60663f` moves that part to the shared test folder. The 161 tests of the two folders concerned passed, and the two tests still fail without the correction.
+**The update itself.** `recovery-completeness.test.ts` now starts from an outbox of the released version with a fresh place in the history. The press at an unpaired camera brings no second event and no summary.
+
+**Limits that remain.** A press at an unpaired camera that Ring lists more than about an hour late can still be missed without a report. So can one listed late across a change of the camera's settings or an update, as in `77cf043`. A press between the last read and a change of the pairing can come twice, as in `77cf043`. The paired half of `b13938b0` keeps its 15 minutes, because `77cf043` recovers no paired press at all.
+
+**Full matrix at `e61b1b3`, 29 December 2026.** 158 of the 159 test files passed, with 2427 tests. 17 were skipped and the two known defects of H01 failed as expected. One test of the home's outbox, "keeps ten places for live events while a hundred recovered ones wait (K14)", went over its limit of 5 seconds beside the other suites. It makes 101 separate writes to the disk. Alone it takes about 2.4 seconds, the same as at `f36f880`, and the correction does not touch what it uses. `39c22b0` gives it 30 seconds and changes nothing else. All 571 tests of the home side then passed. Coverage is 95.67% of lines and 88.87% of branches. SQL Server kept its data in memory, and the run was split into three parallel parts whose coverage was merged. The 156 browser checks passed on the same commit.
 
 **SQL Server on a normal disk.** Not repeated. Since `f94a9bd`, whose runs passed on disk, nothing under `bridge/src/core` changed. The home's outbox uses SQLite only.
 
-**With the released version, at `66b978c`.** The released home with the new core passed all 21 tests. The new home with the released core passed 41 and showed only the two intended differences listed under H01, with a limit of 20 seconds for each test. The new update test is among the 41. One outbox file was also opened by the new, the released and again the new version. The places in the history, the paired times and the dropped events were kept.
+**With the released version, at `e61b1b3`.** The released home with the new core passed all 21 tests. The new home with the released core passed 41 and showed only the two intended differences listed under H01, with a limit of 20 seconds for each test. The new update test is among the 41.
 
 ## Evidence still required
 

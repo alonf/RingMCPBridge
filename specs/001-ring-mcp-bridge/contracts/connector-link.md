@@ -158,9 +158,9 @@ The 3 minutes apply only to signed callbacks of paired cameras. They keep Ring's
 
 **An empty subtype.** The home treats an empty subtype in Ring's history as none. So it does not hide a person that Ring named before, and a motion with nothing else counts as one without a subtype. When Ring later gives another subtype that is not empty, that one counts.
 
-**When a pairing changes.** Each complete read of a paired camera's community history also notes, together with its place, that the pairing answers for that time. If the pairing is removed or set to start later, the home does not tell those presses and motions again from the community history, also when Ring lists one only then. A press after the last such read can still come twice, once from its callback and once from the community history. In the same way, the home notes what a rule dropped, so removing the rule does not bring it back.
+**When a camera's pairing or rules change.** The next read of its community history starts where the last complete one ended, and later reads go back no further than the end of that next read. The same holds for the first read after an update. So a press that its callback told is not told again, and a rule that is removed does not bring back what it dropped. A press after the last read before the change can still come twice, once from its callback and once from the community history.
 
-**What Ring lists late.** The community history is read every hour and 60 minutes back. A press at an unpaired camera that Ring lists later than that can be missed without a report.
+**What Ring lists late.** The community history is read every hour and, while the camera's pairing and rules stay the same, 60 minutes back. In that part the home knows an event by Ring's own ID, so a label that Ring changes, such as a person, does not make a second event. A press at an unpaired camera that Ring lists later than that can be missed without a report.
 
 **Community history out of order.** Ring lists a camera's events from new to old. After the first event that breaks this order, the home reads the camera's history to its end. If 20 pages do not reach it, the camera counts as not read.
 
