@@ -1815,7 +1815,8 @@ describe("RingApiAdapter camera history", () => {
         adapter.cameraHistory(() => wanted, never()),
       );
       return {
-        isComplete: read.completeCameras.includes("42"),
+        isRead: read.completeCameras.includes("42"),
+        isMissed: read.incompleteCameras?.includes("42"),
         ids: read.entries.map((entry) => entry.ring_event_id),
       };
     }
@@ -1828,9 +1829,9 @@ describe("RingApiAdapter camera history", () => {
       ["does not end", [press, older], "never ends"],
       ["has a damaged entry", [press, older, damaged], "ends"],
       ["is out of order", [press, older, eventOf("o", -10)], "fails"],
-    ])("leaves the camera complete when it %s", async (_what, page, next) => {
+    ])("misses nothing when it %s", async (_what, page, next) => {
       const read = await readWith(page, next);
-      expect(read.isComplete).toBe(true);
+      expect(read).toMatchObject({ isRead: true, isMissed: false });
       expect(read.ids).toEqual(expect.arrayContaining(["press", "older"]));
     });
 
@@ -1849,10 +1850,11 @@ describe("RingApiAdapter camera history", () => {
         "ends",
       ],
     ])(
-      "does not call the camera complete when %s",
+      "says that something may be missing when %s, and whether every page came",
       async (_what, page, next) => {
         const read = await readWith(page, next);
-        expect(read.isComplete).toBe(false);
+        expect(read.isMissed).toBe(true);
+        expect(read.isRead).toBe(next === "ends");
         expect(read.ids).toContain("press");
       },
     );
