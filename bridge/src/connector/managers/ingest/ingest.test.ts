@@ -2050,13 +2050,17 @@ describe("Ingest: the catch-up", () => {
       );
     });
 
-    it("leave a press of the last minutes to its push, and find it later when that is lost", async () => {
+    it.each([
+      ["half a minute", 0.5],
+      ["3 minutes", 3],
+      ["14 minutes", 14],
+    ])("leave a press to its push for %s", async (_title, minutes) => {
       const ingest = await openHome();
       await ticks(ingest, 1);
       const pressAt = (id: string, at: number) =>
         entry(id, at, { kind: "ding" });
       const pushed = pressAt("pushed", clock.now());
-      await clock.advance(minute / 2);
+      await clock.advance(minutes * minute);
       history.entries = [pushed];
       await ingest.catchUp(signal, false);
       ingest.pushReceived({
@@ -2074,10 +2078,13 @@ describe("Ingest: the catch-up", () => {
       const events = await store.takeDueEvents(signal);
       expect(events.map(({ eventId }) => eventId)).toEqual(["pushed-d"]);
       expect(events[0]?.body.from_history).not.toBe(true);
-      await store.acknowledge("pushed-d", signal);
+    });
 
-      history.entries = [pressAt("not-pushed", clock.now()), pushed];
-      await clock.advance(minute / 2);
+    it("find a press whose push was lost", async () => {
+      const ingest = await openHome();
+      const at = clock.now() - minute;
+      expect(await ticks(ingest, 5)).toEqual([]);
+      history.entries = [entry("not-pushed", at, { kind: "ding" })];
       expect(await ticks(ingest, 15)).toEqual(["not-pushed-d"]);
     });
 

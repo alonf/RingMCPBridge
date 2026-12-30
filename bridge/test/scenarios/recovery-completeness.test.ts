@@ -348,6 +348,39 @@ describe("a pairing left out of the settings for less than a minute", () => {
   );
 });
 
+describe("a press that a household rule drops", () => {
+  const noPresses = [
+    {
+      location_id: PAIRED.locationId,
+      camera_id: PAIRED.deviceId,
+      kind: "doorbell.ding",
+      action: "drop",
+    },
+  ] as const;
+
+  it.each([
+    ["before", 7 * MINUTE_MS],
+    ["after", 0],
+  ])(
+    "stays untold when the rule is removed %s Ring lists it, and a later press is told",
+    async (_title, listedAfterMs) => {
+      await recovered();
+      await bridge.setRules(noPresses);
+      const dropped = press({ listedAfterMs });
+      await wait(30_000);
+      expect(await bridge.post(bridge.cloud.callback(dropped))).toBe(200);
+      await wait(MINUTE_MS);
+      await bridge.setRules([]);
+      expect(await recovered(70 * MINUTE_MS)).toEqual([]);
+
+      const allowed = press();
+      expect(await bridge.post(bridge.cloud.callback(allowed))).toBe(200);
+      expect(timesOf(await recovered())).toEqual([allowed.pressedAt]);
+    },
+    SCENARIO_TIMEOUT_MS,
+  );
+});
+
 describe("an upgrade from the last release (K1)", () => {
   it(
     "adds nothing for the presses of the last day, whose callbacks that release already sent",

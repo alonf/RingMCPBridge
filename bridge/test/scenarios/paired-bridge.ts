@@ -19,7 +19,10 @@ import type { HomeAssembly } from "../../src/host/home-assembly.ts";
 import { startPartnerWebhook } from "../../src/host/partner-webhook.ts";
 import { ringIngress } from "../../src/host/ring-ingress.ts";
 import { FakeClock } from "../../src/utilities/clock/index.ts";
-import type { CommonSettings } from "../../src/utilities/config/index.ts";
+import type {
+  CommonSettings,
+  EventRule,
+} from "../../src/utilities/config/index.ts";
 import { createLinkPair } from "../../src/utilities/link-transport/index.ts";
 import type { LinkPair } from "../../src/utilities/link-transport/index.ts";
 import { Logger } from "../../src/utilities/logging/index.ts";
@@ -126,6 +129,8 @@ export interface PairedBridge {
     readonly isUnlinked?: boolean;
     readonly isUnpaired?: boolean;
   }): Promise<void>;
+  /** Gives the home these household rules, as the core sends them. */
+  setRules(rules: readonly EventRule[]): Promise<void>;
   stopCore(): Promise<void>;
   startCore(): Promise<void>;
   cutLink(): void;
@@ -469,6 +474,7 @@ export async function startPairedBridge(
       if (options.isUnlinked) unlinkAccount(folder);
       home = await startHome(options.isUnpaired);
     },
+    setRules: (rules) => home.assembly.ingest.updateEventRules(rules),
     stopCore,
     startCore,
     cutLink: () => {

@@ -46,6 +46,7 @@ let session: boolean;
 let inventoryQueued: boolean;
 let community: CommunityRead;
 let account: "linked" | "gone" | "down";
+let linkedAt: number;
 let isCurrent: boolean;
 let inHousehold: boolean;
 let isCameraListed: boolean;
@@ -68,6 +69,7 @@ beforeEach(async () => {
   inventoryQueued = true;
   community = { state: "read", missedCameras: [] };
   account = "linked";
+  linkedAt = START - 30 * HOUR;
   isCurrent = true;
   inHousehold = true;
   isCameraListed = true;
@@ -91,11 +93,11 @@ const linkOf = ({
 }: CameraPair): PairedCameraLink => ({
   route: {
     account: "account",
-    linkedAt: START - 30 * HOUR,
+    linkedAt,
     householdId: "ring-home",
     deviceId,
   },
-  activeSince: Math.max(START - 30 * HOUR, Date.parse(activeFrom)),
+  activeSince: Math.max(linkedAt, Date.parse(activeFrom)),
   isCurrent: () => isCurrent,
   callbacks: (since) => callbacks.filter((c) => c.reference.time >= since),
   recordings: (kind, since) => {
@@ -681,6 +683,32 @@ describe("a pairing that comes into force while the home knows the camera", () =
       pressAt(START + 12 * MINUTE);
       const found = [formatUtc(START + 12 * MINUTE)];
       expect(await restartWith([PAIR])).toEqual(found);
+    },
+  );
+
+  // Ring gives a press its own time, and its clock can be ahead of the home's.
+  it.each([
+    ["the pairing came back", () => restartWith([PAIR])],
+    [
+      "the account was linked again",
+      () => {
+        linkedAt = clock.now();
+        return restartWith([PAIR]);
+      },
+    ],
+  ])(
+    "leaves out a press told just before %s, when Ring's clock is ahead",
+    async (_title, comeBack) => {
+      for (const next of [[PAIR], []])
+        expect(await restartWith(next)).toEqual([]);
+      await clock.advance(10 * MINUTE);
+      const at = clock.now();
+      pressAt(at + MINUTE / 2);
+      expect(await comeBack()).toEqual([]);
+      await clock.advance(10 * MINUTE);
+      expect(await restartWith([PAIR])).toEqual([]);
+      pressAt(at + 2 * MINUTE);
+      expect(await restartWith([PAIR])).toEqual([formatUtc(at + 2 * MINUTE)]);
     },
   );
 

@@ -1,12 +1,13 @@
 // The community catch-up over the real Ring Adapter (iteration 005, RW): what a page that Ring does
 // not give, or gives damaged, may change. The adapter reads an hour more than it needs, and only
 // the needed part may decide whether a camera's place moves.
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   RING_CALL_LIMITS,
   RingCallGate,
 } from "../../src/connector/access/ring-adapter/call-limits.ts";
 import { RingApiAdapter } from "../../src/connector/access/ring-adapter/ring-api-adapter.ts";
+import type { RingPush } from "../../src/connector/access/ring-adapter/index.ts";
 import type { RingClientCameraEvent } from "../../src/connector/access/ring-adapter/ring-client.ts";
 import { OutboxStore } from "../../src/connector/access/outbox-store/index.ts";
 import { Ingest } from "../../src/connector/managers/ingest/index.ts";
@@ -63,9 +64,8 @@ function row(id: string, at: number, kind = "motion"): RingClientCameraEvent {
   return { ding_id_str: id, created_at: new Date(at).toISOString(), kind };
 }
 
-/** One read by a home with these rules. Gives the presses it queued. */
-async function pressesTold(eventRules: readonly EventRule[]) {
-  const ingest = new Ingest({
+function openHome(eventRules: readonly EventRule[] = []): Ingest {
+  return new Ingest({
     ring: adapter,
     outbox: store,
     link: new LinkSlot(),
@@ -74,8 +74,19 @@ async function pressesTold(eventRules: readonly EventRule[]) {
     history: adapter,
     eventRules,
   });
-  await driveFakeClock(clock, ingest.catchUp(signal));
+}
+
+/** One read by a home with these rules. Gives the presses it queued. */
+async function pressesTold(eventRules: readonly EventRule[]) {
+  const ingest = openHome(eventRules);
+  const told = await pressesReadBy(ingest);
   await ingest.stop();
+  return told;
+}
+
+/** One regular read by this home. Gives the presses it queued. */
+async function pressesReadBy(ingest: Ingest): Promise<string[]> {
+  await driveFakeClock(clock, ingest.catchUp(signal));
   const told: string[] = [];
   for (;;) {
     const events = await store.takeDueEvents(signal);
@@ -190,3 +201,101 @@ async function readTwice(eventRules: readonly EventRule[]): Promise<void> {
     await clock.advance(HOUR);
   }
 }
+
+describe("a rule that drops presses and is removed", () => {
+  const pushOf = (id: string, at: number): RingPush => ({
+    device_id: "42",
+    location_id: "loc-1",
+    device_type: "doorbell",
+    payload: {
+      android_config: { category: "com.ring.pn.live-event.ding" },
+      analytics: { triggered_at: at },
+      data: { event: { ding: { id, subtype: "ding" } } },
+    },
+  });
+  let ingest: Ingest;
+  let droppedAt: number;
+  let old: RingClientCameraEvent;
+  beforeEach(async () => {
+    await store.startCatchup(START - HOUR, signal);
+    old = row("old", START - 2 * HOUR);
+    camera.history = [old];
+    ingest = openHome();
+  });
+  afterEach(() => ingest.stop());
+
+  /** A press 5 minutes before the next regular read, while a rule drops it. */
+  async function dropPress(): Promise<void> {
+    expect(await pressesReadBy(ingest)).toEqual([]);
+    await clock.advance(50 * MINUTE);
+    await ingest.updateEventRules(NO_PRESSES);
+    await clock.advance(5 * MINUTE);
+    droppedAt = clock.now();
+    ingest.pushReceived(pushOf("dropped", droppedAt));
+    await ingest.flush();
+    await clock.advance(MINUTE);
+  }
+  const listLate = () => {
+    camera.history = [row("dropped", droppedAt, "ding"), old];
+  };
+
+  it("does not bring back a press, when Ring listed it late and is just being asked", async () => {
+    // A read has seen the rule before the press, so the next ones go back an hour.
+    await ingest.updateEventRules(NO_PRESSES);
+    await dropPress();
+    await clock.advance(4 * MINUTE);
+    expect(await pressesReadBy(ingest)).toEqual([]);
+    listLate();
+    await clock.advance(HOUR);
+    const getEvents = camera.getEvents.bind(camera);
+    camera.getEvents = async (options) => {
+      await ingest.updateEventRules([]);
+      return getEvents(options);
+    };
+    expect(await pressesReadBy(ingest)).toEqual([]);
+    await clock.advance(HOUR);
+    expect(await pressesReadBy(ingest)).toEqual([]);
+  });
+
+  it.each([
+    ["the home keeps running", false],
+    ["the home restarts", true],
+  ])(
+    "does not bring back a press, when no regular read saw the rule and %s",
+    async (_title, isRestarted) => {
+      await dropPress();
+      await ingest.updateEventRules([]);
+      if (isRestarted) {
+        await ingest.stop();
+        ingest = openHome();
+      }
+      await clock.advance(4 * MINUTE);
+      expect(await pressesReadBy(ingest)).toEqual([]);
+      listLate();
+      await clock.advance(HOUR);
+      expect(await pressesReadBy(ingest)).toEqual([]);
+    },
+  );
+
+  it("still tells a press that no read has passed yet, as the release before does", async () => {
+    await dropPress();
+    await ingest.updateEventRules([]);
+    listLate();
+    await clock.advance(4 * MINUTE);
+    expect(await pressesReadBy(ingest)).toEqual(["dropped-d"]);
+  });
+
+  it("costs no other camera a press that Ring lists late", async () => {
+    expect(await pressesReadBy(ingest)).toEqual([]);
+    await clock.advance(55 * MINUTE);
+    const at = clock.now();
+    await clock.advance(5 * MINUTE);
+    expect(await pressesReadBy(ingest)).toEqual([]);
+    await ingest.updateEventRules(
+      NO_PRESSES.map((rule) => ({ ...rule, camera_id: "43" })),
+    );
+    camera.history = [row("late", at, "ding"), old];
+    await clock.advance(HOUR);
+    expect(await pressesReadBy(ingest)).toEqual(["late-d"]);
+  });
+});
