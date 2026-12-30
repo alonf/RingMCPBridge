@@ -109,6 +109,42 @@ it.each<[string, () => void]>([
     },
   ],
   [
+    "an older entry comes before a newer one and the next page fails",
+    () => {
+      const [press, next, ...rest] = camera.history.slice(0, PAGE);
+      const older = row("older", clock.now() - 2 * HOUR);
+      camera.history = [press, older, next, ...rest].flatMap((e) => e ?? []);
+      replaceSecondPage(() => Promise.reject(new Error("Ring said 503.")));
+    },
+  ],
+  [
+    "two new entries are out of order and the history has no end",
+    () => {
+      const [press, first, second, ...rest] = camera.history;
+      const endless = Array.from({ length: 20 * PAGE }, (_, n) =>
+        row("endless-" + String(n), clock.now() - (200 + n) * MINUTE),
+      );
+      camera.history = [press, second, first, ...rest, ...endless].flatMap(
+        (e) => e ?? [],
+      );
+    },
+  ],
+  [
+    "an empty page comes and the next one fails",
+    () => {
+      camera.history = camera.history.slice(0, 5);
+      const getEvents = camera.getEvents.bind(camera);
+      let page = 0;
+      camera.getEvents = (options) => {
+        page += 1;
+        if (page === 1) return getEvents(options);
+        return page === 2
+          ? Promise.resolve({ events: [], meta: { pagination_key: "more" } })
+          : Promise.reject(new Error("Ring said 503."));
+      };
+    },
+  ],
+  [
     "a new entry cannot be read",
     () => {
       camera.history = [DAMAGED, ...camera.history];
