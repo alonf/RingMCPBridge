@@ -34,11 +34,13 @@ The eighth checkpoint read `9a36352`. The [corrections after it](#the-four-corre
 
 The ninth checkpoint read `9b8cf79`. The [corrections after it](#the-three-corrections-after-the-ninth-review) run from there to the reviewed commit.
 
-**The tenth checkpoint.** The owner asked for one more independent review, of the final commit, before any deployment. The stopping rule is the same as in the seventh, eighth and ninth. A new problem blocks sign-off only if it makes things worse than the version in use, `77cf043`: it exposes private data, duplicates an alert, or loses one that `77cf043` would deliver. Everything else goes to the next iteration. Please say for each finding what it does, and whether `77cf043` has the same defect. Please answer these questions:
+The tenth checkpoint read `f662ab3`. The [corrections after it](#the-four-corrections-after-the-tenth-review) run from there to the reviewed commit.
 
-1. Is each of the three corrections complete, and does its test fail without it? The same for [the same fault in four more forms](#the-three-corrections-after-the-ninth-review), which `d4469ce` and `3fd6db4` correct.
-2. Can anything that the wider read of the community history adds still change what `77cf043` would tell? That is the older hour, the extra reads and the memory of what was seen. The code is in `history-progress.ts`, in `#cameraPages` of `ring-api-adapter.ts`, in `catchUp` of `ingest.ts` and in `community-reread.ts`.
-3. Do the corrections lose, repeat or delay an event that `77cf043` would deliver once and live? See [the three corrections](#the-three-corrections-after-the-ninth-review) and the older [deliberate change](#what-the-corrections-change).
+**The eleventh checkpoint.** The owner asked for one more independent review, of the final commit, before any deployment. The stopping rule is the same as in the last four. A new problem blocks sign-off only if it makes things worse than the version in use, `77cf043`: it exposes private data, duplicates an alert, or loses one that `77cf043` would deliver. Everything else goes to the next iteration. Please say for each finding what it does, and whether `77cf043` has the same defect. Please answer these questions:
+
+1. Is each of the four corrections complete, and does its test fail without it? The same for [the three more forms](#the-four-corrections-after-the-tenth-review) that the Implementer found.
+2. Can anything that the wider read of the community history adds still change what `77cf043` would tell? That is the older hour, the extra reads and the memory of what was seen. The code is in `history-progress.ts`, in `#cameraPages` of `ring-api-adapter.ts`, in `catchUp` of `ingest.ts`, in `community-reread.ts` and in `saveEventRules` of `outbox-store.ts`.
+3. Do the corrections lose, repeat or delay an event that `77cf043` would deliver once and live? See [the four corrections](#the-four-corrections-after-the-tenth-review) and the older [deliberate change](#what-the-corrections-change).
 4. Do the test results support what this file says? Check above all [what the SQL Server runs cover](#what-the-sql-server-runs-cover).
 5. Is the description of [going back to the released version](#going-back-to-the-released-version) complete?
 
@@ -60,7 +62,7 @@ The ninth checkpoint read `9b8cf79`. The [corrections after it](#the-three-corre
 6. `bridge/src/core/clients/connector-link/` and `bridge/src/connector/clients/core-link/`: older versions
 7. `bridge/src/core/clients/web/` and migrations 0027 to 0030
 
-**Known and deferred.** Six defects in released code go to the next iteration: `cfa2c62b`, `a81967df`, `ca9a6025`, `b3011cfd`, `af31cfe4` and `77544bc8`. The [hardening gate](hardening-gate.md#existing-defects-outside-this-iteration) describes them. The owner also moved `fe5e7be2`, `6e29a6ab`, `73c5df88` and `809c0789` of the [fourth review](#fourth-review-of-28-december) there, and accepted the limits `27d82355` and `460be75e`. `de275657` of the [fifth review](#fifth-review-of-28-december) and `9eb04040` of the [sixth](#sixth-review-of-29-december) go to the next iteration as well. So do `60284823`, `bbe80d39`, `a4b778bf`, `564273a4`, `37ff66b6`, `b77d7459` and `35d4cb71` of the [seventh](#seventh-review-of-29-december), `9fab76a6` and the fix for `0baf86ad` of the [eighth](#eighth-review-of-29-december), and `984ce8b1` and `bd546640` of the [ninth](#ninth-review-of-29-december). V02 has unknown field results, listed below.
+**Known and deferred.** Six defects in released code go to the next iteration: `cfa2c62b`, `a81967df`, `ca9a6025`, `b3011cfd`, `af31cfe4` and `77544bc8`. The [hardening gate](hardening-gate.md#existing-defects-outside-this-iteration) describes them. The owner also moved `fe5e7be2`, `6e29a6ab`, `73c5df88` and `809c0789` of the [fourth review](#fourth-review-of-28-december) there, and accepted the limits `27d82355` and `460be75e`. `de275657` of the [fifth review](#fifth-review-of-28-december) and `9eb04040` of the [sixth](#sixth-review-of-29-december) go to the next iteration as well. So do `60284823`, `bbe80d39`, `a4b778bf`, `564273a4`, `37ff66b6`, `b77d7459` and `35d4cb71` of the [seventh](#seventh-review-of-29-december), `9fab76a6` and the fix for `0baf86ad` of the [eighth](#eighth-review-of-29-december), `984ce8b1` and `bd546640` of the [ninth](#ninth-review-of-29-december), and `5248c61c` and `ddae6faf` of the [tenth](#tenth-review-of-30-december). V02 has unknown field results, listed below.
 
 ## Full local matrix
 
@@ -98,9 +100,9 @@ To reproduce: `npx vitest run bridge/test/scenarios/paired-doorbell-recovery.tes
 
 ## V03 — Recovery on the integrated bridge
 
-Run on 28 December 2026 with simulated Ring interfaces, one fake clock and SQLite files. The hybrid scenarios use the real core, home and partner webhook. Two readers keep their own cursors, and every scenario below requires them to agree event by event. This is a local result. It does not accept the failed field test of 16 December.
+Run on 28 December 2026 with simulated Ring interfaces, one fake clock and SQLite files. The hybrid scenarios use the real core, home and partner webhook. Two readers keep their own cursors. `recovery-completeness` requires them to agree event by event. The first two rows below come from `paired-doorbell-recovery`, which checks each reader on its own: one press, its priority, the number of late events, and the summary's count and sequence range. It does not compare the readers' event IDs or the summary's times (`ddae6faf`, next iteration). This is a local result. It does not accept the failed field test of 16 December.
 
-Files: [`paired-doorbell-recovery`](../../../../../bridge/test/scenarios/paired-doorbell-recovery.test.ts) (D01, 10 tests), [`recovery-completeness`](../../../../../bridge/test/scenarios/recovery-completeness.test.ts) (21), [`paired-callbacks`](../../../../../bridge/test/scenarios/paired-callbacks.test.ts) (6) and [`all-in-one-recovery`](../../../../../bridge/test/scenarios/all-in-one-recovery.test.ts) (1). All 38 pass.
+Files: [`paired-doorbell-recovery`](../../../../../bridge/test/scenarios/paired-doorbell-recovery.test.ts) (D01, 10 tests), [`recovery-completeness`](../../../../../bridge/test/scenarios/recovery-completeness.test.ts) (26), [`paired-callbacks`](../../../../../bridge/test/scenarios/paired-callbacks.test.ts) (6) and [`all-in-one-recovery`](../../../../../bridge/test/scenarios/all-in-one-recovery.test.ts) (1). All 43 pass on 30 December.
 
 | Case | Presses found by each reader | Summaries |
 | --- | --- | --- |
@@ -117,7 +119,7 @@ Files: [`paired-doorbell-recovery`](../../../../../bridge/test/scenarios/paired-
 | Upgrade from an outbox of the last release, two presses already sent | 0 new | none |
 | All-in-one, unpaired doorbell, process stopped during the press | 1 in the event log | 1 HIGH, count 1 |
 
-Each summary is also compared with the late events between its bounds: count, first and last sequence, oldest and newest time, and highest priority.
+In `recovery-completeness` each summary is also compared with the late events between its bounds: count, first and last sequence, oldest and newest time, and highest priority.
 
 **Known defect, not fixed here.** All-in-one mode sends no live push to local clients. It is finding `af31cfe4` in the [hardening gate](hardening-gate.md#existing-defects-outside-this-iteration).
 
@@ -661,7 +663,7 @@ The tests are in `2e5560f`, `965642d` and `e812c3f`, the corrections in `63143fc
 - Two entries are out of order, and 20 pages do not reach the end of the history. This could repeat at every read.
 - An empty page comes, and the next one fails.
 
-Earlier corrections had made these reads incomplete on purpose, so that a press on a missing page is looked for again. The home now keeps two answers apart. The place moves once an entry from before it, or an empty page, came. That is the rule of `77cf043`. Whether something may be missing stays as strict as before, and decides only whether the home reads again and reports. On the reviewed code the boundary test fails all six cases of a dropped press, and `77cf043` passes all six. `77cf043` fails only the seventh test, because it never finds a press whose entry Ring repairs.
+Earlier corrections had made these reads incomplete on purpose, so that a press on a missing page is looked for again. The home now keeps two answers apart. The place moves once an entry from before it, or an empty page, came. That is the rule of `77cf043`. Whether something may be missing stays as strict as before, and decides only whether the home reads again. The next read starts at the new place, so a damaged entry is normally not reported (`5248c61c` of the [tenth review](#tenth-review-of-30-december)). On the reviewed code the boundary test fails all six cases of a dropped press, and `77cf043` passes all six. `77cf043` fails only the seventh test, because it never finds a press whose entry Ring repairs.
 
 **What this costs.** After one of these reads the home still tries again, but only an hour back. So a press further back is missed if it is on a page that failed, or if Ring repairs its entry later. `9b8cf79` would have found it at the next full read, up to 24 hours back. `77cf043` misses it as well.
 
@@ -695,6 +697,65 @@ The later corrections change only the Ring Adapter, which this comparison replac
 **With the released version, at `d4469ce`.** The released home with the new core passed all 21 tests. The new home with the released core passed 43 and showed only the two intended differences listed under H01, with a limit of 20 seconds for each test.
 
 **The home's outbox across a rollback, at `d4469ce`.** Opened by the new, the released and again the new version. The place of a camera, how far back it may be read, what was seen and since when a pairing was in force were all kept.
+
+## Tenth review of 30 December
+
+Codex reviewed `f662ab3` in run `run-20261230-021254126-820ae1fd`. Its seven commands passed. The verdict is `findings`: four new ones. It confirmed `65b6e1d5`, and keeps `8b592c58` and `e5ea7cc4` open. The deferred defects and accepted limits stay open.
+
+The Implementer disputes none of them. Temporary tests reproduced the first five rows on the reviewed code. The last one was checked by reading the test.
+
+| Finding | Severity | Defect | `77cf043` | Decision |
+| --- | --- | --- | --- | --- |
+| `bda3af2c` | blocking | A rule drops a press on an unpaired camera, and Ring lists the press late. If the rule is removed while the home is reading the history, the press is told. | Stays silent | Fixed |
+| `d890695c` | blocking | A rule drops the callback of a paired doorbell. If the rule is removed before Ring lists the recording, the official history tells the press as late. | Reads no official history | Fixed |
+| `8b592c58`, still open | blocking | Ring's clock is 30 seconds ahead, and a pairing comes back 10 seconds after a press. The press is told twice. | Reads no official history | Fixed |
+| `e5ea7cc4`, still open | major | A push comes 3 minutes after its press or later, and an extra read came first. The press is a late event, not a live one. | Tells it live | Fixed for 15 minutes |
+| `5248c61c` | major | A damaged entry makes one read incomplete. The next read no longer needs the entry, so the promised report never comes. | Never reports it | Documents corrected, fix in the next iteration |
+| `ddae6faf` | minor | Two outage tests compare less than this file said. | – | Text of [V03](#v03--recovery-on-the-integrated-bridge) corrected, tests in the next iteration |
+
+### The four corrections after the tenth review
+
+The failing tests are in `85fc16a`, the corrections in `7395103` and `ee69b95`. On `85fc16a` nine tests failed.
+
+| Finding | Correction | Tests that failed first |
+| --- | --- | --- |
+| `bda3af2c` | When a camera's own rules change during a read, that read tells nothing from before the camera's place, and the next one goes back no further than its end. | `history-recovery.test.ts`: "does not bring back a press, when Ring listed it late and is just being asked" |
+| `d890695c` | The home records a callback that a rule drops, without an event. It explains its recording like any other callback. The home answers Ring only when that is saved. | `recovery-completeness.test.ts`: "stays untold when the rule is removed … Ring lists it, and a later press is told", two cases |
+| `8b592c58` | Nothing is taken from the official history until a minute after a pairing came into force. That is the difference between the clocks that the home tolerates elsewhere. | `recovery.test.ts`: "leaves out a press told just before the pairing came back, when Ring's clock is ahead" |
+| `e5ea7cc4` | An extra read leaves a press to its push for 15 minutes instead of 3, and books another read for the end of that time. | `ingest.test.ts`: "leave a press to its push for …", 3 and 14 minutes |
+
+**Three more forms that the Implementer found.** `77cf043` has none of them.
+
+- A rule comes and goes between two regular reads, so no read sees it. The change now ends the reread in the same transaction that saves the rules, also across a restart. `history-recovery.test.ts`: "does not bring back a press, when no regular read saw the rule and …", two cases.
+- The Ring account is linked again seconds after a press, while Ring's clock is ahead. The same minute now counts from the account link. `recovery.test.ts`: the second case of the test for `8b592c58`.
+- A press is dropped, its rule goes, and an extra read finds the press before the next regular one. `77cf043` decides at the regular read, by the rules of that time. The comparison below found this one after the first correction. `ingest.test.ts`: "leave a press that a rule dropped to the regular read, when the rule is gone".
+
+`recording-journal.test.ts` has five more tests for a dropped callback, in the group "a callback that a household rule dropped". They also check that it hides no other press.
+
+**Two older tests changed.** In "tries again when one camera could not be read, …" and "find a press, and leave a motion to the regular read, …" the press now comes 15 minutes after it was made instead of at the first repeated read.
+
+**A random comparison in which settings change over time.** 520 homes with 16 presses each, on a paired and an unpaired doorbell, over 7 hours. Pushes and callbacks come at once, up to 20 minutes late or never. Ring lists presses up to 70 minutes late. Rules come and go, some of them during a read. Homes restart, some without the pairing for a while. Accounts are linked again, reads fail, and Ring's clock is up to 50 seconds ahead or 20 behind. "Came back" counts a press whose push or callback a rule dropped, that `77cf043` never told, and that was told afterwards.
+
+| Version, compared with `77cf043` | Presses told by `77cf043` | Lost | Came back | Told twice, but once by `77cf043` | Late instead of live, push less than 15 minutes late, unpaired |
+| --- | --- | --- | --- | --- | --- |
+| `f662ab3`, the reviewed form | 5276 | 0 | **420** | **1** | **38** |
+| `ee69b95` | 5276 | 0 | 0 | **1** | 0 |
+
+The paired doorbell also has 68 presses that are late instead of live. Their callback came 4 to 14 minutes after the press. That is the [deliberate change](#what-the-corrections-change) of the 3 minutes. This is a simulation, not a measurement of Ring, and it is not in the repository because it needs both versions.
+
+**Limits that remain.** Those of the earlier reviews stay. The comparison showed three more:
+
+- **The one press told twice.** Its callback was lost, and the official history told it. The pairing was then removed from the settings within the hour, and the community history told it again. `77cf043` tells it once, because it does not recover it before. For a press whose callback came, `77cf043` repeats it in the same way, 51 times in this comparison. It takes a change of the settings and a restart within about an hour of a recovered press.
+- **A press under a rule whose callback never reached the home.** The home does not know that it was silenced. If the rule is removed before the official history is read, the press is told, 74 times in this comparison. `77cf043` has no official history and stays silent. For an unpaired camera `77cf043` also decides by the rules at the time of the read.
+- **A push more than 15 minutes late** can find its press already told as a late event.
+
+**Full matrix at `ee69b95`, 30 December 2026.** All 160 test files passed, with 2479 tests. 17 were skipped, and the two known defects of H01 failed as expected. Nothing timed out. Coverage is 95.72% of lines and 88.94% of branches. SQL Server kept its data in memory, and the run was split into three parallel parts whose coverage was merged. The 156 browser checks passed on the same commit.
+
+**SQL Server on a normal disk.** Not repeated. Since `f94a9bd`, whose runs passed on disk, nothing under `bridge/src/core` changed. The home's outbox uses SQLite only.
+
+**With the released version, at `ee69b95`.** The released home with the new core passed all 21 tests. The new home with the released core passed 45 and showed only the two intended differences listed under H01, with a limit of 20 seconds for each test.
+
+**The home's outbox across a rollback, at `ee69b95`.** Opened by the new, the released and again the new version. The place of a camera, how far back it may be read, what was seen and since when a pairing was in force were all kept.
 
 ## Evidence still required
 

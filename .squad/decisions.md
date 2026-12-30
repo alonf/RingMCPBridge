@@ -910,3 +910,15 @@ The question was: "Do you approve raising iteration 005 to 108 points to fix `8b
 - **Fixed now**: `8b592c58`, `65b6e1d5` and `e5ea7cc4`.
 - **Next iteration**: `984ce8b1`, two summaries instead of one after outages close together, and `bd546640`, a gap between Ring's two histories that the version in use has as well.
 - **Separate approval for the review**: the owner then wrote "approved for allowance reset". Specrew needs it, because its two review rounds were used.
+
+## Iteration 005 raised to 112 points, with an eleventh review under the same rule
+
+Alon, 2026-12-30, in the Claude session:
+
+> OK, fix
+
+The question was: "Do you approve raising iteration 005 to 112 points to fix `8b592c58`, `d890695c`, `bda3af2c` and `e5ea7cc4`, moving `5248c61c` and `ddae6faf` to iteration 006, and running one more Codex review on the final pushed commit under the same rule, still with no deployment?"
+
+- **Fixed now**: `8b592c58`, `d890695c`, `bda3af2c` and `e5ea7cc4`. The question counted a silenced press that comes back as blocking, although the rule does not name it.
+- **Next iteration**: `5248c61c`, no report for a damaged history entry, and `ddae6faf`, an outage test that checks less than the evidence claimed. The documents that claimed more are corrected now.
+- **Still needed for the review**: the owner's separate approval to reset the review allowance.
