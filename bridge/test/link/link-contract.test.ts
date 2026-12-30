@@ -551,9 +551,10 @@ describe("the link, version 1, both ends", () => {
     const history: RingHistoryPort = {
       cameraHistory: (since) => {
         const household = { location_id: STANDARD_LOCATION_ID };
-        expect(typeof since === "number" ? since : since("42", household)).toBe(
-          START - 3 * hour,
-        );
+        const from = START - 3 * hour;
+        expect(
+          typeof since === "number" ? since : since("42", household),
+        ).toEqual({ from, needed: from });
         return Promise.resolve({
           truncated: false,
           completeCameras: ["42"],
