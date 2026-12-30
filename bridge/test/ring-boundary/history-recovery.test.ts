@@ -84,9 +84,12 @@ async function pressesTold(eventRules: readonly EventRule[]) {
   return told;
 }
 
-/** One regular read by this home. Gives the presses it queued. */
-async function pressesReadBy(ingest: Ingest): Promise<string[]> {
-  await driveFakeClock(clock, ingest.catchUp(signal));
+/** One read by this home, a regular one unless told otherwise. Gives the presses it queued. */
+async function pressesReadBy(
+  ingest: Ingest,
+  isRegular = true,
+): Promise<string[]> {
+  await driveFakeClock(clock, ingest.catchUp(signal, isRegular));
   const told: string[] = [];
   for (;;) {
     const events = await store.takeDueEvents(signal);
@@ -191,6 +194,34 @@ it("tells a press once Ring gives its entry undamaged", async () => {
   camera.history = [row("repaired", at, "ding"), row("motion", at - HOUR)];
   expect(await pressesTold([])).toEqual(["repaired-d"]);
   expect(await pressesTold([])).toEqual([]);
+});
+
+it("does not tell a silenced press in an extra read, when the camera was never read and its rule is gone for a moment", async () => {
+  const everything: readonly EventRule[] = [
+    { location_id: "loc-1", camera_id: "42", action: "drop" },
+  ];
+  await store.startCatchup(START - 3 * HOUR, signal);
+  const ingest = openHome();
+  await ingest.updateEventRules(everything);
+  camera.history = [
+    row("silenced", clock.now() - 20 * MINUTE, "ding"),
+    row("old", START - 5 * HOUR),
+  ];
+  // The adapter does not even ask Ring for this camera, so no read of it is noted.
+  expect(await pressesReadBy(ingest)).toEqual([]);
+  await ingest.updateEventRules([]);
+  await clock.advance(3 * MINUTE);
+  expect(await pressesReadBy(ingest, false)).toEqual([]);
+  await ingest.updateEventRules(everything);
+  await clock.advance(HOUR);
+  expect(await pressesReadBy(ingest)).toEqual([]);
+
+  // Without the rule, the regular read tells a new press, as the release before does.
+  await ingest.updateEventRules([]);
+  camera.history = [row("new", clock.now(), "ding")];
+  await clock.advance(HOUR);
+  expect(await pressesReadBy(ingest)).toEqual(["new-d"]);
+  await ingest.stop();
 });
 
 /** Two reads an hour apart, so that the next one goes back an hour before the last. */
