@@ -17,6 +17,8 @@
 // - **Every press gets one event, in any order of the evidence.** The Recording Match engine decides
 //   from everything this file knows around that time. Nothing is assigned for good, because Ring can
 //   list an overlapping recording later.
+// - **A dropped press stays dropped.** The callback that a household rule dropped still explains its
+//   recording, so Ring's history cannot bring the press back once the rule is gone.
 import { createHash } from "node:crypto";
 import type {
   QueryLayer,
@@ -72,7 +74,8 @@ export interface CallbackObservation {
   readonly lens?: string | undefined;
   /** It came too late to be pushed as live. */
   readonly delayed: boolean;
-  readonly event: EventDraft;
+  /** None when a household rule drops it. It is recorded all the same (see "A dropped press"). */
+  readonly event: EventDraft | undefined;
 }
 
 /**
@@ -80,9 +83,11 @@ export interface CallbackObservation {
  * - `written`: a press or motion the home did not have, now in the outbox;
  * - `known`: the same callback again;
  * - `matched`: a recording already published from history, so nothing is sent;
- * - `ambiguous`: it is one of several recordings already published, so nothing is sent.
+ * - `ambiguous`: it is one of several recordings already published, so nothing is sent;
+ * - `dropped`: a household rule drops it, and no recording of it was published.
  */
-export type CallbackOutcome = "written" | "known" | "matched" | "ambiguous";
+export type CallbackOutcome =
+  "written" | "known" | "matched" | "ambiguous" | "dropped";
 
 /** One recording in Ring's official history. */
 export interface OfficialRecording {
@@ -233,7 +238,10 @@ export class RecordingJournal {
     const scope = { routeKey: keyOf(routeParts(route)), kind };
     const key = keyOf([...routeParts(route), "callback", kind, sourceId]);
     const work = async (session: SqlSession): Promise<CallbackOutcome> => {
-      if (await observationOf(session, key, signal)) return "known";
+      const seen = await observationOf(session, key, signal);
+      // Ring can send one again that a rule dropped, after the rule is gone.
+      const isWanted = seen?.outcome === "dropped" && event !== undefined;
+      if (seen && !isWanted) return "known";
       const known = await evidenceAround(
         session,
         scope,
@@ -241,25 +249,24 @@ export class RecordingJournal {
         signal,
       );
       const { length: options } = recordingsFor({ key, at, lens }, known);
-      const isEvent = options === 0;
-      if (isEvent)
+      const outcome = callbackOutcome(options, event);
+      if (event && outcome === "event")
         await this.#publish(session, event, callback.delayed, signal);
-      const outcome = options === 1 ? "matched" : "ambiguous";
       await insertObservation(
         session,
         {
           ...scope,
           sourceKey: key,
           source: "callback",
-          outcome: isEvent ? "event" : outcome,
+          outcome,
           startedAt: at,
           endedAt: at,
           lens,
-          eventId: isEvent ? event.eventId : undefined,
+          eventId: outcome === "event" ? event?.eventId : undefined,
         },
         signal,
       );
-      return isEvent ? "written" : outcome;
+      return outcome === "event" ? "written" : outcome;
     };
     return this.#guard(signal, NOT_WRITTEN, () =>
       this.#layer.transaction(work, signal),
@@ -443,6 +450,13 @@ export class RecordingJournal {
       signal,
     );
   }
+}
+
+// `options` is the number of published recordings that can stand for the callback.
+function callbackOutcome(options: number, event: EventDraft | undefined) {
+  if (options === 1) return "matched";
+  if (options > 1) return "ambiguous";
+  return event ? "event" : "dropped";
 }
 
 function routeParts(route: RecordingRoute): (string | number)[] {
@@ -661,7 +675,8 @@ async function evidenceOf(
 }
 
 // The callbacks and recordings of the time asked, and all that overlap them, one after the other.
-// A recording that a household rule dropped says nothing about the others.
+// A recording that a household rule dropped says nothing about the others. A callback does: it still
+// explains its own.
 async function evidenceAround(
   session: SqlSession,
   { routeKey, kind }: Scope,
@@ -671,7 +686,8 @@ async function evidenceAround(
   const query = (params: SqlParams) =>
     statement(
       `SELECT ${COLUMNS} FROM source_observation
-       WHERE route_key = @routeKey AND kind = @kind AND outcome <> 'dropped'
+       WHERE route_key = @routeKey AND kind = @kind
+         AND (outcome <> 'dropped' OR source = 'callback')
          AND started_at <= @to AND ended_at >= @from
        ORDER BY started_at, source_key`,
       { routeKey, kind, ...params },
@@ -699,10 +715,11 @@ function isCallback({ source }: Observation): boolean {
   return source === "callback";
 }
 
-// The same as the matching engine reads it.
+// The same as the matching engine reads it. Nothing is owed for a press that a rule dropped.
 function callbackIn(observation: Observation): KnownCallback {
   const { sourceKey: key, startedAt: at, lens, outcome } = observation;
-  return { key, at, lens, isSent: outcome === "event" };
+  const isSent = outcome === "event" || outcome === "dropped";
+  return { key, at, lens, isSent };
 }
 
 function recordingIn(observation: Observation): KnownRecording {
@@ -720,7 +737,8 @@ function observed(sourceKey: string, recording: OpenRecording["recording"]) {
   return { sourceKey, source: "history", startedAt, endedAt, lens } as const;
 }
 
-// Only a recording without an event of its own is ever saved again, once later evidence decides.
+// Only a recording without an event of its own is ever saved again, once later evidence decides, and
+// a dropped callback that Ring sends again.
 async function insertObservation(
   session: SqlSession,
   observation: NewObservation,
@@ -734,7 +752,7 @@ async function insertObservation(
        VALUES (@sourceKey, @source, @routeKey, @kind, @lens, @startedAt, @endedAt, @outcome, @eventId, @subType, @expiresAt)
        ON CONFLICT (source_key) DO UPDATE
          SET outcome = excluded.outcome, event_id = excluded.event_id, sub_type = COALESCE(excluded.sub_type, sub_type)
-         WHERE outcome IN ('ambiguous', 'held', 'matched')`,
+         WHERE outcome IN ('ambiguous', 'held', 'matched') OR (outcome = 'dropped' AND source = 'callback')`,
       {
         ...fields,
         lens: lens ?? null,

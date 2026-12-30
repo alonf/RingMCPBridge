@@ -38,6 +38,7 @@ export type { ConfigErrorKind } from "./config-error.ts";
 export {
   eventAction,
   cameraEventsEnabled,
+  camerasWithOtherRules,
   mergeEventRules,
   eventRulesSetting,
   ruleSource,

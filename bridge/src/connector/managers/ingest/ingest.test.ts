@@ -1824,8 +1824,13 @@ describe("Ingest: the catch-up", () => {
     await clock.advance(5 * 60_000);
     await ingest.catchUpIfDue(signal);
     await collect();
-    expect(written).toEqual(["read-m", "missed-d"]);
     expect(markers).toEqual(["catchup_done"]);
+    // Its push may still come. It is read again when that time is over, not an hour later.
+    expect(written).toEqual(["read-m"]);
+    await clock.advance(10 * 60_000);
+    await ingest.catchUpIfDue(signal);
+    await collect();
+    expect(written).toEqual(["read-m", "missed-d"]);
   });
 
   it("keeps community catch-up for the unpaired camera only", async () => {
@@ -2080,12 +2085,14 @@ describe("Ingest: the catch-up", () => {
       expect(events[0]?.body.from_history).not.toBe(true);
     });
 
-    it("find a press whose push was lost", async () => {
+    it("find a press whose push was lost, as soon as no push is expected", async () => {
       const ingest = await openHome();
-      const at = clock.now() - minute;
-      expect(await ticks(ingest, 5)).toEqual([]);
-      history.entries = [entry("not-pushed", at, { kind: "ding" })];
-      expect(await ticks(ingest, 15)).toEqual(["not-pushed-d"]);
+      expect(await ticks(ingest, 8)).toEqual([]);
+      history.entries = [entry("not-pushed", clock.now(), { kind: "ding" })];
+      // The session is no longer new when the wait ends.
+      expect(await ticks(ingest, 15)).toEqual([]);
+      expect(await ticks(ingest, 1)).toEqual(["not-pushed-d"]);
+      expect(await ticks(ingest, 60)).toEqual([]);
     });
 
     it("find a press, and leave a motion to the regular read, when its label is final", async () => {
@@ -2097,7 +2104,7 @@ describe("Ingest: the catch-up", () => {
       const motion = (person: boolean) =>
         entry("motion", START - 2 * minute, { person });
       history.entries = [press, motion(false)];
-      expect(await ticks(ingest, 5)).toEqual(["press-d"]);
+      expect(await ticks(ingest, 15)).toEqual(["press-d"]);
       history.entries = [press, motion(true)];
       expect(await ticks(ingest, 60)).toEqual(["motion-p"]);
     });

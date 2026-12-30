@@ -64,8 +64,13 @@ export const HISTORY_OVERLAP_MS = 15 * MINUTE_MS;
 export const CALLBACK_LIVE_FOR_MS = 3 * MINUTE_MS;
 /** The longest recording expected. One that began this long before a read may belong to it [P]. */
 const LONGEST_RECORDING_MS = HOUR_MS;
-/** How far Ring's clock may be ahead of the home's. A recording that ends later is not one [P]. */
+/**
+ * How far Ring's clock may be ahead of the home's [P]. A recording that ends later is not one, and
+ * one that starts this soon after a pairing or an account link may be from before it.
+ */
 const CLOCK_TOLERANCE_MS = MINUTE_MS;
+/** How long the community history leaves a press to its push, which is told as live [P]. */
+export const PUSH_EXPECTED_FOR_MS = 15 * MINUTE_MS;
 /** Reads repeat this often until this long after a session opened (K5) [P]. */
 const FOLLOW_UP_EVERY_MS = 3 * MINUTE_MS;
 const FOLLOW_UP_FOR_MS = 15 * MINUTE_MS;
@@ -87,6 +92,8 @@ export interface CommunityRead {
     /** The camera's household, when the home's inventory names it. */
     readonly locationId: string | undefined;
   }[];
+  /** When a press that was left to its push may be told from this history. */
+  readonly readAgainAt?: number | undefined;
 }
 
 /** What recovery needs from Ingest. */
@@ -224,6 +231,7 @@ export class Recovery {
     if (community.state === "outbox_unavailable")
       throw new OutboxStoreError("unavailable", "The events were not kept.");
     this.#settleCommunity(community);
+    this.#dueAt = Math.min(this.#dueAt, community.readAgainAt ?? Infinity);
     let isHeld = false;
     if (this.#parts.pairedHistory) {
       for (const [n, pair] of this.#parts.pairs.entries()) {
@@ -358,8 +366,13 @@ export class Recovery {
     try {
       const found = await pairedHistory(pair, signal);
       if (!found) return { state: "gone", isHeld: false };
-      // Before that, the community history answered for the camera.
-      const activeSince = Math.max(found.activeSince, inForceSince);
+      // Before that, the community history or an earlier account link answered for the camera. Both
+      // times are the home's, and a press has Ring's.
+      const answersSince = Math.max(found.route.linkedAt, inForceSince);
+      const activeSince = Math.max(
+        found.activeSince,
+        answersSince + CLOCK_TOLERANCE_MS,
+      );
       const link = { ...found, activeSince };
       const startedAt = this.#parts.clock.now();
       const floor = Math.max(link.activeSince, startedAt - HISTORY_WINDOW_MS);

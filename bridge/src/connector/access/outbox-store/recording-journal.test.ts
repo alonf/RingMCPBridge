@@ -219,6 +219,75 @@ describe("one press from two sources", () => {
   });
 });
 
+describe("a callback that a household rule dropped", () => {
+  const dropped = (sourceId: string, at = PRESSED_AT) =>
+    callback(sourceId, { at, event: undefined });
+
+  it.each([
+    ["listed afterwards", false],
+    ["held back already", true],
+  ])("explains its recording, %s", async (_title, isHeld) => {
+    const store = await open();
+    const held = scan([RECORDING], { holdAfter: 0 });
+    if (isHeld)
+      expect(await store.recordings.storeScan(held, signal)).toMatchObject({
+        held: 1,
+      });
+    expect(await store.recordings.storeCallback(dropped("a"), signal)).toBe(
+      "dropped",
+    );
+    expect(await store.recordings.storeScan(scan(), signal)).toEqual({
+      ...NOTHING,
+      matched: 1,
+    });
+    expect(await events(store)).toEqual([]);
+  });
+
+  it("does not hide another press", async () => {
+    const store = await open();
+    const other = {
+      sourceId: "other",
+      startedAt: PRESSED_AT + 60_000,
+      endedAt: PRESSED_AT + 85_000,
+    };
+    await store.recordings.storeCallback(dropped("a"), signal);
+    const later = callback("b", { at: PRESSED_AT + 10_000 });
+    expect(await store.recordings.storeCallback(later, signal)).toBe("written");
+    await store.recordings.storeScan(scan([RECORDING, other]), signal);
+    expect(await eventIds(store)).toEqual(["event-b", "event-other"]);
+  });
+
+  it("does not hide the overlapping recording of a press without a callback", async () => {
+    const store = await open();
+    await store.recordings.storeScan(scan(), signal);
+    // Its own recording was published before the rule, so the other one is a further press.
+    expect(await store.recordings.storeCallback(dropped("a"), signal)).toBe(
+      "matched",
+    );
+    const other = { ...RECORDING, sourceId: "other" };
+    await store.recordings.storeScan(scan([RECORDING, other]), signal);
+    expect(await eventIds(store)).toEqual([
+      "event-ring-recording-id",
+      "event-other",
+    ]);
+  });
+
+  it("is told when Ring sends it again without the rule, and only once", async () => {
+    const store = await open();
+    const send = (observation: CallbackObservation) =>
+      store.recordings.storeCallback(observation, signal);
+    expect(await send(dropped("a"))).toBe("dropped");
+    expect(await send(dropped("a"))).toBe("known");
+    expect(await send(callback("a"))).toBe("written");
+    expect(await send(callback("a"))).toBe("known");
+    expect(await send(dropped("a"))).toBe("known");
+    expect(await store.recordings.storeScan(scan(), signal)).toMatchObject({
+      matched: 1,
+    });
+    expect(await eventIds(store)).toEqual(["event-a"]);
+  });
+});
+
 describe("what the evidence cannot decide", () => {
   const overlapping: OfficialRecording = {
     sourceId: "overlapping",

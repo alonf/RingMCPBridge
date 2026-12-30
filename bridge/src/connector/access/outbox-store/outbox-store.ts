@@ -11,6 +11,7 @@
 // Bodies hold Ring names: untrusted text that is stored as written, and never logged or quoted in
 // an error (FR-033, FR-034).
 import {
+  camerasWithOtherRules,
   eventRulesSetting,
   type EventRule,
 } from "../../../utilities/config/index.ts";
@@ -384,14 +385,28 @@ export class OutboxStore {
     );
     return eventRulesSetting.parse(row ? String(row.rules) : undefined) ?? [];
   }
+  /**
+   * Saves the household's rules. A camera whose own rules change is not read again before its last
+   * read, also when they change back before the next one: a press dropped meanwhile stays dropped.
+   */
   async saveEventRules(rules: readonly EventRule[], signal: AbortSignal) {
-    await this.#layer.run(
-      statement(
-        "INSERT INTO home_event_rules(id,rules) VALUES(1,@rules) ON CONFLICT(id) DO UPDATE SET rules=excluded.rules",
-        { rules: JSON.stringify(rules) },
-      ),
-      signal,
-    );
+    const before = await this.savedEventRules(signal);
+    await this.#layer.transaction(async (session) => {
+      for (const cameraId of camerasWithOtherRules(before, rules))
+        await session.run(
+          statement("DELETE FROM camera_reread WHERE camera_id = @cameraId", {
+            cameraId,
+          }),
+          signal,
+        );
+      await session.run(
+        statement(
+          "INSERT INTO home_event_rules(id,rules) VALUES(1,@rules) ON CONFLICT(id) DO UPDATE SET rules=excluded.rules",
+          { rules: JSON.stringify(rules) },
+        ),
+        signal,
+      );
+    }, signal);
   }
   private constructor(layer: QueryLayer, clock: Clock, random: () => number) {
     this.#layer = layer;
