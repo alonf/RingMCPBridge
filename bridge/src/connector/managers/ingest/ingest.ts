@@ -108,6 +108,7 @@ import type { CommunityRead } from "./recovery.ts";
 import type { NormalizedEvent } from "../../engines/normalize/index.ts";
 import { deviceEntry, HomeView } from "./home-view.ts";
 import type { TimedChange } from "./home-view.ts";
+import { RuleHistory } from "./rule-history.ts";
 
 /**
  * What became of an inventory. Each is a case the caller handles on the spot, by trying again
@@ -196,7 +197,10 @@ export class Ingest {
   readonly #paired: readonly CameraPair[];
   readonly #deploymentRules: readonly EventRule[] | undefined;
   async updateEventRules(rules: readonly EventRule[]) {
+    const before = this.#eventRules ?? [];
     this.applyEventRules(rules);
+    if (camerasWithOtherRules(before, this.#eventRules).length > 0)
+      this.#ruleHistory.note({ until: this.#clock.now(), rules: before });
     await this.#outbox.saveEventRules(rules, UNCANCELLED);
   }
   applyEventRules(rules: readonly EventRule[]) {
@@ -211,6 +215,7 @@ export class Ingest {
   // How many times rules came, and which of those times changed a camera's own rules last.
   #ruleChanges = 0;
   readonly #rulesChangedAt = new Map<string, number>();
+  readonly #ruleHistory: RuleHistory;
   readonly #ring: RingPort;
   readonly #outbox: OutboxStore;
   readonly #link: LinkSlot;
@@ -261,6 +266,13 @@ export class Ingest {
     this.#logger = options.logger.with({ component: "ingest" });
     this.#pushOn = options.pushOn ?? false;
     this.#history = options.history;
+    this.#ruleHistory = new RuleHistory(async (signal) => {
+      const saved = await options.outbox.earlierEventRules(signal);
+      return saved.map(({ until, rules }) => ({
+        until,
+        rules: mergeEventRules(options.eventRules, rules),
+      }));
+    });
     this.#recovery = new Recovery({
       pairs: this.#paired,
       pairedHistory: options.pairedHistory,
@@ -268,7 +280,8 @@ export class Ingest {
       clock: options.clock,
       logger: this.#logger,
       view: () => this.#latest?.view,
-      keeps: (event) => this.#keeps(event),
+      keeps: (event, rules) => this.#keeps(event, undefined, rules),
+      ruleHistory: this.#ruleHistory,
       count: (code) => {
         this.#count(code);
       },
@@ -735,12 +748,16 @@ export class Ingest {
     }
   }
 
-  #keeps(event: NormalizedEvent, ownership?: "shared"): boolean {
+  #keeps(
+    event: NormalizedEvent,
+    ownership?: "shared",
+    rules = this.#eventRules,
+  ): boolean {
     const source =
       ownership ??
       this.#latest?.view.location(event.location_id)?.ownership ??
       "owned";
-    return eventAction(this.#eventRules, source, event) !== "drop";
+    return eventAction(rules, source, event) !== "drop";
   }
 
   // Writes an event to the outbox under its id, then sends what is due. It never throws.

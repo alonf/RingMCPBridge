@@ -118,6 +118,15 @@ export interface OutboxStoreOptions {
 /** How long a camera event is remembered: longer than the 24 hours history is read back. */
 const CAMERA_EVENT_SEEN_MS = 48 * 3_600_000;
 
+/** Household rules that held before the current ones. */
+export interface EarlierRules {
+  readonly until: number;
+  readonly rules: readonly EventRule[];
+}
+
+/** Longer than any history is read back, which is 25 hours and one recording. */
+const EARLIER_RULES_KEPT_MS = 2 * 86_400_000;
+
 /** How far back a camera's community history may be read again. */
 export interface CameraReread {
   /** The hash of the household, pairing and rules for which `since` holds. */
@@ -388,11 +397,15 @@ export class OutboxStore {
   /**
    * Saves the household's rules. A camera whose own rules change is not read again before its last
    * read, also when they change back before the next one: a press dropped meanwhile stays dropped.
+   * For the official history, the rules that held until now are kept as well.
    */
   async saveEventRules(rules: readonly EventRule[], signal: AbortSignal) {
     const before = await this.savedEventRules(signal);
+    const changed = camerasWithOtherRules(before, rules);
     await this.#layer.transaction(async (session) => {
-      for (const cameraId of camerasWithOtherRules(before, rules))
+      if (changed.length > 0)
+        await keepEarlierRules(session, before, this.#clock.now(), signal);
+      for (const cameraId of changed)
         await session.run(
           statement("DELETE FROM camera_reread WHERE camera_id = @cameraId", {
             cameraId,
@@ -408,6 +421,26 @@ export class OutboxStore {
       );
     }, signal);
   }
+
+  /** The rules that held before the current ones, for as long as Ring's history is read back. */
+  async earlierEventRules(
+    signal: AbortSignal,
+  ): Promise<readonly EarlierRules[]> {
+    const rows = await this.#guard(
+      signal,
+      "The outbox could not be read.",
+      () =>
+        this.#layer.all(
+          statement("SELECT until, rules FROM earlier_event_rules"),
+          signal,
+        ),
+    );
+    return rows.map((row) => ({
+      until: Number(row.until),
+      rules: eventRulesSetting.parse(String(row.rules)) ?? [],
+    }));
+  }
+
   private constructor(layer: QueryLayer, clock: Clock, random: () => number) {
     this.#layer = layer;
     this.#clock = clock;
@@ -1045,6 +1078,28 @@ function noteSeen(
 /** What Ring calls an event, kept apart from the bridge's IDs, which also name its label. */
 function seenKey(ringKey: string): string {
   return "ring:" + ringKey;
+}
+
+// Of two changes at the same moment, the first one's rules are those that held until then.
+async function keepEarlierRules(
+  session: SqlSession,
+  rules: readonly EventRule[],
+  until: number,
+  signal: AbortSignal,
+): Promise<void> {
+  await session.run(
+    statement("DELETE FROM earlier_event_rules WHERE until <= @oldest", {
+      oldest: until - EARLIER_RULES_KEPT_MS,
+    }),
+    signal,
+  );
+  await session.run(
+    statement(
+      "INSERT INTO earlier_event_rules (until, rules) VALUES (@until, @rules) ON CONFLICT (until) DO NOTHING",
+      { until, rules: JSON.stringify(rules) },
+    ),
+    signal,
+  );
 }
 
 function rereadIn(row: SqlRow): [string, CameraReread] {

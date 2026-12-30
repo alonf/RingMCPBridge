@@ -51,6 +51,8 @@ import type { NormalizedEvent } from "../../engines/normalize/index.ts";
 import type { HomeView } from "./home-view.ts";
 import { pairedCamera, pairedEvent } from "./paired-event.ts";
 import type { PairedCamera } from "./paired-event.ts";
+import type { RuleHistory } from "./rule-history.ts";
+import type { EventRule } from "../../../utilities/config/index.ts";
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
@@ -104,7 +106,12 @@ export interface RecoveryParts {
   readonly clock: Clock;
   readonly logger: Logger;
   readonly view: () => HomeView | undefined;
-  readonly keeps: (event: NormalizedEvent) => boolean;
+  /** Whether the household rules keep an event: the current ones, or those given. */
+  readonly keeps: (
+    event: NormalizedEvent,
+    rules?: readonly EventRule[],
+  ) => boolean;
+  readonly ruleHistory: RuleHistory;
   readonly count: (code: string) => void;
   /** Runs work on the outbox in its turn. */
   readonly step: <T>(work: () => Promise<T>) => Promise<T>;
@@ -226,6 +233,8 @@ export class Recovery {
 
   // Reads every source. Resolves true when evidence from before the session is held back.
   async #read(signal: AbortSignal): Promise<boolean> {
+    const { ruleHistory, step } = this.#parts;
+    await step(() => ruleHistory.load(signal));
     const inForce = await this.notePairings(signal);
     const community = await this.#parts.readCommunity(signal);
     if (community.state === "outbox_unavailable")
@@ -567,7 +576,14 @@ export class Recovery {
     const { eventId, kind, startedAt: at, subType } = recording;
     const evidence = { eventId, kind, at, subType, recording };
     const event = pairedEvent(this.#camera(pair), evidence);
-    if (!keeps(event)) return undefined;
+    // The rules of its own time count too. The press is somewhere in the recording, and Ring's
+    // clock can be ahead of the home's.
+    const earlier = this.#parts.ruleHistory.between(
+      at - CLOCK_TOLERANCE_MS,
+      recording.endedAt,
+    );
+    if (!keeps(event) || earlier.some((rules) => !keeps(event, rules)))
+      return undefined;
     const body = eventBody(event, clock.now(), true);
     return { eventId, body, remember };
   }

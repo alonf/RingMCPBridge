@@ -24,6 +24,7 @@ export type {
   OutboxStoreOptions,
   CameraRead,
   CameraReread,
+  EarlierRules,
   StateVersions,
 } from "./outbox-store.ts";
 

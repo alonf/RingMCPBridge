@@ -128,6 +128,7 @@ export const OUTBOX_MIGRATIONS: readonly Migration<"sqlite">[] = [
   //   the household, pairing and rules for which that holds.
   // - `pairing_in_force`: since when each pairing has answered for its camera. `pairings_noted` says
   //   that this was noted at least once.
+  // - `earlier_event_rules`: the household rules that held until a time, for two days.
   {
     version: 9,
     name: "recording-observations-and-recovery-batch",
@@ -184,6 +185,11 @@ export const OUTBOX_MIGRATIONS: readonly Migration<"sqlite">[] = [
           slot INTEGER NOT NULL,
           CONSTRAINT pairings_noted_pk PRIMARY KEY (slot),
           CONSTRAINT pairings_noted_single_row CHECK (slot = 1)
+        ) STRICT`,
+        `CREATE TABLE earlier_event_rules (
+          until INTEGER NOT NULL,
+          rules TEXT NOT NULL,
+          CONSTRAINT earlier_event_rules_pk PRIMARY KEY (until)
         ) STRICT`,
       ],
     },

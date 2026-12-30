@@ -5,6 +5,7 @@ import { officialMotion } from "../../../../test/scenarios/index.ts";
 import { FakeClock, formatUtc } from "../../../utilities/clock/index.ts";
 import { Logger } from "../../../utilities/logging/index.ts";
 import { OutboxStore } from "../../access/outbox-store/index.ts";
+import type { EarlierRules } from "../../access/outbox-store/index.ts";
 import type {
   CameraPair,
   HistoryReference,
@@ -13,10 +14,10 @@ import type {
   RecordingRead,
   RecordingRow,
 } from "../../access/ring-partner/index.ts";
-import type { NormalizedEvent } from "../../engines/normalize/index.ts";
 import { HomeView } from "./home-view.ts";
 import { Recovery } from "./recovery.ts";
-import type { CommunityRead } from "./recovery.ts";
+import { RuleHistory } from "./rule-history.ts";
+import type { CommunityRead, RecoveryParts } from "./recovery.ts";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -58,7 +59,8 @@ let recordings: Record<"ding" | "motion", RecordingRead>;
 let failing: "ding" | "motion" | undefined;
 let asked: { kind: string; since: number }[];
 let remembered: HistoryReference[];
-let keeps: (event: NormalizedEvent) => boolean;
+let keeps: RecoveryParts["keeps"];
+let earlierRules: EarlierRules[];
 let counted: string[];
 
 beforeEach(async () => {
@@ -82,6 +84,7 @@ beforeEach(async () => {
   asked = [];
   remembered = [];
   keeps = () => true;
+  earlierRules = [];
   counted = [];
   recovery = open();
 });
@@ -156,7 +159,8 @@ function open(): Recovery {
       minLevel: "debug",
     }),
     view: () => view(isCameraListed ? pairs.map((p) => p.deviceId) : []),
-    keeps: (event) => keeps(event),
+    keeps: (event, rules) => keeps(event, rules),
+    ruleHistory: new RuleHistory(() => Promise.resolve(earlierRules)),
     count: (code) => {
       counted.push(code);
     },
@@ -652,6 +656,30 @@ describe("a recovery pass", () => {
     expect(counted).toEqual(["history_dropped"]);
   });
 });
+
+it.each([
+  ["10 minutes before the rule went", -10 * MINUTE, []],
+  ["just before that, by a clock that is ahead", MINUTE / 2, []],
+  ["2 minutes after it", 2 * MINUTE, ["told"]],
+  ["in a recording that began just before the rule", -2 * HOUR - 1000, []],
+  ["before the rule came", -3 * HOUR, ["told"]],
+])(
+  "judges a press by the rules of its own time: %s",
+  async (_title, fromRemoval, told) => {
+    const removedAt = START - HOUR;
+    earlierRules = [
+      { until: removedAt - 2 * HOUR, rules: [] },
+      {
+        until: removedAt,
+        rules: [{ location_id: "home", camera_id: "42", action: "drop" }],
+      },
+    ];
+    keeps = (_event, rules = []) => rules.length === 0;
+    recordings.ding = listed(recording("press", removedAt + fromRemoval));
+    await recovery.runIfDue(signal);
+    expect((await sent()).events.map(() => "told")).toEqual(told);
+  },
+);
 
 describe("a pairing that comes into force while the home knows the camera", () => {
   const from = (at: number) => [{ ...PAIR, activeFrom: formatUtc(at) }];
