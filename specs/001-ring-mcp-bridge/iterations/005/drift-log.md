@@ -138,10 +138,10 @@
 
 ### DRIFT-005-15 — What the wider read adds could still change what the version in use tells
 
-- **Observed**: Codex reported on `9b8cf79` that a failure in the optional older hour of the history could bring back a press that a rule had dropped, and that an extra read could turn a live press alert into a late summary. The correction of `8b592c58` also missed a run that ends before its first recovery pass. The Implementer reproduced all three. While fixing the first, the Implementer found the same fault for a damaged entry anywhere in the history.
+- **Observed**: Codex reported on `9b8cf79` that a failure in the optional older hour of the history could bring back a press that a rule had dropped, and that an extra read could turn a live press alert into a late summary. The correction of `8b592c58` also missed a run that ends before its first recovery pass. The Implementer reproduced all three. While fixing the first, the Implementer found four more ways to the same fault: a damaged entry, entries out of order before a page that fails or in a history without an end, and an empty page before one that fails.
 - **Requirement citation**: FR-008, FR-013, FR-036, FR-042, SC-002.
 - **Resolution**: The three are fixed, each after a test that failed first. The [evidence](quality/quality-evidence.md#ninth-review-of-29-december) lists all findings. The owner approved 108 points and a tenth review under the same rule on 30 December 2026.
-- **Class closure**: Only the history that `77cf043` would need decides whether a camera's place moves. What the wider read adds can only add an event. The comparison now also has pages that fail, pushes that come late and a check whether a press came live. It finds the faults in `182d556` and none in the [corrected form](quality/quality-evidence.md#the-three-corrections-after-the-ninth-review).
+- **Class closure**: A camera's place now moves whenever that of `77cf043` would. What the new version reads beyond that decides only whether the read is repeated and reported. Six boundary tests over the real Ring Adapter hold this rule. `77cf043` passes all six, and `9b8cf79` fails them. The random comparison now also has an older hour that fails, pushes that come late and a check whether a press came live. It found one repeat and two late presses in `182d556` and none in the [corrected form](quality/quality-evidence.md#the-three-corrections-after-the-ninth-review).
 
 ### Resolution Strategies (Unused)
 

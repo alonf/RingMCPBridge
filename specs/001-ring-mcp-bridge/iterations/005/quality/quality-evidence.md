@@ -36,7 +36,7 @@ The ninth checkpoint read `9b8cf79`. The [corrections after it](#the-three-corre
 
 **The tenth checkpoint.** The owner asked for one more independent review, of the final commit, before any deployment. The stopping rule is the same as in the seventh, eighth and ninth. A new problem blocks sign-off only if it makes things worse than the version in use, `77cf043`: it exposes private data, duplicates an alert, or loses one that `77cf043` would deliver. Everything else goes to the next iteration. Please say for each finding what it does, and whether `77cf043` has the same defect. Please answer these questions:
 
-1. Is each of the three corrections complete, and does its test fail without it?
+1. Is each of the three corrections complete, and does its test fail without it? The same for [the same fault in four more forms](#the-three-corrections-after-the-ninth-review), which `d4469ce` and `3fd6db4` correct.
 2. Can anything that the wider read of the community history adds still change what `77cf043` would tell? That is the older hour, the extra reads and the memory of what was seen. The code is in `history-progress.ts`, in `#cameraPages` of `ring-api-adapter.ts`, in `catchUp` of `ingest.ts` and in `community-reread.ts`.
 3. Do the corrections lose, repeat or delay an event that `77cf043` would deliver once and live? See [the three corrections](#the-three-corrections-after-the-ninth-review) and the older [deliberate change](#what-the-corrections-change).
 4. Do the test results support what this file says? Check above all [what the SQL Server runs cover](#what-the-sql-server-runs-cover).
@@ -644,21 +644,37 @@ The Implementer disputes none of them. Temporary tests reproduced the first thre
 
 ### The three corrections after the ninth review
 
-The tests are in `2e5560f` and `965642d`, the corrections in `63143fc` and `3fd6db4`. Each test failed first.
+The tests are in `2e5560f`, `965642d` and `e812c3f`, the corrections in `63143fc`, `3fd6db4` and `d4469ce`. Each test failed first.
 
 | Finding | Correction | Tests that failed first |
 | --- | --- | --- |
-| `65b6e1d5` | The home says how far back it needs a camera's history and how far back it would like to have it. Only the needed part decides whether the place moves. The rule is in `history-progress.ts`. | `history-recovery.test.ts`: "never tells a press that a rule dropped, when …", for a page that fails, a damaged entry in the older hour and a damaged new entry. It runs Ingest over the real Ring Adapter. |
+| `65b6e1d5` | The home says how far back it needs a camera's history and how far back it would like to have it. The place moves whenever that of `77cf043` would. The rule is in `history-progress.ts`. | `history-recovery.test.ts`: "never tells a press that a rule dropped, when …", six cases. It runs Ingest over the real Ring Adapter. |
 | `e5ea7cc4` | An extra read leaves a press of the last 3 minutes to its push. | `ingest.test.ts`: "leave a press of the last minutes to its push, and find it later when that is lost" |
 | `8b592c58` | The home notes its pairings when it starts, before it takes the first event. | `recovery-completeness.test.ts`: "gives a press of that time once, from its push, when …", for a home that has run with the pairing and for one just upgraded |
 
 **One older test corrected.** The first full run, on `3fd6db4`, failed one test in `link-contract.test.ts`. It compared the request for the history with one number, and the request now has two parts. `f9faf39` corrects that test and changes no product code.
 
-**A fault that the review did not name.** A damaged entry in the needed part had the same effect as `65b6e1d5`, for up to 24 hours. `77cf043` ignores such an entry. Now the place moves once every needed page was read, whatever could be made of its entries. The camera is still reported as incomplete and read again, and a press whose entry Ring repairs within about an hour is still found. The new boundary test shows it: the reviewed code fails its three cases of a dropped press, and `77cf043` passes them. `77cf043` fails only the fourth, because it never finds the repaired press.
+**The same fault in four more forms.** The review named one way to keep a camera's place from moving: the older hour fails. The Implementer found four more, all in the newer part. Each let a dropped press come back, and `77cf043` has none of them:
 
-**What an older entry does not prove.** Ring lists from new to old. When a newer entry follows an older one, the needed part may go on. If the next page then fails, the camera counts as not read, so that no press is lost. `77cf043` stops at the older entry and misses what follows. The cost is a rare case: if a rule is also removed before the next complete regular read, a press that it dropped can be told. The adapter's tests cover both sides.
+- An entry is damaged. The place then stayed for up to 24 hours.
+- An older entry comes before a newer one, and the next page fails.
+- Two entries are out of order, and 20 pages do not reach the end of the history. This could repeat at every read.
+- An empty page comes, and the next one fails.
 
-**The random comparison, made harder again.** It now also has pages that fail part of the way, pushes that come a minute late, and a check whether a press came live. The versions choose their own read times.
+Earlier corrections had made these reads incomplete on purpose, so that a press on a missing page is looked for again. The home now keeps two answers apart. The place moves once an entry from before it, or an empty page, came. That is the rule of `77cf043`. Whether something may be missing stays as strict as before, and decides only whether the home reads again and reports. On the reviewed code the boundary test fails all six cases of a dropped press, and `77cf043` passes all six. `77cf043` fails only the seventh test, because it never finds a press whose entry Ring repairs.
+
+**What this costs.** After one of these reads the home still tries again, but only an hour back. So a press further back is missed if it is on a page that failed, or if Ring repairs its entry later. `9b8cf79` would have found it at the next full read, up to 24 hours back. `77cf043` misses it as well.
+
+**A second random comparison, over the real Ring Adapter.** 600 histories with 9 reads each, on the three versions. Pages fail, come empty, out of order or without an end, entries are damaged or listed late, and a rule that drops presses comes and goes. "Came back" counts a press that a rule dropped in the read in which `77cf043` moved its place past it, and that was told later.
+
+| Version, compared with `77cf043` | Events told by `77cf043` | Lost | Repeated | Came back | Reads after which the place was behind that of `77cf043` |
+| --- | --- | --- | --- | --- | --- |
+| `182d556`, the reviewed form | 12487 | 0 | 0 | **818** | **1826** |
+| `d4469ce` | 12487 | 0 | 0 | 0 | 0 |
+
+A first run of 160 histories used a looser count and showed 15 for the corrected code. In the four histories looked at, `77cf043` had not moved its place past the press either: its reads had failed. The count was then tied to the place. This comparison has no pushes and no official history, and each read starts a new home process. Like the other one, it is not in the repository.
+
+**The random comparison, made harder again.** It now also has an older hour that Ring does not give, pushes that come a minute late, and a check whether a press came live. The versions choose their own read times.
 
 | Version, compared with `77cf043` | Histories | Events told by `77cf043` | Lost | Repeated | Late instead of live | Found only by the new version |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -666,19 +682,19 @@ The tests are in `2e5560f` and `965642d`, the corrections in `63143fc` and `3fd6
 | A trial of the corrections, the same histories | 192 | 764 | 0 | 0 | 0 | 64 |
 | `63143fc`, half of them new histories | 184 | 720 | 0 | 0 | 0 | 68 |
 
-`3fd6db4` changes only the Ring Adapter, which this comparison replaces with a simulation. The boundary test covers that change. The comparison covers the community history only, not the official one. It is a simulation, not a measurement of Ring, and it is not in the repository because it needs both versions.
+The later corrections change only the Ring Adapter, which this comparison replaces with a simulation. The boundary test covers them. The comparison covers the community history only, not the official one. It is a simulation, not a measurement of Ring, and it is not in the repository because it needs both versions.
 
 **Earlier scenarios again.** They ran on `63143fc` with the same results as on `182d556`: 238 of the 240 late listings were found, and in none of the 336 cases did only `77cf043` find the press.
 
 **Limits that remain.** Those of the [eighth review](#the-four-corrections-after-the-eighth-review) stay. Two are new. If Ring does not give the older hour, a press that Ring listed late in it can be missed, as `77cf043` always does. A press whose push is lost can wait for a later read, at most until the next hourly one, which is when `77cf043` finds it.
 
-**Full matrix at `f9faf39`, 30 December 2026.** All 160 test files passed, with 2458 tests. 17 were skipped, and the two known defects of H01 failed as expected. Nothing timed out. Coverage is 95.68% of lines and 88.89% of branches. SQL Server kept its data in memory, and the run was split into three parallel parts whose coverage was merged. The 156 browser checks passed on `3fd6db4`, which has the same product code.
+**Full matrix at `d4469ce`, 30 December 2026.** All 160 test files passed, with 2461 tests. 17 were skipped, and the two known defects of H01 failed as expected. Nothing timed out. Coverage is 95.68% of lines and 88.90% of branches. SQL Server kept its data in memory, and the run was split into three parallel parts whose coverage was merged. The 156 browser checks passed on the same commit.
 
 **SQL Server on a normal disk.** Not repeated. Since `f94a9bd`, whose runs passed on disk, nothing under `bridge/src/core` changed. The home's outbox uses SQLite only.
 
-**With the released version, at `3fd6db4`.** The released home with the new core passed all 21 tests. The new home with the released core passed 43 and showed only the two intended differences listed under H01, with a limit of 20 seconds for each test.
+**With the released version, at `d4469ce`.** The released home with the new core passed all 21 tests. The new home with the released core passed 43 and showed only the two intended differences listed under H01, with a limit of 20 seconds for each test.
 
-**The home's outbox across a rollback, at `3fd6db4`.** Opened by the new, the released and again the new version. The place of a camera, how far back it may be read, what was seen and since when a pairing was in force were all kept.
+**The home's outbox across a rollback, at `d4469ce`.** Opened by the new, the released and again the new version. The place of a camera, how far back it may be read, what was seen and since when a pairing was in force were all kept.
 
 ## Evidence still required
 
