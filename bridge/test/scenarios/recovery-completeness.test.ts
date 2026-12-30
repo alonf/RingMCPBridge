@@ -381,6 +381,39 @@ describe("a press that a household rule drops", () => {
   );
 });
 
+describe("a press under a rule, whose callback never comes", () => {
+  const noPresses = [
+    {
+      location_id: PAIRED.locationId,
+      camera_id: PAIRED.deviceId,
+      kind: "doorbell.ding",
+      action: "drop",
+    },
+  ] as const;
+
+  it.each([
+    ["the home keeps running", false],
+    ["the home restarts", true],
+  ])(
+    "stays untold when the rule is removed and %s, but one from before the rule is told",
+    async (_title, isRestarted) => {
+      await recovered();
+      const listedAfterMs = 7 * MINUTE_MS;
+      const before = press({ listedAfterMs });
+      await wait(2 * MINUTE_MS);
+      await bridge.setRules(noPresses);
+      press({ listedAfterMs });
+      await wait(2 * MINUTE_MS);
+      await bridge.setRules([]);
+      if (isRestarted) await bridge.restartHome();
+      const events = await recovered(70 * MINUTE_MS);
+      expect(timesOf(events)).toEqual([before.startedAt]);
+      expectExactSummaries(events);
+    },
+    SCENARIO_TIMEOUT_MS,
+  );
+});
+
 describe("an upgrade from the last release (K1)", () => {
   it(
     "adds nothing for the presses of the last day, whose callbacks that release already sent",
