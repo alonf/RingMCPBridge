@@ -184,6 +184,10 @@ Codex reviewed `f4f55a1`. It confirmed all six corrections and reported ten new 
 
 Codex reviewed `9a36352`. It confirmed `383d31ec`, keeps `0d9f74ca` and `b13938b0` open and reported six new findings, three of them blocking. The [quality evidence](quality-evidence.md#eighth-review-of-29-december) lists them. Four are fixed, each after a test that failed first. The upgrade limit `0baf86ad` is documented. The owner moved its fix and `9fab76a6` to the next iteration and approved a ninth review under the same rule.
 
+### Ninth checkpoint
+
+Codex reviewed `9b8cf79`. It confirmed `ebb41b03`, `86bc21f8` and `99f4d458`, keeps `8b592c58` open and reported four new findings, one of them blocking. The [quality evidence](quality-evidence.md#ninth-review-of-29-december) lists them. `8b592c58`, `65b6e1d5` and `e5ea7cc4` are fixed, each after a test that failed first. The owner moved `984ce8b1` and `bd546640` to the next iteration and approved a tenth review under the same rule. The treatment of K16 is now more exact: a damaged entry still makes the read incomplete and is tried again, but it no longer holds the camera's place.
+
 ## Notes
 
 The computed verdict reflects coverage of the five concerns at planning time only. Codex signed off the design controls and has not approved any code. The three follow-up checks ran outside the Specrew review rounds, so Specrew's own record shows only round 1 with its findings. The owner approved `before-implement` on 28 December 2026.

@@ -898,3 +898,15 @@ The question was: "Do you approve raising iteration 005 to 104 points to fix the
 - **Fixed now**: `ebb41b03`, `86bc21f8`, `8b592c58` and `99f4d458`.
 - **Documented now**: after going back to the version in use, do not upgrade again with this build (`0baf86ad`). Its fix goes to the next iteration, and so does `9fab76a6`.
 - **The accepted rare loss**: the figure of 9 in 1200 came from a simulation that was too narrow. A harder one found 43 losses in 573 events with the version that was reviewed. The corrected version lost none of 958, so it no longer needs that acceptance.
+
+## Iteration 005 raised to 108 points, with a tenth review under the same rule
+
+Alon, 2026-12-30, in the Claude session:
+
+> yes
+
+The question was: "Do you approve raising iteration 005 to 108 points to fix `8b592c58`, `65b6e1d5` and `e5ea7cc4`, moving `984ce8b1` and `bd546640` to iteration 006, and running one more Codex review on the final pushed commit under the same rule, still with no deployment?"
+
+- **Fixed now**: `8b592c58`, `65b6e1d5` and `e5ea7cc4`.
+- **Next iteration**: `984ce8b1`, two summaries instead of one after outages close together, and `bd546640`, a gap between Ring's two histories that the version in use has as well.
+- **Separate approval for the review**: the owner then wrote "approved for allowance reset". Specrew needs it, because its two review rounds were used.

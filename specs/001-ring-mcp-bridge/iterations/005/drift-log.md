@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 14
-**Resolution rate**: 100% (14/14 resolved)
+**Total drift events**: 15
+**Resolution rate**: 100% (15/15 resolved)
 **Specification drift**: DRIFT-005-01 extends FR-013 to delayed callbacks. DRIFT-005-06 amends US3 and FR-016 for photo size
 
 ## Events
@@ -135,6 +135,13 @@
   If the change fixes only this instance, write NONE — <why class closure is not in scope>.
   A bare Resolution: FIXED is not class closure.
 -->
+
+### DRIFT-005-15 — What the wider read adds could still change what the version in use tells
+
+- **Observed**: Codex reported on `9b8cf79` that a failure in the optional older hour of the history could bring back a press that a rule had dropped, and that an extra read could turn a live press alert into a late summary. The correction of `8b592c58` also missed a run that ends before its first recovery pass. The Implementer reproduced all three. While fixing the first, the Implementer found the same fault for a damaged entry anywhere in the history.
+- **Requirement citation**: FR-008, FR-013, FR-036, FR-042, SC-002.
+- **Resolution**: The three are fixed, each after a test that failed first. The [evidence](quality/quality-evidence.md#ninth-review-of-29-december) lists all findings. The owner approved 108 points and a tenth review under the same rule on 30 December 2026.
+- **Class closure**: Only the history that `77cf043` would need decides whether a camera's place moves. What the wider read adds can only add an event. The comparison now also has pages that fail, pushes that come late and a check whether a press came live. It finds the faults in `182d556` and none in the [corrected form](quality/quality-evidence.md#the-three-corrections-after-the-ninth-review).
 
 ### Resolution Strategies (Unused)
 
