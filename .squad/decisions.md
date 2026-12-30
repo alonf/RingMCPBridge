@@ -922,3 +922,15 @@ The question was: "Do you approve raising iteration 005 to 112 points to fix `8b
 - **Fixed now**: `8b592c58`, `d890695c`, `bda3af2c` and `e5ea7cc4`. The question counted a silenced press that comes back as blocking, although the rule does not name it.
 - **Next iteration**: `5248c61c`, no report for a damaged history entry, and `ddae6faf`, an outage test that checks less than the evidence claimed. The documents that claimed more are corrected now.
 - **Still needed for the review**: the owner's separate approval to reset the review allowance.
+
+## A rare double announcement is accepted for iteration 005
+
+Alon, 2026-12-31, in the Claude session:
+
+> yes
+
+The question was: "Do you accept this rare double announcement as a known limit for iteration 005?"
+
+- **The limit**: the callback of a press at a paired doorbell is lost, and the official history tells the press late. Within about an hour the pairing is removed from the home's settings and the home is restarted. The community history then tells the press again. `77cf043` tells it once.
+- **How often**: once in 8,320 simulated presses.
+- **Why it is accepted**: the owner's rule counts a new duplicate as blocking, so it needed this decision. It takes a change of the settings by the owner. The two histories share no ID, and matching by time could hide a real second press.
