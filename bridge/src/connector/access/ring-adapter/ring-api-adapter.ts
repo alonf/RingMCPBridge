@@ -38,6 +38,7 @@ import { armPanel } from "./arm-panel.ts";
 import { HubSessions } from "./hub-sessions.ts";
 import { RING_CALL_LIMITS } from "./call-limits.ts";
 import type { RingCallGate, RingCallPriority } from "./call-limits.ts";
+import { HistoryProgress } from "./history-progress.ts";
 import { RingAdapterError } from "./ring-adapter-error.ts";
 import type {
   RingClient,
@@ -63,6 +64,7 @@ import type {
   RingHistoryEntry,
   CameraHousehold,
   HistoryStart,
+  WantedHistory,
   RingHistoryPort,
   RingHistoryRead,
   RingPort,
@@ -977,7 +979,7 @@ export class RingApiAdapter implements RingPort, RingPushPort, RingHistoryPort {
           camera,
           location.id,
           typeof sinceMs === "number"
-            ? sinceMs
+            ? { from: sinceMs, needed: sinceMs }
             : sinceMs(String(camera.id), household),
           maxPages,
           signal,
@@ -1004,18 +1006,14 @@ export class RingApiAdapter implements RingPort, RingPushPort, RingHistoryPort {
   async #cameraPages(
     camera: RingClientCamera,
     locationId: string,
-    sinceMs: number,
+    wanted: WantedHistory,
     maxPages: number,
     signal: AbortSignal,
   ): Promise<RingHistoryRead & { readonly failure?: RingAdapterError }> {
-    const entries: RingHistoryEntry[] = [];
+    const progress = new HistoryProgress(wanted);
+    const { entries } = progress;
     let key: string | undefined;
     let emptyPages = 0;
-    // An entry that could not be read may be the press someone missed (K16).
-    let isUnreadable = false;
-    // Ring lists from new to old. Once a page did not, an old event says nothing about later pages.
-    let previous = Infinity;
-    let isInOrder = true;
     for (let page = 0; page < maxPages; page += 1) {
       const pageKey = key;
       let answer: RingClientCameraEvents;
@@ -1037,30 +1035,23 @@ export class RingApiAdapter implements RingPort, RingPushPort, RingHistoryPort {
           device_id: String(camera.id),
           error_code: error.kind,
         });
+        if (progress.hasNeeded)
+          return { entries, truncated: progress.isUnreadable };
         return { entries, truncated: true, failure: error };
       }
-      let reached = false;
-      for (const event of answer.events) {
-        const entry = historyEntry(event, camera, locationId);
-        if (entry === undefined) {
-          isUnreadable = true;
-          continue;
-        }
-        isInOrder &&= entry.occurred_at <= previous;
-        previous = entry.occurred_at;
-        if (entry.occurred_at <= sinceMs) reached = true;
-        else entries.push(entry);
-      }
+      const isDone = progress.addPage(
+        answer.events.map((event) => historyEntry(event, camera, locationId)),
+      );
       key = answer.meta?.pagination_key;
       const isEmpty = answer.events.length === 0;
       emptyPages = isEmpty ? emptyPages + 1 : 0;
       const isAtEnd =
         !key ||
         (isEmpty && (key === pageKey || emptyPages === EMPTY_PAGES_AT_END));
-      if ((reached && isInOrder) || isAtEnd)
-        return { entries, truncated: isUnreadable };
+      if (isDone || isAtEnd)
+        return { entries, truncated: progress.isUnreadable };
     }
-    return { entries, truncated: true };
+    return { entries, truncated: !progress.hasNeeded || progress.isUnreadable };
   }
 
   #cameraEnabled(

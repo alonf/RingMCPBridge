@@ -1649,7 +1649,7 @@ describe("RingApiAdapter camera history", () => {
     const asked: unknown[] = [];
     const since: HistoryStart = (cameraId, household) => {
       asked.push([cameraId, household]);
-      return sinceMs;
+      return { from: sinceMs, needed: sinceMs };
     };
     await driveFakeClock(clock, adapter.cameraHistory(since, never()));
     expect(asked).toContainEqual(["42", { location_id: "loc-1" }]);
@@ -1789,6 +1789,74 @@ describe("RingApiAdapter camera history", () => {
     );
     return { asked, read };
   }
+
+  describe("a part of the history that is read only if Ring gives it", () => {
+    const damaged = { ...eventOf("damaged", 0), created_at: "no time" };
+    /** Reads what is newer than minute 0, and back to minute -60 if Ring gives it. */
+    async function readWith(
+      firstPage: readonly RingClientCameraEvent[],
+      next: "fails" | "never ends" | "ends",
+    ) {
+      const { clock, client, adapter } = setup();
+      await driveFakeClock(clock, adapter.locations(never()));
+      const camera = client.locationsList[0]?.cameras[0] as FakeCamera;
+      let page = 0;
+      camera.getEvents = () => {
+        page += 1;
+        if (page > 1 && next === "fails")
+          return Promise.reject(new Error("Ring said 503."));
+        const events = page === 1 ? firstPage : [eventOf("older", -30)];
+        const key = next === "ends" && page > 1 ? "" : String(page);
+        return Promise.resolve({ events, meta: { pagination_key: key } });
+      };
+      const wanted = { from: sinceMs - 60 * 60_000, needed: sinceMs };
+      const read = await driveFakeClock(
+        clock,
+        adapter.cameraHistory(() => wanted, never()),
+      );
+      return {
+        isComplete: read.completeCameras.includes("42"),
+        ids: read.entries.map((entry) => entry.ring_event_id),
+      };
+    }
+    const press = eventOf("press", 40, "ding");
+    const older = eventOf("older", -20);
+    const later = eventOf("later", 30, "ding");
+
+    it.each<[string, RingClientCameraEvent[], Parameters<typeof readWith>[1]]>([
+      ["fails", [press, older], "fails"],
+      ["does not end", [press, older], "never ends"],
+      ["has a damaged entry", [press, older, damaged], "ends"],
+      ["is out of order", [press, older, eventOf("o", -10)], "fails"],
+    ])("leaves the camera complete when it %s", async (_what, page, next) => {
+      const read = await readWith(page, next);
+      expect(read.isComplete).toBe(true);
+      expect(read.ids).toEqual(expect.arrayContaining(["press", "older"]));
+    });
+
+    it.each<[string, RingClientCameraEvent[], Parameters<typeof readWith>[1]]>([
+      ["a needed page fails", [press], "fails"],
+      ["a needed entry is damaged", [press, damaged, older], "ends"],
+      ["a page fails after a late needed one", [press, older, later], "fails"],
+      [
+        "the pages after such a one do not end",
+        [press, older, later],
+        "never ends",
+      ],
+      [
+        "an entry before such a one is damaged",
+        [press, older, damaged, later],
+        "ends",
+      ],
+    ])(
+      "does not call the camera complete when %s",
+      async (_what, page, next) => {
+        const read = await readWith(page, next);
+        expect(read.isComplete).toBe(false);
+        expect(read.ids).toContain("press");
+      },
+    );
+  });
 
   it("finds a press after an older event, on the same page and on the next one", async () => {
     const { asked, read } = await pagesRead({

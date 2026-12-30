@@ -1582,7 +1582,7 @@ describe("Ingest: the catch-up", () => {
         const mark =
           typeof sinceMs === "number"
             ? sinceMs
-            : sinceMs(camera, this.household);
+            : sinceMs(camera, this.household).from;
         this.asked.push(mark);
         marks.set(camera, mark);
       }

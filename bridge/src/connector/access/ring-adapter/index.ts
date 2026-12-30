@@ -27,6 +27,7 @@ export type {
   RingPushPort,
   RingSessionStatus,
   StopWatching,
+  WantedHistory,
 } from "./ring-port.ts";
 
 /** The gate every call to Ring passes, for the client of Ring's official API (FR-026, K15). */

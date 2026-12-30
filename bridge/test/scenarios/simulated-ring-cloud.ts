@@ -150,7 +150,7 @@ export class SimulatedRingCloud implements RingPushPort, RingHistoryPort {
         deviceId,
         typeof since === "number"
           ? since
-          : since(deviceId, { location_id: locationId }),
+          : since(deviceId, { location_id: locationId }).from,
       ]),
     );
     const entries = this.#listed().flatMap((press) => {

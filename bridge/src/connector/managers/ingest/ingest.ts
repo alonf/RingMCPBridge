@@ -71,6 +71,7 @@ import { RingAdapterError } from "../../access/ring-adapter/index.ts";
 import type {
   RingChange,
   RingDevice,
+  RingHistoryEntry,
   RingHistoryPort,
   RingPort,
   RingPush,
@@ -270,10 +271,20 @@ export class Ingest {
 
   /** Starts taking Ring's changes. The Host calls it before the first session starts. */
   start(): void {
+    void this.#notePairings();
     this.#stopWatching ??= this.#ring.watch((change) => {
       this.#received(change);
     });
     void this.#trackHistory();
+  }
+
+  // If this cannot be written, the first recovery pass does it.
+  async #notePairings(): Promise<void> {
+    try {
+      await this.#recovery.notePairings(UNCANCELLED);
+    } catch (error) {
+      this.#outboxFailed("ingest_pairings_not_noted", error);
+    }
   }
 
   // Missed events are looked for from the first start on, so a stop before the first catch-up loses
@@ -595,7 +606,10 @@ export class Ingest {
           ),
         });
         plans.set(cameraId, plan);
-        return Math.max(plan.from, floor);
+        return {
+          from: Math.max(plan.from, floor),
+          needed: Math.max(since, floor),
+        };
       }, signal);
       const limited = oldest < floor || read.truncated;
       if (limited) {
@@ -614,8 +628,7 @@ export class Ingest {
           this.#count("push_unusable");
           continue;
         }
-        // Between two regular reads Ring may still change a motion's label. A press has none.
-        if (!isRegular && event.kind !== "doorbell.ding") continue;
+        if (!isRegular && !isToldBetweenReads(event, found, now)) continue;
         if (this.#usesCallback(event) || !this.#keeps(event, found.ownership))
           continue;
         const ringKey = ringEventKey(event);
@@ -1264,6 +1277,17 @@ function inventoryDraft(
     kind: "inventory",
     body: view.inventory(versions, sessionId()),
   });
+}
+
+// What a read between two regular ones may tell. Ring may still change a motion's label then, and
+// the push of a press of the last minutes may still come, which is told at once.
+function isToldBetweenReads(
+  event: NormalizedEvent,
+  found: RingHistoryEntry,
+  now: number,
+): boolean {
+  const isPushPossible = found.occurred_at > now - CALLBACK_LIVE_FOR_MS;
+  return event.kind === "doorbell.ding" && !isPushPossible;
 }
 
 function ringFailure(error: unknown): InventoryOutcome {

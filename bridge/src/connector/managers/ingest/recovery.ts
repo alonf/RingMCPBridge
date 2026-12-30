@@ -219,7 +219,7 @@ export class Recovery {
 
   // Reads every source. Resolves true when evidence from before the session is held back.
   async #read(signal: AbortSignal): Promise<boolean> {
-    const inForce = await this.#notePairings(signal);
+    const inForce = await this.notePairings(signal);
     const community = await this.#parts.readCommunity(signal);
     if (community.state === "outbox_unavailable")
       throw new OutboxStoreError("unavailable", "The events were not kept.");
@@ -236,8 +236,12 @@ export class Recovery {
     return isHeld;
   }
 
-  // Noted once per process, before anything is read. The pairings do not change while it runs.
-  async #notePairings(signal: AbortSignal): Promise<readonly number[]> {
+  /**
+   * Notes the pairings this process runs with, and gives since when each is in force. Ingest calls it
+   * before it takes the first event, so that a run which ends before its first pass counts too. The
+   * pairings do not change while the process runs.
+   */
+  async notePairings(signal: AbortSignal): Promise<readonly number[]> {
     const { pairs, outbox, step } = this.#parts;
     const named = pairs.map((pair) => ({
       camera: [

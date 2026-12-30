@@ -177,7 +177,15 @@ export type CameraHousehold = Pick<
 export type HistoryStart = (
   cameraId: string,
   household: CameraHousehold,
-) => number;
+) => WantedHistory;
+
+/** How far back a camera's history is read. */
+export interface WantedHistory {
+  /** Where the read may stop. */
+  readonly from: number;
+  /** What is newer than this must be read. The part before it is read only if Ring gives it. */
+  readonly needed: number;
+}
 
 /** Ring's history of its cameras, apart from `RingPort` so a reader of state need not carry it. */
 export interface RingHistoryPort {
