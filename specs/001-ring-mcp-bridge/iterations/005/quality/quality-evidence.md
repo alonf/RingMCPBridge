@@ -748,7 +748,7 @@ The paired doorbell also has 54 presses that are late instead of live. Their cal
 **Limits that remain.** Those of the earlier reviews stay. Four more are known now:
 
 - **The one press told twice.** Its callback was lost, and the official history told it. The pairing was then removed from the settings within the hour, and the community history told it again. `77cf043` tells it once, because it does not recover it before. For a press whose callback came, `77cf043` repeats it in the same way, 51 times in this comparison. It takes a change of the settings and a restart within about an hour of a recovered press.
-- **A press close to a rule change, whose callback is lost.** The home knows when the recording ran, not when the button was pressed. If a rule that dropped presses held at any moment of the recording or in the minute before it, the press stays untold. `77cf043` does not tell it either.
+- **A press close to a rule change, whose callback is lost.** The home knows when the recording ran, not when the button was pressed. If a rule that dropped presses held at any moment of the recording or in the minute before it, the press stays untold. A rule that is removed while the link is down counts until the home is connected again. `77cf043` does not tell such a press either.
 - **Rules in the home's own settings.** The memory of earlier rules covers those that the household sets through the core. If a rule is taken out of the home's settings file, a press under it whose callback was lost can still be told.
 - **A push more than 15 minutes late** can find its press already told as a late event.
 
