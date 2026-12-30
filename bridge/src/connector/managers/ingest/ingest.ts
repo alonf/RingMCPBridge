@@ -660,8 +660,11 @@ export class Ingest {
         const ringKey = ringEventKey(event);
         const isReread =
           found.occurred_at <= (checkpoints.get(found.device_id) ?? mark);
-        // The rules that the read began with may have dropped it.
-        if (isReread && hasOtherRules(found.device_id)) continue;
+        // The rules before the change may have dropped it. Only a regular read tells it then.
+        const isExtraAfterChange =
+          !isRegular && plans.get(found.device_id)?.isSame !== true;
+        const isChanged = isExtraAfterChange || hasOtherRules(found.device_id);
+        if ((isReread || !isRegular) && isChanged) continue;
         // Ring may give it another label now, and with that another event ID.
         if (
           (isReread || !isRegular) &&

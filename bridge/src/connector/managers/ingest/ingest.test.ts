@@ -2095,6 +2095,29 @@ describe("Ingest: the catch-up", () => {
       expect(await ticks(ingest, 60)).toEqual([]);
     });
 
+    it("leave a press that a rule dropped to the regular read, when the rule is gone", async () => {
+      const ingest = await openHome();
+      await ticks(ingest, 1);
+      const rules = [
+        {
+          location_id: "loc-1",
+          camera_id: "42",
+          kind: "doorbell.ding",
+          action: "drop" as const,
+        },
+      ];
+      await ingest.updateEventRules(rules);
+      history.entries = [entry("dropped", clock.now(), { kind: "ding" })];
+      await clock.advance(minute);
+      await ingest.updateEventRules([]);
+      await clock.advance(20 * minute);
+      await ingest.catchUp(signal, false);
+      expect(await store.takeDueEvents(signal)).toEqual([]);
+      // The release before reads only then, and by the rules of that time.
+      await ingest.updateEventRules(rules);
+      expect(await ticks(ingest, 60)).toEqual([]);
+    });
+
     it("find a press, and leave a motion to the regular read, when its label is final", async () => {
       history.unread = ["42"];
       const ingest = await openHome();

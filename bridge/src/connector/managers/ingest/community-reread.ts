@@ -2,7 +2,8 @@
 // late, so a read goes back before the last one. That must tell nothing that a read which only goes
 // forward would not tell, unless Ring listed it late: so it never goes back past a change of the
 // camera's household, pairing or rules, and what was seen before is known by its kind and Ring ID, not by
-// its label. The reads that Recovery adds between two regular ones never move the place.
+// its label. The reads that Recovery adds between two regular ones never move the place, and after such
+// a change they tell nothing: a press that was dropped before it may still be ahead of the place.
 import { createHash } from "node:crypto";
 import type { CameraReread } from "../../access/outbox-store/index.ts";
 import type { CameraHousehold } from "../../access/ring-adapter/index.ts";
@@ -21,6 +22,8 @@ export interface RereadPlan {
   readonly from: number;
   readonly settings: string;
   readonly since: number;
+  /** Nothing of the camera's settings changed since the last regular read, as far as is known. */
+  readonly isSame: boolean;
 }
 
 export function planReread(read: {
@@ -33,13 +36,14 @@ export function planReread(read: {
   readonly saved: CameraReread | undefined;
 }): RereadPlan {
   const { now, mark, checkpoint, settings, saved } = read;
-  if (checkpoint === undefined) return { from: mark, settings, since: mark };
+  if (checkpoint === undefined)
+    return { from: mark, settings, since: mark, isSame: true };
   // Another release may have read since, or the settings changed: then nothing before is certain.
   const isSame = saved?.settings === settings && saved.readTo === checkpoint;
-  if (!isSame) return { from: checkpoint, settings, since: now };
+  if (!isSame) return { from: checkpoint, settings, since: now, isSame };
   const { since } = saved;
   const from = Math.max(since, checkpoint - COMMUNITY_OVERLAP_MS);
-  return { from, settings, since };
+  return { from, settings, since, isSame };
 }
 
 /**
