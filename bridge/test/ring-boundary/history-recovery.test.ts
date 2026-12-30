@@ -76,48 +76,81 @@ async function pressesTold(eventRules: readonly EventRule[]) {
   });
   await driveFakeClock(clock, ingest.catchUp(signal));
   await ingest.stop();
-  const events = await store.takeDueEvents(signal);
-  for (const { eventId } of events) await store.acknowledge(eventId, signal);
-  return events.map((e) => e.eventId).filter((id) => id.endsWith("-d"));
+  const told: string[] = [];
+  for (;;) {
+    const events = await store.takeDueEvents(signal);
+    if (events.length === 0) return told.filter((id) => id.endsWith("-d"));
+    for (const { eventId } of events) {
+      told.push(eventId);
+      await store.acknowledge(eventId, signal);
+    }
+  }
 }
 
-type Page = Awaited<ReturnType<FakeCamera["getEvents"]>>;
-it.each<[string, () => Page]>([
+/** Makes Ring's second page, which holds only what is older than needed, something else. */
+function replaceSecondPage(page: () => ReturnType<FakeCamera["getEvents"]>) {
+  const getEvents = camera.getEvents.bind(camera);
+  camera.getEvents = (options) =>
+    options?.pagination_key === undefined ? getEvents(options) : page();
+}
+const DAMAGED: RingClientCameraEvent = { created_at: "no time", kind: "ding" };
+
+it.each<[string, () => void]>([
   [
-    "fails",
+    "a page of the hour before fails",
     () => {
-      throw new Error("Ring said 503.");
+      replaceSecondPage(() => Promise.reject(new Error("Ring said 503.")));
     },
   ],
   [
-    "has an entry that cannot be read",
-    () => ({ events: [{ created_at: "no time", kind: "motion" }] }),
+    "an entry of the hour before cannot be read",
+    () => {
+      replaceSecondPage(() => Promise.resolve({ events: [DAMAGED] }));
+    },
   ],
-])(
-  "never tells a press that a rule dropped, when a page of the hour before %s",
-  async (_what, secondPage) => {
-    await store.startCatchup(START - 2 * HOUR, signal);
-    for (let read = 0; read < 2; read += 1) {
-      expect(await pressesTold(NO_PRESSES)).toEqual([]);
-      await clock.advance(HOUR);
-    }
-    // The last read ended an hour ago. The first page goes back past it, into the hour before.
-    const now = clock.now();
-    camera.history = [
-      row("dropped", now - 30 * MINUTE, "ding"),
-      ...Array.from({ length: 2 * PAGE }, (_, n) =>
-        row("motion-" + String(n), now - (31 + n) * MINUTE),
-      ),
-    ];
-    const getEvents = camera.getEvents.bind(camera);
-    camera.getEvents = (options) =>
-      options?.pagination_key === undefined
-        ? getEvents(options)
-        : Promise.resolve().then(secondPage);
-    expect(await pressesTold(NO_PRESSES)).toEqual([]);
+  [
+    "a new entry cannot be read",
+    () => {
+      camera.history = [DAMAGED, ...camera.history];
+    },
+  ],
+])("never tells a press that a rule dropped, when %s", async (_what, spoil) => {
+  await readTwice(NO_PRESSES);
+  // The first page goes back past the last read, into the hour before it.
+  const now = clock.now();
+  const history = [
+    row("dropped", now - 30 * MINUTE, "ding"),
+    ...Array.from({ length: 2 * PAGE }, (_, n) =>
+      row("motion-" + String(n), now - (31 + n) * MINUTE),
+    ),
+  ];
+  camera.history = history;
+  const getEvents = camera.getEvents.bind(camera);
+  spoil();
+  expect(await pressesTold(NO_PRESSES)).toEqual([]);
 
-    camera.getEvents = getEvents;
-    await clock.advance(MINUTE);
-    expect(await pressesTold([])).toEqual([]);
-  },
-);
+  camera.history = history;
+  camera.getEvents = getEvents;
+  await clock.advance(MINUTE);
+  expect(await pressesTold([])).toEqual([]);
+});
+
+it("tells a press once Ring gives its entry undamaged", async () => {
+  await readTwice([]);
+  const at = clock.now() - 30 * MINUTE;
+  camera.history = [DAMAGED, row("motion", at - HOUR)];
+  expect(await pressesTold([])).toEqual([]);
+  await clock.advance(MINUTE);
+  camera.history = [row("repaired", at, "ding"), row("motion", at - HOUR)];
+  expect(await pressesTold([])).toEqual(["repaired-d"]);
+  expect(await pressesTold([])).toEqual([]);
+});
+
+/** Two reads an hour apart, so that the next one goes back an hour before the last. */
+async function readTwice(eventRules: readonly EventRule[]): Promise<void> {
+  await store.startCatchup(START - 2 * HOUR, signal);
+  for (let read = 0; read < 2; read += 1) {
+    expect(await pressesTold(eventRules)).toEqual([]);
+    await clock.advance(HOUR);
+  }
+}
