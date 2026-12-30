@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0",
-  "specrew_version": "0.40.0-beta44",
-  "runtime_bundle_sha256": "55312a191e3bd298eeb82b6393e9dcd1577ec21b3be0f8652d0539cb3400f4ef",
+  "specrew_version": "0.40.0-beta45",
+  "runtime_bundle_sha256": "d226c0dd0cf599169d4907d800021dd13caa1d47b575abe7886376dfe2d3ee08",
   "managed_files": [
     {
       "path": "_load.ps1",
@@ -25,7 +25,7 @@
     },
     {
       "path": "continuous-co-review-navigator.ps1",
-      "sha256": "8cec582ecedd036c4aa5e57c944cf973ffcb0931badf42474006bab53e56bcc1"
+      "sha256": "bc364edf30083a6ca57c201ec38d91bf087861e410f894bbc697fcfdce2c16fd"
     },
     {
       "path": "escalation-latch.ps1",
@@ -65,7 +65,7 @@
     },
     {
       "path": "review-authority-core.ps1",
-      "sha256": "b912b93b7fc6bf7d69ddfdbe1d53f00444de41fc0830208512bcc1032d38a00f"
+      "sha256": "e22a96d80956d2a860a88eaed5796d336a9048c7599c1ee31da988db2ff2078b"
     },
     {
       "path": "review-authority-cutover.ps1",
@@ -85,7 +85,7 @@
     },
     {
       "path": "review-campaign-orchestrator.ps1",
-      "sha256": "4b688189e14a4d8403f74dfac22882f0d3d73e3ac08e4af7e15f8f09c478c92c"
+      "sha256": "0e3cadabb4bf5aa45ba061d06a9fb015146d7df1ec2acb54ae6c40aba7ed1feb"
     },
     {
       "path": "review-claude-harness-port.ps1",
@@ -161,7 +161,7 @@
     },
     {
       "path": "review-signoff-evidence-gate.ps1",
-      "sha256": "80c5f02a62b13cd1a6e0abdd71bb7296a7fd053b1c4f5950dfd1a8ce6d08d681"
+      "sha256": "bab89bf5e5cae8c7b4618c326641832a0b7f24ebd42b2f97cb313d8b5c1eeb47"
     },
     {
       "path": "review-target-port.ps1",
@@ -205,7 +205,7 @@
     },
     {
       "path": "signoff-gate-wiring.ps1",
-      "sha256": "641d5844e9af9f6ae85c0333e5f6ee8a36dcc5f0aabb2f74bc59e8cd438d2823"
+      "sha256": "bdacaddf378397bb92d8a4935db32f61c879261c08a1884d92c2692422612001"
     },
     {
       "path": "stop-intent-contract.ps1",

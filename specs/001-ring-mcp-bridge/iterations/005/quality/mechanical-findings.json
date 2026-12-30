@@ -2,7 +2,7 @@
   "schemaVersion": "v1",
   "featureRef": "specs/001-ring-mcp-bridge/spec.md",
   "iterationRef": "specs/001-ring-mcp-bridge/iterations/005",
-  "generatedAt": "2026-12-30T18:21:57Z",
+  "generatedAt": "2026-12-30T22:16:13Z",
   "generator": {
     "name": "specrew-mechanical-checks",
     "version": "0.40.0"
