@@ -199,12 +199,12 @@ export interface RingHistoryPort {
     options?: { readonly maxPages?: number },
   ): Promise<
     RingHistoryRead & {
-      /** The cameras whose needed history was read to its end. */
+      /** The cameras whose place in the history may move to the time of this read. */
       readonly completeCameras: readonly string[];
       /**
        * The cameras of which something may be missing (K16): the history stopped short, or an entry
-       * could not be read. The second kind is among the complete ones too. Reading its pages again
-       * is worth a try, but its place need not wait for an entry that Ring may never repair.
+       * could not be read. Their history is read again soon. One can be among the complete ones too:
+       * once Ring's list reached the camera's place, waiting there would do more harm than good.
        */
       readonly incompleteCameras?: readonly string[];
     }

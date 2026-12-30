@@ -1815,7 +1815,7 @@ describe("RingApiAdapter camera history", () => {
         adapter.cameraHistory(() => wanted, never()),
       );
       return {
-        isRead: read.completeCameras.includes("42"),
+        canMoveOn: read.completeCameras.includes("42"),
         isMissed: read.incompleteCameras?.includes("42"),
         ids: read.entries.map((entry) => entry.ring_event_id),
       };
@@ -1831,30 +1831,33 @@ describe("RingApiAdapter camera history", () => {
       ["is out of order", [press, older, eventOf("o", -10)], "fails"],
     ])("misses nothing when it %s", async (_what, page, next) => {
       const read = await readWith(page, next);
-      expect(read).toMatchObject({ isRead: true, isMissed: false });
+      expect(read).toMatchObject({ canMoveOn: true, isMissed: false });
       expect(read.ids).toEqual(expect.arrayContaining(["press", "older"]));
     });
 
-    it.each<[string, RingClientCameraEvent[], Parameters<typeof readWith>[1]]>([
-      ["a needed page fails", [press], "fails"],
-      ["a needed entry is damaged", [press, damaged, older], "ends"],
-      ["a page fails after a late needed one", [press, older, later], "fails"],
+    it.each<
+      [string, boolean, RingClientCameraEvent[], Parameters<typeof readWith>[1]]
+    >([
+      ["a needed page fails", false, [press], "fails"],
+      ["a needed entry is damaged", true, [press, damaged, older], "ends"],
+      ["a page fails after a late one", true, [press, older, later], "fails"],
       [
-        "the pages after such a one do not end",
+        "no end comes after a late one",
+        true,
         [press, older, later],
         "never ends",
       ],
       [
-        "an entry before such a one is damaged",
+        "one before a late one is damaged",
+        true,
         [press, older, damaged, later],
         "ends",
       ],
     ])(
-      "says that something may be missing when %s, and whether every page came",
-      async (_what, page, next) => {
+      "says that something may be missing when %s, and that the place may move: %s",
+      async (_what, canMoveOn, page, next) => {
         const read = await readWith(page, next);
-        expect(read.isMissed).toBe(true);
-        expect(read.isRead).toBe(next === "ends");
+        expect(read).toMatchObject({ canMoveOn, isMissed: true });
         expect(read.ids).toContain("press");
       },
     );

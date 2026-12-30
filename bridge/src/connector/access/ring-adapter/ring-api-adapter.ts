@@ -117,9 +117,9 @@ const NO_ANSWER = "Ring did not answer in time.";
 const EARLIER_CALL_RUNNING =
   "Ring has not yet answered an earlier call, so no new call was made.";
 
-/** One camera's history. `isRead`: every needed page came, whatever could be made of its entries. */
+/** One camera's history, and whether its place may move although something may be missing. */
 interface CameraPagesRead extends RingHistoryRead {
-  readonly isRead: boolean;
+  readonly canMoveOn: boolean;
   readonly failure?: RingAdapterError;
 }
 
@@ -993,7 +993,7 @@ export class RingApiAdapter implements RingPort, RingPushPort, RingHistoryPort {
         entries.push(
           ...found.entries.map((entry) => ({ ...entry, ...household })),
         );
-        if (found.isRead) completeCameras.push(String(camera.id));
+        if (found.canMoveOn) completeCameras.push(String(camera.id));
         if (found.truncated) incompleteCameras.push(String(camera.id));
         if (found.failure) failures.push(found.failure);
       }
@@ -1017,6 +1017,11 @@ export class RingApiAdapter implements RingPort, RingPushPort, RingHistoryPort {
   ): Promise<CameraPagesRead> {
     const progress = new HistoryProgress(wanted);
     const { entries } = progress;
+    const endOf = (isAtEnd: boolean) => ({
+      entries,
+      canMoveOn: isAtEnd || progress.canMoveOn,
+      truncated: !(isAtEnd || progress.hasNeeded) || progress.isUnreadable,
+    });
     let key: string | undefined;
     let emptyPages = 0;
     for (let page = 0; page < maxPages; page += 1) {
@@ -1040,9 +1045,8 @@ export class RingApiAdapter implements RingPort, RingPushPort, RingHistoryPort {
           device_id: String(camera.id),
           error_code: error.kind,
         });
-        if (progress.hasNeeded)
-          return { entries, isRead: true, truncated: progress.isUnreadable };
-        return { entries, isRead: false, truncated: true, failure: error };
+        const read = endOf(false);
+        return progress.hasNeeded ? read : { ...read, failure: error };
       }
       const isDone = progress.addPage(
         answer.events.map((event) => historyEntry(event, camera, locationId)),
@@ -1053,11 +1057,9 @@ export class RingApiAdapter implements RingPort, RingPushPort, RingHistoryPort {
       const isAtEnd =
         !key ||
         (isEmpty && (key === pageKey || emptyPages === EMPTY_PAGES_AT_END));
-      if (isDone || isAtEnd)
-        return { entries, isRead: true, truncated: progress.isUnreadable };
+      if (isDone || isAtEnd) return endOf(true);
     }
-    const isRead = progress.hasNeeded;
-    return { entries, isRead, truncated: !isRead || progress.isUnreadable };
+    return endOf(false);
   }
 
   #cameraEnabled(

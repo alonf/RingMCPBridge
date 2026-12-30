@@ -1,6 +1,10 @@
-// How far one camera's history was read (iteration 005, RW). A read goes back further than it needs
-// to, for what Ring lists late. That older part can only add something: when Ring does not give it,
-// or gives it damaged, the camera counts as read all the same, as it would without the extra part.
+// How far one camera's history was read (iteration 005, RW). Two questions, with two answers:
+// - May the camera's place move? As soon as Ring's list reached what is not needed any more, as in
+//   the release before this one. A place that waits lets a press come back that a rule dropped, once
+//   the rule is removed.
+// - May something be missing? That is stricter, and decides whether the history is read again and
+//   reported. The part before what is needed is read for what Ring lists late, and can only add
+//   something: it counts for neither.
 import type { RingHistoryEntry, WantedHistory } from "./ring-port.ts";
 
 export class HistoryProgress {
@@ -10,6 +14,7 @@ export class HistoryProgress {
   #previous = Infinity;
   #isInOrder = true;
   #hasNeeded = false;
+  #canMoveOn = false;
   // An entry that could not be read may be the press someone missed (K16).
   #isNeededUnreadable = false;
   #isOlderUnreadable = false;
@@ -23,6 +28,11 @@ export class HistoryProgress {
     return this.#hasNeeded;
   }
 
+  /** The camera's place may move: an entry that is not needed came, in any order, or an empty page. */
+  get canMoveOn(): boolean {
+    return this.#canMoveOn;
+  }
+
   /** An entry that was needed, or may have been, could not be read. */
   get isUnreadable(): boolean {
     const isOlderNeeded = this.#isOlderUnreadable && !this.#hasNeeded;
@@ -34,6 +44,7 @@ export class HistoryProgress {
    * when the pages after it can hold nothing that is wanted.
    */
   addPage(page: readonly (RingHistoryEntry | undefined)[]): boolean {
+    this.#canMoveOn ||= page.length === 0;
     let isReached = false;
     for (const entry of page) {
       if (entry === undefined) {
@@ -50,8 +61,9 @@ export class HistoryProgress {
   #note(at: number): void {
     this.#isInOrder &&= at <= this.#previous;
     this.#previous = at;
-    this.#hasNeeded =
-      at <= this.#wanted.needed && (this.#hasNeeded || this.#isInOrder);
+    const isOlder = at <= this.#wanted.needed;
+    this.#hasNeeded = isOlder && (this.#hasNeeded || this.#isInOrder);
+    this.#canMoveOn ||= isOlder;
   }
 
   #skipUnreadable(): void {
