@@ -1825,9 +1825,13 @@ describe("Ingest: the catch-up", () => {
     await ingest.catchUpIfDue(signal);
     await collect();
     expect(markers).toEqual(["catchup_done"]);
-    // Its push may still come. It is read again when that time is over, not an hour later.
+    // No regular read of this camera ever finished, so only the next regular one tells its press.
     expect(written).toEqual(["read-m"]);
-    await clock.advance(10 * 60_000);
+    await clock.advance(54 * 60_000);
+    await ingest.catchUpIfDue(signal);
+    await collect();
+    expect(written).toEqual(["read-m"]);
+    await clock.advance(60_000);
     await ingest.catchUpIfDue(signal);
     await collect();
     expect(written).toEqual(["read-m", "missed-d"]);
@@ -2119,10 +2123,8 @@ describe("Ingest: the catch-up", () => {
     });
 
     it("find a press, and leave a motion to the regular read, when its label is final", async () => {
-      history.unread = ["42"];
       const ingest = await openHome();
       await ticks(ingest, 1);
-      history.unread = [];
       const press = entry("press", START - minute, { kind: "ding" });
       const motion = (person: boolean) =>
         entry("motion", START - 2 * minute, { person });

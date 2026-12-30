@@ -22,7 +22,7 @@ export interface RereadPlan {
   readonly from: number;
   readonly settings: string;
   readonly since: number;
-  /** Nothing of the camera's settings changed since the last regular read, as far as is known. */
+  /** A regular read finished under these settings, and nothing changed them since. */
   readonly isSame: boolean;
 }
 
@@ -36,8 +36,9 @@ export function planReread(read: {
   readonly saved: CameraReread | undefined;
 }): RereadPlan {
   const { now, mark, checkpoint, settings, saved } = read;
+  // A camera that no regular read finished may have been skipped because of a rule.
   if (checkpoint === undefined)
-    return { from: mark, settings, since: mark, isSame: true };
+    return { from: mark, settings, since: mark, isSame: false };
   // Another release may have read since, or the settings changed: then nothing before is certain.
   const isSame = saved?.settings === settings && saved.readTo === checkpoint;
   if (!isSame) return { from: checkpoint, settings, since: now, isSame };
