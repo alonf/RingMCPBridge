@@ -2050,6 +2050,37 @@ describe("Ingest: the catch-up", () => {
       );
     });
 
+    it("leave a press of the last minutes to its push, and find it later when that is lost", async () => {
+      const ingest = await openHome();
+      await ticks(ingest, 1);
+      const pressAt = (id: string, at: number) =>
+        entry(id, at, { kind: "ding" });
+      const pushed = pressAt("pushed", clock.now());
+      await clock.advance(minute / 2);
+      history.entries = [pushed];
+      await ingest.catchUp(signal, false);
+      ingest.pushReceived({
+        device_id: "42",
+        location_id: "loc-1",
+        device_type: "doorbell",
+        payload: {
+          android_config: { category: "com.ring.pn.live-event.ding" },
+          analytics: { triggered_at: pushed.occurred_at },
+          data: { event: { ding: { id: "pushed", subtype: "ding" } } },
+        },
+      });
+      await ingest.flush();
+      await store.markAllUnsent(signal);
+      const events = await store.takeDueEvents(signal);
+      expect(events.map(({ eventId }) => eventId)).toEqual(["pushed-d"]);
+      expect(events[0]?.body.from_history).not.toBe(true);
+      await store.acknowledge("pushed-d", signal);
+
+      history.entries = [pressAt("not-pushed", clock.now()), pushed];
+      await clock.advance(minute / 2);
+      expect(await ticks(ingest, 15)).toEqual(["not-pushed-d"]);
+    });
+
     it("find a press, and leave a motion to the regular read, when its label is final", async () => {
       history.unread = ["42"];
       const ingest = await openHome();

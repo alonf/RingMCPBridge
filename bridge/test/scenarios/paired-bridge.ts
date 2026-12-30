@@ -119,11 +119,12 @@ export interface PairedBridge {
   /**
    * Stops the home and starts it on the same files. `fromLastRelease` puts an outbox in place as
    * the last release left it, beside the callback references that release kept. `isUnlinked` takes
-   * the Ring account's grant away meanwhile.
+   * the Ring account's grant away meanwhile. `isUnpaired` leaves the pairing out of the settings.
    */
   restartHome(options?: {
     readonly fromLastRelease?: boolean;
     readonly isUnlinked?: boolean;
+    readonly isUnpaired?: boolean;
   }): Promise<void>;
   stopCore(): Promise<void>;
   startCore(): Promise<void>;
@@ -324,18 +325,19 @@ export async function startPairedBridge(
     port: await freePort(),
     pairs: [pairing(startAt)],
   });
-  async function startHome(): Promise<RunningHome> {
+  async function startHome(isUnpaired = false): Promise<RunningHome> {
+    const isPaired = options.sourceSelection !== false && !isUnpaired;
     const outbox = await OutboxStore.open(
       { path: join(folder, OUTBOX_FILE), clock },
       signal,
     );
     const home = assembleHome({
       partner: (operation) => webhook.handle(operation),
-      pairedCameras: options.sourceSelection === false ? [] : config.pairs,
+      pairedCameras: isPaired ? config.pairs : [],
       ring: engine,
       push: cloud,
       history: cloud,
-      ...(options.sourceSelection !== false && {
+      ...(isPaired && {
         pairedHistory: (pair, callSignal) => webhook.history(pair, callSignal),
       }),
       outbox,
@@ -465,7 +467,7 @@ export async function startPairedBridge(
       await stopHome();
       if (options.fromLastRelease) await outboxOfLastRelease(folder, clock);
       if (options.isUnlinked) unlinkAccount(folder);
-      home = await startHome();
+      home = await startHome(options.isUnpaired);
     },
     stopCore,
     startCore,

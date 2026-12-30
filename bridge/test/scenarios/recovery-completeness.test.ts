@@ -320,6 +320,34 @@ describe("an interrupted recovery", () => {
   );
 });
 
+describe("a pairing left out of the settings for less than a minute", () => {
+  it.each([
+    ["the home has run with it", false],
+    ["the home has just been upgraded", true],
+  ])(
+    "gives a press of that time once, from its push, when %s",
+    async (_title, fromLastRelease) => {
+      await recovered();
+      await bridge.restartHome({ isUnpaired: true, fromLastRelease });
+      await bridge.settled();
+      const made = press();
+      await driveUntil(bridge.clock, () =>
+        bridge.stored.some(({ event }) => event.kind === "doorbell.ding"),
+      );
+      expect(bridge.clock.now() - made.pressedAt).toBeLessThan(MINUTE_MS / 2);
+      await bridge.restartHome();
+      const events = await recovered(20 * MINUTE_MS);
+      expect(events).toHaveLength(1);
+      expect(events[0]).toMatchObject({
+        kind: "doorbell.ding",
+        occurred_at: utc(made.pressedAt),
+      });
+      expect(events[0]).not.toHaveProperty("late");
+    },
+    SCENARIO_TIMEOUT_MS,
+  );
+});
+
 describe("an upgrade from the last release (K1)", () => {
   it(
     "adds nothing for the presses of the last day, whose callbacks that release already sent",
