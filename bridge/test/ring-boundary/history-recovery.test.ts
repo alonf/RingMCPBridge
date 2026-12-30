@@ -224,6 +224,29 @@ it("does not tell a silenced press in an extra read, when the camera was never r
   await ingest.stop();
 });
 
+it("does not bring back a silenced press that Ring lists after the first read of the camera", async () => {
+  await store.startCatchup(START - 3 * HOUR, signal);
+  const ingest = openHome();
+  await ingest.updateEventRules([
+    { location_id: "loc-1", camera_id: "42", action: "drop" },
+  ]);
+  const old = row("old", START - 5 * HOUR);
+  camera.history = [old];
+  expect(await pressesReadBy(ingest)).toEqual([]);
+  await clock.advance(10 * MINUTE);
+  const silenced = row("silenced", clock.now(), "ding");
+  await clock.advance(10 * MINUTE);
+  await ingest.updateEventRules([]);
+  await clock.advance(40 * MINUTE);
+  expect(await pressesReadBy(ingest)).toEqual([]);
+  camera.history = [silenced, old];
+  await clock.advance(5 * MINUTE);
+  expect(await pressesReadBy(ingest, false)).toEqual([]);
+  await clock.advance(55 * MINUTE);
+  expect(await pressesReadBy(ingest)).toEqual([]);
+  await ingest.stop();
+});
+
 /** Two reads an hour apart, so that the next one goes back an hour before the last. */
 async function readTwice(eventRules: readonly EventRule[]): Promise<void> {
   await store.startCatchup(START - 2 * HOUR, signal);
