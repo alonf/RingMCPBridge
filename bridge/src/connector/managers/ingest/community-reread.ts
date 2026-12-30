@@ -36,9 +36,10 @@ export function planReread(read: {
   readonly saved: CameraReread | undefined;
 }): RereadPlan {
   const { now, mark, checkpoint, settings, saved } = read;
-  // A camera that no regular read finished may have been skipped because of a rule.
+  // A camera that no regular read finished may have been skipped because of a rule. So the reads
+  // after its first one go back no further than that one.
   if (checkpoint === undefined)
-    return { from: mark, settings, since: mark, isSame: false };
+    return { from: mark, settings, since: now, isSame: false };
   // Another release may have read since, or the settings changed: then nothing before is certain.
   const isSame = saved?.settings === settings && saved.readTo === checkpoint;
   if (!isSame) return { from: checkpoint, settings, since: now, isSame };

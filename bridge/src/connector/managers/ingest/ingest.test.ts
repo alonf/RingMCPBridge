@@ -1659,6 +1659,20 @@ describe("Ingest: the catch-up", () => {
     return events.map(({ eventId }) => eventId);
   }
 
+  /** A home that read its camera for the first time an hour ago, under these settings. */
+  async function homeReadBefore(
+    changes: Partial<IngestOptions> = {},
+    household: CameraHousehold = { location_id: "loc-1" },
+  ) {
+    clock = new FakeClock(START - hour);
+    const home = { store: await openStore(), history: new FakeHistory() };
+    home.history.household = household;
+    await home.store.startCatchup(START - 3 * hour, signal);
+    expect(await runWith(changes, home)).toEqual([]);
+    await clock.advance(hour);
+    return home;
+  }
+
   it("counts a signed callback it cannot keep: refused until it knows the camera, dropped by a rule (K8)", async () => {
     const store = await openStore();
     const ingest = catchUpIngest(store, new FakeHistory(), true);
@@ -1870,6 +1884,7 @@ describe("Ingest: the catch-up", () => {
     ])(
       "does not tell a press again that its callback told, when the pairing was %s",
       async (_change, next) => {
+        home = await homeReadBefore(pairedSince(0));
         home.history.entries = [press("told", 10)];
         expect(await runWith(pairedSince(0), home)).toEqual([]);
         await clock.advance(minute);
@@ -1886,6 +1901,7 @@ describe("Ingest: the catch-up", () => {
 
     it("still finds a press from before a pairing that Ring lists late, while nothing changes", async () => {
       const pairing = pairedSince(START - 5 * minute);
+      home = await homeReadBefore(pairing);
       expect(await runWith(pairing, home)).toEqual([]);
       await clock.advance(minute);
       home.history.entries = [press("before", 10), press("during", 4)];
@@ -1909,6 +1925,7 @@ describe("Ingest: the catch-up", () => {
           action: "drop",
         },
       ] satisfies IngestOptions["eventRules"];
+      home = await homeReadBefore({ eventRules });
       home.history.entries = [press("dropped", 10)];
       expect(await runWith({ eventRules }, home)).toEqual([]);
       await clock.advance(minute);
@@ -1931,12 +1948,10 @@ describe("Ingest: the catch-up", () => {
   ])(
     "does not tell a household about the time before it had a camera that %s",
     async (_change, before, after, told) => {
-      const home = { store: await openStore(), history: new FakeHistory() };
-      await home.store.startCatchup(START - 3 * hour, signal);
+      const home = await homeReadBefore({}, before);
       const press = (id: string, at: number, household: CameraHousehold) =>
         entry(id, at, { kind: "ding", ...household });
       const known = START - 10 * 60_000;
-      home.history.household = before;
       home.history.entries = [press("known", known, before)];
       expect(await runWith({}, home)).toEqual(told);
       home.history.household = after;
@@ -1958,8 +1973,7 @@ describe("Ingest: the catch-up", () => {
   it.each(["live", "history"])(
     "tells a press that Ring lists late under the ID of a person told from %s",
     async (source) => {
-      const home = { store: await openStore(), history: new FakeHistory() };
-      await home.store.startCatchup(START - 3 * hour, signal);
+      const home = await homeReadBefore();
       const person = entry("visit", START - 10 * 60_000, { person: true });
       if (source === "live") {
         const ingest = catchUpIngest(home.store, home.history);
@@ -2123,6 +2137,7 @@ describe("Ingest: the catch-up", () => {
     });
 
     it("find a press, and leave a motion to the regular read, when its label is final", async () => {
+      ({ store, history } = await homeReadBefore());
       const ingest = await openHome();
       await ticks(ingest, 1);
       const press = entry("press", START - minute, { kind: "ding" });
@@ -2146,8 +2161,7 @@ describe("Ingest: the catch-up", () => {
     it.each(labels)(
       "tells it once from two reads: %s",
       async (_order, first, told) => {
-        const home = { store: await openStore(), history: new FakeHistory() };
-        await home.store.startCatchup(START - 3 * hour, signal);
+        const home = await homeReadBefore();
         home.history.entries = [motion(first)];
         expect(await runWith({}, home)).toEqual([told]);
         await clock.advance(60_000);
@@ -2197,10 +2211,8 @@ describe("Ingest: the catch-up", () => {
   });
 
   it("finds a press that Ring lists almost an hour late", async () => {
-    const store = await openStore();
-    const history = new FakeHistory();
+    const { store, history } = await homeReadBefore();
     const ingest = catchUpIngest(store, history);
-    await store.startCatchup(START - 3 * hour, signal);
     await ingest.catchUp(signal);
     history.entries = [entry("late", START - 59 * 60_000, { kind: "ding" })];
     await clock.advance(60_000);
