@@ -32,9 +32,9 @@
 
 ## Gap Ledger
 
-- **deferred** — SC-002, real outage test. The failed test of 16 December has not been repeated, because it needs a deployment and a real press. The local recovery tests pass. Deferred to iteration 006 by the owner, decision `defer-requirement-sc-002-aac626ab`.
-- **deferred** — SC-001, time from the real trigger. No record measures a HIGH event from the moment a device is triggered, and no list shows that every event arrived. Deferred to iteration 006 by the owner, decision `defer-requirement-sc-001-d39f0b75`.
-- **deferred** — FR-043, alert by email. SMS arrived in time. No record shows that an email arrives. Deferred to iteration 006 by the owner, decision `defer-requirement-fr-043-4f15e45d`.
+- **deferred** — SC-002, real outage test. The failed test of 16 December has not been repeated, because it needs a deployment and a real press. The local recovery tests pass. Deferred to iteration 006 by the owner, decision `defer-requirement-sc-002-aac626ab`. [`.squad\decisions.md`](../../../../.squad/decisions.md#2026-12-31t125427z--deferred-requirement-sc-002-to-iteration-006-typed-by-the-human)
+- **deferred** — SC-001, time from the real trigger. No record measures a HIGH event from the moment a device is triggered, and no list shows that every event arrived. Deferred to iteration 006 by the owner, decision `defer-requirement-sc-001-d39f0b75`. [`.squad\decisions.md`](../../../../.squad/decisions.md#2026-12-31t125726z--deferred-requirement-sc-001-to-iteration-006-typed-by-the-human)
+- **deferred** — FR-043, alert by email. SMS arrived in time. No record shows that an email arrives. Deferred to iteration 006 by the owner, decision `defer-requirement-fr-043-4f15e45d`. [`.squad\decisions.md`](../../../../.squad/decisions.md#2026-12-31t130257z--deferred-requirement-fr-043-to-iteration-006-typed-by-the-human)
 - **fixed-now** — FR-008, FR-013, FR-036 and FR-042. The lost doorbell press of DRIFT-004-11 is reproduced and fixed locally. See the [drift log](drift-log.md), DRIFT-005-08 to DRIFT-005-17.
 - **fixed-now** — FR-016, FR-018 and FR-020. Photos keep the camera's proportions, and an agent never gets more than 1280 pixels.
 
@@ -83,6 +83,14 @@ The owner typed `stop the review here` on 31 December 2026, with 33 findings ope
 **The new finding `cd04333f`.** A press almost 24 hours old is lost when the first history read after a restart fails and the camera was never read before. The Implementer compared both versions with a temporary test, which is not in the repository. Both lose the press while the link stays open. Both recover it when the link reconnects within the first ten minutes, and both recover a press of 20 hours ago. So it is not worse than `77cf043`.
 
 ## Independent review
+
+<!-- SPECREW-DERIVED-INDEPENDENT-REVIEW v1 -->
+<!-- Derived from the review authority store. Do not hand-edit: the validator recomputes it. -->
+- Run: run-20261231-000915124-5b9ba655 (harness codex-cli-file-primary)
+- Outcome: findings, complete, current, valid - 1 finding(s)
+- Reviewed tree: 1f5fdf12eee96d6f95e36e2b483aaa486b0e26ee
+- Coverage: 80 source path(s) of 93 declared and checked against the frozen target.
+<!-- /SPECREW-DERIVED-INDEPENDENT-REVIEW -->
 
 Codex reviewed `aaff365` in run `run-20261231-000915124-5b9ba655`, tree `1f5fdf12eee96d6f95e36e2b483aaa486b0e26ee`. The run is complete and current. Its verdict is `findings`, and Specrew records `can approve: false`. **This is not a clean pass.** The sign-off rests on the owner's decision to stop.
 
