@@ -33,12 +33,12 @@ Make the work of iterations 004 and 005 safe to deploy, and prove it in the real
 | --- | --- | --- | --- | ---: | --- | --- | --- | --- | --- | --- |
 | P01 | Define the restart of the audit chain, the check for actual effort and the test set of Specrew's own run | FR-035, FR-043, FR-046 | US6 | 2 | Spec Steward | specs/001-ring-mcp-bridge/contracts/**, specs/001-ring-mcp-bridge/data-model.md, scripts/**, .specrew/verification-plan.json | planned | Claude | — | — |
 | D01 | Update the dependencies so that the audit and licence gates pass | FR-038, FR-042 | US2, US7 | 2 | Implementer | package.json, package-lock.json, bridge/package.json, scripts/** | planned | Claude | — | — |
-| R01 | Accept a recorded gap in the event audit after going back to the released version and upgrading again | FR-035, FR-046 | US6 | 5 | Implementer | bridge/src/core/access/audit/**, bridge/src/core/managers/event/**, bridge/src/utilities/query-layer/migrations/**, bridge/test/** | planned | Claude | — | — |
+| R01 | Start the event audit chain again, on record, after going back to the released version and upgrading | FR-035, FR-046 | US6 | 5 | Implementer | bridge/src/core/access/audit/**, bridge/src/core/managers/event/**, bridge/src/utilities/query-layer/migrations/**, bridge/test/** | planned | Claude | — | — |
 | A01 | Raise an alert for each health problem, also when another one is active | FR-043, SC-010 | US6 | 2 | Implementer | infra/modules/**, bridge/test/infra/** | planned | Claude | — | — |
 | F01 | Keep an unsent recovery push while its household is missing | FR-013 | US2 | 2 | Implementer | bridge/src/core/clients/delivery/**, bridge/src/host/**, bridge/test/** | planned | Claude | — | — |
 | F02 | Never move a client's saved place back when two reads overlap | FR-011 | US2 | 2 | Implementer | bridge/src/core/access/subscriptions/**, bridge/test/** | planned | Claude | — | — |
 | F03 | Remove camera frames from memory at home after deletion and after the retention time | FR-021, FR-037 | US3, US6 | 2 | Implementer | bridge/src/connector/**, bridge/src/core/**, bridge/test/** | planned | Claude | — | — |
-| V01 | Prepare the deployment: migrations on a filled database, speed on slow storage, both version orders, steps, way back and stop conditions | FR-042, FR-045, FR-046, SC-011 | US2, US7 | 4 | Implementer | bridge/test/**, infra/**, specs/001-ring-mcp-bridge/iterations/006/quality/** | planned | Claude | — | — |
+| V01 | Prepare the deployment: migrations on a filled database, speed on slow storage, both version orders, steps, way back with its photo limit, and stop conditions | FR-042, FR-045, FR-046, SC-011 | US2, US7 | 4 | Implementer | bridge/test/**, infra/**, specs/001-ring-mcp-bridge/iterations/006/quality/** | planned | Claude | — | — |
 | V02 | After an approved deployment, collect the field evidence with the owner | FR-042, FR-043, SC-001, SC-002 | US2, US6 | 5 | Implementer | specs/001-ring-mcp-bridge/iterations/006/quality/** | planned | Claude | — | — |
 | RV | Review the hardening controls before code, then the finished change in at most two rounds | FR-011, FR-013, FR-035, FR-043, FR-046 | US2, US6 | 4 | Reviewer | specs/001-ring-mcp-bridge/iterations/006/quality/** | planned | Codex | — | — |
 | RW | Correct findings that block by the owner's rule and rerun the affected checks | FR-011, FR-013, FR-035, FR-043, FR-046 | US2, US6 | 12 | Implementer | bridge/src/**, bridge/test/**, infra/** | planned | Claude | — | — |
@@ -57,7 +57,13 @@ Make the work of iterations 004 and 005 safe to deploy, and prove it in the real
 
 ## Concurrency Rationale
 
-P01 comes first, and then the first checkpoint of RV. No product code changes before both are done and the owner has approved `before-implement`. D01 follows, so that every later test runs with the new dependencies. R01, A01, F01, F02 and F03 touch different files and can be done in any order. R01 is the largest and goes first. V01 needs all of them. The code review follows V01, and RW follows the review. V02 needs an approved deployment and comes last. RV ends after V02 with a look at the field evidence.
+1. P01 first writes the contract and design text for R01 and F03. This is still planning.
+2. RV does the hardening review of that text and signs the hardening gate.
+3. The owner decides on `before-implement`. No code or script changes before that.
+4. P01 then adds the effort check and the larger test set. D01 follows, so that every later test runs with the new dependencies.
+5. R01 is the largest and goes first. A01, F01, F02 and F03 follow in any order. The tasks run one after the other, because their folders overlap.
+6. V01 needs all of them. The code review and RW follow.
+7. V02 needs an approved deployment and comes last. RV ends with a look at the field evidence.
 
 ## Phase Baseline
 
@@ -74,15 +80,15 @@ P01 comes first, and then the first checkpoint of RV. No product code changes be
 
 ### Audit chain after going back (R01)
 
-`77cf043` writes only the chain of the 30-day event audit. It advances the counter and leaves the two check values of each entry empty. The new version then reports a mismatch, and later the 30-day deletion stops.
+`77cf043` writes only the chain of the 30-day event audit. It leaves the two check values of each entry empty. Its 30-day deletion also removes protected entries at the start of the chain and does not move the recorded start. Both make the check fail after the next upgrade. The review of 005 described only the first. The second comes from reading both versions and is not tested yet.
 
-- When the new version starts, it looks for entries without check values after the last checked entry. It does this under the lock of the chain and before it writes a new event.
-- It records the first and last number of the gap and the count of entries in the one-year audit, in the same transaction. The chain then continues after the gap.
-- The check accepts a gap only if the one-year audit has a record for exactly that range. A single entry whose check values were emptied is still a mismatch.
-- The 30-day deletion can pass a recorded gap. The owner sees one notice for each gap.
-- P01 decides where the record is kept and how the owner is told. The hardening review must try to hide a change behind a false gap.
+- When the new version starts, it looks for both signs. It does this under the lock of the chain and before it writes an event.
+- If it finds one, it starts the chain again after the last entry. The first upgrade starts the chain in the same way, so the 30-day deletion needs no second method.
+- Before the restart it checks the protected entries that remain. In the same transaction it writes the range, the count and the result of that check to the one-year audit. The write-once copy then holds this record too.
+- The owner sees one notice for each restart. A restart is never silent.
+- One changed, emptied or removed entry inside the protected part is still a mismatch and never causes a restart. Entries removed at its very start look the same as the deletion by the released version. They cause a restart, and only the notice shows it.
 
-The entries inside a gap stay unprotected, as they always are in the released version. The write-once copy covers only the two longer audits, so a gap does not touch it.
+The entries before a restart are no longer protected as a chain. P01 writes the exact conditions and the text of the notice. The hardening review must try to hide a change behind a false restart.
 
 ### Health alerts (A01)
 
@@ -92,7 +98,7 @@ The query returns one row for each active problem instead of only the first. The
 
 - **F01.** "The household is not known now" and "the household may not receive pushes" become two different answers. Only the second one ends a saved push. The saved push still ends with its retention time.
 - **F02.** The comparison of the saved place moves into the write itself, for SQL Server and SQLite. The test uses overlapping transactions on a real SQL Server.
-- **F03.** A deletion by the owner reaches the home, also when the home was not connected at that moment. Frames older than the retention time are not served.
+- **F03.** The core already sends a maximum age with a frame request, and the home in use already obeys it. The core now always sends one: the time since the last deletion or the retention time, whichever is shorter. The time of the deletion is already stored. No deleted frame is then served, also after a reconnect or by a home that is not upgraded. An upgraded home also drops such a frame from memory. If it is connected, the core asks for that right after the deletion, without a call to Ring. If it is not connected, the frame can stay in its memory, never served, until the next request for that camera, a restart or the end of the 7 days. The link gets no new message.
 
 ### Dependencies (D01)
 
@@ -100,12 +106,14 @@ The query returns one row for each active problem instead of only the first. The
 
 ### Deployment (V01, V02)
 
-The deploy workflow accepts only a commit whose CI passed. The CI starts for a pull request, so V01 ends with a question to the owner about a draft pull request. A merge is not needed for a deployment from the branch.
+The deploy workflow accepts only a commit whose CI passed. The CI starts for a pull request, so V01 ends with a question to the owner about a draft pull request. The workflow and the GitHub environment do not limit a deployment to `main`, as checked on 31 December 2026. A merge is therefore not needed.
 
-1. V01 gives the owner a report: the tested commit, results, migrations, order of the steps, way back and stop conditions.
-2. The owner decides on the deployment. Without that decision nothing in Azure or at home changes.
-3. The core goes first and works with the previous home. The home follows after the core is checked. The switches for arming, disarming and lights stay off.
-4. V02 then collects the evidence: an outage test with one real press, presses with an independent start time, Dot's full list against the stored events, and a test alert email. The owner approves the outage test separately.
+1. V01 prepares a report for the owner: results, migrations, order of the steps, stop conditions and the way back.
+2. The report separates "the released version still works" from "the upgrade can be undone". Migrations only go forward. After going back, photos and clips of official-camera events that the new version recorded are not found until the next upgrade.
+3. After RW the report is brought up to date. It names one commit. That commit is the one that Codex reviewed, that passed the CI and that the owner is asked to deploy.
+4. The owner decides on the deployment. Without that decision nothing in Azure or at home changes.
+5. The core goes first and works with the previous home. The home follows after the core is checked. The switches for arming, disarming and lights stay off.
+6. V02 then collects the evidence. The owner approves the outage test separately.
 
 If the owner does not allow the deployment, V02 cannot be done. SC-001, SC-002 and FR-043 then need new deferrals by the owner before sign-off.
 
@@ -121,15 +129,15 @@ If the owner does not allow the deployment, V02 cannot be done. SC-001, SC-002 a
 
 | Evidence | Required observation and failure control |
 | --- | --- |
-| P01 · FR-035, FR-043, FR-046 | The contract names the record of a gap, what the check accepts and what the owner sees. A finished task without actual effort fails the new check. Specrew's own run includes `event-media`, `media-handoff` and `direct-media-size`. |
+| P01 · FR-035, FR-043, FR-046 | The contract names the conditions for a restart, its record and what the owner sees. A finished task without actual effort fails the new check. Specrew's own run includes `event-media`, `media-handoff` and `direct-media-size`. |
 | D01 · FR-038, FR-042 | The audit gate and the licence gate pass. The whole test matrix, the browser checks and the image check pass with the new versions. Old and new `ws` exchange messages in both directions. |
-| R01 · FR-035, FR-046 | One filled database goes through the new, the released and again the new version, on SQLite and SQL Server. Before the fix the check fails. After it the check passes, the deletion passes the gap and new events continue the chain. A changed entry, an emptied entry and a gap without its record must each still fail. |
+| R01 · FR-035, FR-046 | One filled database goes through the new, the released and again the new version, on SQLite and SQL Server. One run adds events in the released version, and one lets it delete expired protected entries. Before the fix both fail. After it the chain starts again, the one-year audit has one record, the check passes and the 30-day deletion works. A changed entry, an emptied entry and a removed entry inside the protected part must each still fail. |
 | A01 · FR-043, SC-010 | With one problem active, a second one gives its own result. The test that iteration 005 marked as a known failure for `a81967df` passes without its mark. A silent core still raises an alert. |
 | F01 · FR-013 | A push fails, the household disappears from one inventory and returns. The push arrives once. A household that is really withdrawn gets no push. |
 | F02 · FR-011 | Two overlapping reads end in both orders. The saved place is the later one each time. The test fails on the code of iteration 005. |
-| F03 · FR-021, FR-037 | After a deletion no earlier frame is served, also after a reconnect. The same holds after the retention time. |
-| V01 · FR-042, FR-045, FR-046, SC-011 | Migrations run on a filled database from `77cf043`. Both version orders work. The speed on slow storage is measured. The expected monthly cost stays under $30. |
-| V02 · SC-001, SC-002, FR-042, FR-043 | HIGH within 10 seconds of an independent start time. Every press of the outage test arrives once for each reader. Each event in Dot's list matches one stored event, and missing ones are named. The test email arrives. Unknown stays unknown. |
+| F03 · FR-021, FR-037 | After a deletion no earlier frame is served: with a connected home, after a reconnect, after a restart of the core and with the home of `77cf043`. The same holds after the retention time. An upgraded and connected home holds no earlier frame in memory. No step calls Ring. |
+| V01 · FR-042, FR-045, FR-046, SC-011 | Migrations run on a filled database from `77cf043`. Both version orders work. The speed on slow storage is measured. The report names the photo limit after going back and the final commit. The expected monthly cost stays under $30. |
+| V02 · SC-001, SC-002, FR-042, FR-043 | SC-001: at least ten HIGH presses reach Dot within 10 seconds of a start time that does not come from Ring, with the 5-second goal at the 95th percentile reported. MEDIUM within 30 seconds is reported again. SC-002: one outage of the core and one dropped home link, each with a real press. All HIGH events are readable from the cursor of each reader, none skipped and none repeated under a second ID. Each event in Dot's full list for a named period matches one stored event, and missing ones are named. FR-043: a real alert arrives by email and by SMS within 15 minutes. FR-042: only the catch-up after a gap. The seven days without a sign-in passed in iteration 005. Unknown stays unknown. |
 | RV, RW | Every correction has a test that failed first. Results name the exact commit. A local pass is never called field evidence. |
 
 ## Quality and release gates

@@ -135,10 +135,10 @@ All points are estimates. No earlier iteration measured its effort.
 | Way | Result |
 | --- | --- |
 | Accept every entry without check values | Simple. Somebody who empties the values of a changed entry would not be noticed. |
-| **Record the gap and start again (proposed)** | When the new version starts and finds such entries at the end of the chain, it writes the first and last number of the gap to the one-year audit, under the lock of the chain. The chain continues after the gap. The check accepts only gaps that are recorded there, and the owner is told once. |
+| **Record the gap and start again (proposed)** | When the new version starts and finds such entries, it writes the range to the one-year audit, under the lock of the chain. The chain then starts again after the last entry, and the owner is told once. |
 | Forbid the second upgrade | Safe, but after one step back the home stays on the old version. |
 
-The entries inside a gap stay unprotected, as they always are in the released version. The hardening review must check whether a false gap could hide a change, and what the owner sees. The write-once copy is not affected, because it covers only the two longer audits.
+The released version also deletes expired protected entries at the start of the chain. The review of 005 did not describe that. The same restart covers it, as the [plan](plan.md#audit-chain-after-going-back-r01) explains. Entries before a restart are no longer protected as a chain. The hardening review must check whether a false restart could hide a change, and what the owner sees. The write-once copy keeps the record of the restart, because it covers the one-year audit.
 
 ### Review limit
 
