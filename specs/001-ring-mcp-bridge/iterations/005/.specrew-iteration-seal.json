@@ -1,0 +1,85 @@
+{
+  "schema_version": "1.0",
+  "feature": "001-ring-mcp-bridge",
+  "iteration": "005",
+  "sealed_at": "2026-12-31T15:17:46.2361534+00:00",
+  "sealed_files": [
+    {
+      "path": "code-map.md",
+      "sha256": "21c550a7d32b6dade5bb70fa0bc962a8841956d232e59b0c0983ab39e270f863"
+    },
+    {
+      "path": "coverage-evidence.md",
+      "sha256": "f961bc9b96e7ba516c0d7eaa17540b4e56587979d016368ac57e1f34c6b7d44f"
+    },
+    {
+      "path": "dashboard.md",
+      "sha256": "d5e451d3423d5d84b340b82076d8730027d7d308173d97e907294083ac8aaf02"
+    },
+    {
+      "path": "dependency-report.md",
+      "sha256": "ae3b3b0a0f1b8d85acdd62e51896ee85a7d67151048d37b4112a1fdf58d0f1dc"
+    },
+    {
+      "path": "design-analysis.md",
+      "sha256": "4271203cdad633000c3862fbe26468a967a2fb6a476834aa7a4fe0e65d33f408"
+    },
+    {
+      "path": "drift-log.md",
+      "sha256": "8d0b728b41d891180e28599cd051f63707668d6af14a4adc78555fb0f459b423"
+    },
+    {
+      "path": "lens-applicability.json",
+      "sha256": "675f1fadc1bcd80de3c6b2b0e68a2c1fa0a9e2b55302d5886b864b0ec0b6a056"
+    },
+    {
+      "path": "plan.md",
+      "sha256": "f370c38dc7fd452b0e6e3c38b5e796058936a1b73027278356a506309e6b3c89"
+    },
+    {
+      "path": "quality/hardening-gate.md",
+      "sha256": "53e98eb0a1ac1de269f83da92afaf8549d6d1a7b2211ec4d9b09d44b07f1cf55"
+    },
+    {
+      "path": "quality/mechanical-findings.json",
+      "sha256": "61b6f6ee6812beff137e7fe3b69a70708ac028f83af718e7b6522f07874148f0"
+    },
+    {
+      "path": "quality/quality-evidence.md",
+      "sha256": "e89b5e281722ee3289ba581a7b9acccf43dcfd186756b6429cfb21b93d7e151d"
+    },
+    {
+      "path": "quality/trap-reapplication.md",
+      "sha256": "351df7d9186f8d1fc3e90b7a8356330d950ebf078c71570fcba955822ece1819"
+    },
+    {
+      "path": "retro.md",
+      "sha256": "71fba23d405d00f279ea9b50bdc7dd9eeee9ff6b61c7848a93ea53e2c48fdc01"
+    },
+    {
+      "path": "review-diagrams.md",
+      "sha256": "546723a17f53668363351565e47d4a0b8b5d3fabbc6ec751209cbf0b3f5b8c6e"
+    },
+    {
+      "path": "review-signoff-listing.json",
+      "sha256": "57f0f42b0a6ba18d9319290987352e8b6c27ab10e2ba335e6210f5d009cf0656"
+    },
+    {
+      "path": "review.md",
+      "sha256": "62d29f4659acc264bed9de8c706fd78a1425aed63a4da3c232f4c18058d6adcc"
+    },
+    {
+      "path": "reviewer-index.md",
+      "sha256": "cb54fe797921c2b6802b459de45e40e7e0b418539db072168de764dd32e18113"
+    },
+    {
+      "path": "state.md",
+      "sha256": "51af112fd1e020b4bd8e3ef37998e1e0205be37810194e473de3cf19f501afb5"
+    },
+    {
+      "path": "tasks-progress.yml",
+      "sha256": "dcaa4e333f8e457203318744bad87a02823439f0f38609ba27db343b98110cdd"
+    }
+  ],
+  "source": "iteration-closeout-authorization"
+}
