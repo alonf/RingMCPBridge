@@ -238,6 +238,13 @@
       "response_text": "",
       "handoff_present": false,
       "recorded_at": "2026-12-31T13:08:37Z"
+    },
+    {
+      "commit": "1bea22ed8945eae449c226300afd6b6a2bea08b7",
+      "boundary": "retro",
+      "response_text": "",
+      "handoff_present": false,
+      "recorded_at": "2026-12-31T13:31:21Z"
     }
   ]
 }

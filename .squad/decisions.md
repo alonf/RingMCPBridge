@@ -1033,3 +1033,12 @@ The four points were: fix `b78eca44` now, 113 points in total; accept what remai
 - **Task ID**: (none)
 - **Auth Commit Hash**: 3b77fe333b716ec6fc7921136342004fe6d6118e
 - **Recorded At**: 2026-12-31T13:08:14Z
+
+## 2026-12-31T13:31:20Z — Boundary sync: retro
+
+- **Boundary Type**: retro
+- **Feature Ref**: 001-ring-mcp-bridge
+- **Iteration Number**: 005
+- **Task ID**: (none)
+- **Auth Commit Hash**: 1bea22ed8945eae449c226300afd6b6a2bea08b7
+- **Recorded At**: 2026-12-31T13:30:57Z
