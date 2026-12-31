@@ -137,7 +137,7 @@ describeStoreMatrix("Read marks", (store) => {
     }
 
     const startMark = { epoch: 1, seq: 5 };
-    it.fails.each([
+    it.each([
       ["a later place ends first", startMark, [20, 10]],
       ["the client has no mark yet", undefined, [20, 10]],
     ])("keeps the later place when %s", async (_name, before, order) => {
@@ -145,17 +145,14 @@ describeStoreMatrix("Read marks", (store) => {
       expect(await overlap(before, marks)).toEqual({ epoch: 1, seq: 20 });
     });
 
-    it.fails(
-      "keeps a new epoch when a read of the old one ends last",
-      async () => {
-        expect(
-          await overlap(startMark, [
-            { epoch: 2, seq: 1 },
-            { epoch: 1, seq: 30 },
-          ]),
-        ).toEqual({ epoch: 2, seq: 1 });
-      },
-    );
+    it("keeps a new epoch when a read of the old one ends last", async () => {
+      expect(
+        await overlap(startMark, [
+          { epoch: 2, seq: 1 },
+          { epoch: 1, seq: 30 },
+        ]),
+      ).toEqual({ epoch: 2, seq: 1 });
+    });
 
     it.each([
       ["an earlier place ends first", startMark],
