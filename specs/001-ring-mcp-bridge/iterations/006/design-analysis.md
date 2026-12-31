@@ -158,6 +158,7 @@ If the owner does not allow the deployment, step 7 cannot be done. SC-001, SC-00
 - **Chosen option**: Option A — release and prove, shown to the owner as option 1.
 - **Decision verdict**: On 31 December 2026 the owner first asked what the release would improve, and then answered "OK, agree. Option 1". Plan approval is a separate step.
 - **Decision recorded in commit**: 8ac36dce1555266ff354ec67cb635061a8b8ba72
+- **Later change**: After the hardening review the owner agreed to a larger size. The [plan](plan.md#change-of-size-after-the-hardening-review) has 46 points, and `cfa2c62b` moves to iteration 007.
 - **Reason**: The owner agreed with the recommendation and gave no further reason.
 - **Register**: The [design decision register](../../design-decisions.json) accepts only replies that begin with "design decision". The owner's words were not changed to fit, so it has no entry for 006.
 - **Scope**: This choice allows planning. It does not allow code, a pull request, a deployment, the outage test or new cost.

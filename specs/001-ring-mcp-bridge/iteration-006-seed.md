@@ -25,11 +25,11 @@ The [review of 005](iterations/005/review.md#not-covered) lists the findings wit
 
 | Finding | Defect | Points | Recovery | Proposed place |
 | --- | --- | ---: | --- | --- |
-| `0baf86ad` | Upgrading again after going back breaks the audit check | 5 | No | 006 |
-| `a81967df` | One health problem hides a second one from the alert | 2 | No | 006 |
-| `37ff66b6` | A saved recovery push is cleared while its household is missing | 2 | No | 006 |
+| `0baf86ad` | Upgrading again after going back breaks the audit check | 8 | No | 006 |
+| `a81967df` | One health problem hides a second one from the alert | 3 | No | 006 |
+| `37ff66b6` | A saved recovery push is cleared while its household is missing | 3 | No | 006 |
 | `b3011cfd` | Two reads at once can move a client's saved place back | 2 | No | 006 |
-| `cfa2c62b` | Deleting cached media leaves camera frames in memory at home | 2 | No | 006 |
+| `cfa2c62b` | Deleting cached media leaves camera frames in memory at home | 5 | No | 007 |
 | `6e29a6ab` | A live press before the first inventory is stored but not pushed | 4 | No | 007 |
 | `a4b778bf` | A new push rule does not connect the camera's live feed | 3 | No | 007 |
 | `60284823` | A slow household check turns a live press into a late one | 2 | Yes | 007 |
@@ -57,7 +57,7 @@ The [review of 005](iterations/005/review.md#not-covered) lists the findings wit
 | `af31cfe4` | All-in-one mode has no live push to local clients | 3 | No | 008 |
 | `77544bc8` | All-in-one mode repeats the first page without a cursor | 1 | No | 008 |
 
-The 31 fixes add up to 74 points. 007 and 008 are proposals for the order, not approved iterations.
+The 31 fixes add up to 82 points. The hardening review of 006 raised four of the estimates and moved `cfa2c62b` to 007. The [hardening gate](iterations/006/quality/hardening-gate.md#independent-review-first-checkpoint) names what its fix needs. 007 and 008 are proposals for the order, not approved iterations.
 
 These stay as they are. Accepted by the owner: `27d82355`, `460be75e`, `8b592c58` and `e5ea7cc4`. Documented, and fixed where they were worse than `77cf043`: `0d9f74ca`, `b13938b0` and `bda3af2c`.
 

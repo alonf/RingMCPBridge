@@ -80,7 +80,7 @@ A safe version needs its own capability and message on the link.
 | All other tasks | 27 | 27 |
 | Total | 42 | 51 |
 
-The Implementer agrees with these estimates and proposes **46 points without F03**. F03 moves to iteration 007. Its finding `cfa2c62b` exists in `77cf043` too, so a deployment does not make it worse. The plan and the capacity stay at 42 until the owner decides.
+The Implementer agrees with these estimates and proposes **46 points without F03**. F03 moves to iteration 007. Its finding `cfa2c62b` exists in `77cf043` too, so a deployment does not make it worse. The owner answered "OK, we can have it a bit bigger", and the plan now has 46 points.
 
 ## Notes
 

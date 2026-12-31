@@ -3,7 +3,7 @@
 **Schema**: v1
 **Spec**: [../../spec.md](../../spec.md)
 **Status**: planning
-**Capacity**: 42/42 story_points
+**Capacity**: 46/46 story_points
 **Started**: 2026-12-31
 **Completed**:
 
@@ -23,9 +23,13 @@
 
 Make the work of iterations 004 and 005 safe to deploy, and prove it in the real home after the owner allows a deployment. This is [Option A](design-analysis.md#human-decision) of the design analysis, which the owner saw as option 1. The version in use, `77cf043`, still loses a doorbell press during an outage.
 
-- **In scope.** The dependency updates, five findings (`0baf86ad`, `a81967df`, `37ff66b6`, `b3011cfd` and `cfa2c62b`), the preparation of the deployment, and the field evidence for SC-001, SC-002 and FR-043.
-- **Out of scope.** The other 26 findings in the [seed](../../iteration-006-seed.md), every change to what recovery reads or tells, and new functions.
-- **Capacity.** 26 points of work, 4 for review and 12 reserved for rework. All points are estimates, because no earlier iteration measured its effort. Nothing is spare. If the work needs more, the owner decides first.
+- **In scope.** The dependency updates, four findings (`0baf86ad`, `a81967df`, `37ff66b6` and `b3011cfd`), the preparation of the deployment, and the field evidence for SC-001, SC-002 and FR-043.
+- **Out of scope.** The other 27 findings in the [seed](../../iteration-006-seed.md), every change to what recovery reads or tells, and new functions.
+- **Capacity.** 30 points of work, 4 for review and 12 reserved for rework. All points are estimates, because no earlier iteration measured its effort. Nothing is spare. If the work needs more, the owner decides first.
+
+## Change of size after the hardening review
+
+The [hardening gate](quality/hardening-gate.md#size-and-scope) has the reasons. Codex estimated 51 points for the approved work. The Implementer proposed 46 points and moved F03, the camera frames in memory at home, to iteration 007. On 31 December 2026 the owner answered "OK, we can have it a bit bigger". The Implementer read this as the proposed 46 points. The approval of `before-implement` confirms or corrects it.
 
 ## Tasks
 
@@ -33,12 +37,11 @@ Make the work of iterations 004 and 005 safe to deploy, and prove it in the real
 | --- | --- | --- | --- | ---: | --- | --- | --- | --- | --- | --- |
 | P01 | Define the restart of the audit chain, the check for actual effort and the test set of Specrew's own run | FR-035, FR-043, FR-046 | US6 | 2 | Spec Steward | specs/001-ring-mcp-bridge/contracts/**, specs/001-ring-mcp-bridge/data-model.md, scripts/**, .specrew/verification-plan.json | planned | Claude | — | — |
 | D01 | Update the dependencies so that the audit and licence gates pass | FR-038, FR-042 | US2, US7 | 2 | Implementer | package.json, package-lock.json, bridge/package.json, scripts/** | planned | Claude | — | — |
-| R01 | Start the event audit chain again, on record, after going back to the released version and upgrading | FR-035, FR-046 | US6 | 5 | Implementer | bridge/src/core/access/audit/**, bridge/src/core/managers/event/**, bridge/src/utilities/query-layer/migrations/**, bridge/test/** | planned | Claude | — | — |
-| A01 | Raise an alert for each health problem, also when another one is active | FR-043, SC-010 | US6 | 2 | Implementer | infra/modules/**, bridge/test/infra/** | planned | Claude | — | — |
-| F01 | Keep an unsent recovery push while its household is missing | FR-013 | US2 | 2 | Implementer | bridge/src/core/clients/delivery/**, bridge/src/host/**, bridge/test/** | planned | Claude | — | — |
+| R01 | Start the event audit chain again, on record, after going back to the released version and upgrading | FR-035, FR-046 | US6 | 8 | Implementer | bridge/src/core/access/audit/**, bridge/src/core/managers/event/**, bridge/src/utilities/query-layer/migrations/**, bridge/test/** | planned | Claude | — | — |
+| A01 | Raise an alert for each health problem, also when another one is active | FR-043, SC-010 | US6 | 3 | Implementer | infra/modules/**, bridge/test/infra/** | planned | Claude | — | — |
+| F01 | Keep an unsent recovery push while its household is missing | FR-013 | US2 | 3 | Implementer | bridge/src/core/clients/delivery/**, bridge/src/host/**, bridge/test/** | planned | Claude | — | — |
 | F02 | Never move a client's saved place back when two reads overlap | FR-011 | US2 | 2 | Implementer | bridge/src/core/access/subscriptions/**, bridge/test/** | planned | Claude | — | — |
-| F03 | Remove camera frames from memory at home after deletion and after the retention time | FR-021, FR-037 | US3, US6 | 2 | Implementer | bridge/src/connector/**, bridge/src/core/**, bridge/test/** | planned | Claude | — | — |
-| V01 | Prepare the deployment: migrations on a filled database, speed on slow storage, both version orders, steps, way back with its photo limit, and stop conditions | FR-042, FR-045, FR-046, SC-011 | US2, US7 | 4 | Implementer | bridge/test/**, infra/**, specs/001-ring-mcp-bridge/iterations/006/quality/** | planned | Claude | — | — |
+| V01 | Prepare the deployment: migrations on a filled database, speed on slow storage, both version orders, steps, way back with its photo limit, and stop conditions | FR-042, FR-045, FR-046, SC-011 | US2, US7 | 5 | Implementer | bridge/test/**, infra/**, specs/001-ring-mcp-bridge/iterations/006/quality/** | planned | Claude | — | — |
 | V02 | After an approved deployment, collect the field evidence with the owner | FR-042, FR-043, SC-001, SC-002 | US2, US6 | 5 | Implementer | specs/001-ring-mcp-bridge/iterations/006/quality/** | planned | Claude | — | — |
 | RV | Review the hardening controls before code, then the finished change in at most two rounds | FR-011, FR-013, FR-035, FR-043, FR-046 | US2, US6 | 4 | Reviewer | specs/001-ring-mcp-bridge/iterations/006/quality/** | planned | Codex | — | — |
 | RW | Correct findings that block by the owner's rule and rerun the affected checks | FR-011, FR-013, FR-035, FR-043, FR-046 | US2, US6 | 12 | Implementer | bridge/src/**, bridge/test/**, infra/** | planned | Claude | — | — |
@@ -48,20 +51,20 @@ Make the work of iterations 004 and 005 safe to deploy, and prove it in the real
 | Setting | Value | Notes |
 | ------- | ----- | ----- |
 | Effort Unit | story_points | Unit used in task effort, capacity, and retro variance. |
-| Capacity per Iteration | 42 | Maximum planned effort before overcommit guidance applies. |
+| Capacity per Iteration | 46 | Maximum planned effort before overcommit guidance applies. |
 | Iteration Bounding | scope | `scope` keeps requirements fixed; `time` enforces a time ceiling. |
 | Time Limit (hours) | n/a | Only applies when iteration bounding is `time`. |
-| Overcommit Threshold | 1.0 | Warn planners when total estimated effort exceeds 42 story_points (capacity 42 x threshold 1.0). |
+| Overcommit Threshold | 1.0 | Warn planners when total estimated effort exceeds 46 story_points (capacity 46 x threshold 1.0). |
 | Defer Strategy | manual | How planning should choose deferrals when the iteration is over capacity. |
 | Calibration Enabled | true | When true, retrospectives should suggest future capacity adjustments. |
 
 ## Concurrency Rationale
 
-1. P01 first writes the contract and design text for R01 and F03. This is still planning.
+1. P01 first writes the contract and design text for R01. This is still planning.
 2. RV does the hardening review of that text and signs the hardening gate.
 3. The owner decides on `before-implement`. No code or script changes before that.
 4. P01 then adds the effort check and the larger test set. D01 follows, so that every later test runs with the new dependencies.
-5. R01 is the largest and goes first. A01, F01, F02 and F03 follow in any order. The tasks run one after the other, because their folders overlap.
+5. R01 is the largest and goes first. A01, F01 and F02 follow in any order. The tasks run one after the other, because their folders overlap.
 6. V01 needs all of them. The code review and RW follow.
 7. V02 needs an approved deployment and comes last. RV ends with a look at the field evidence.
 
@@ -70,11 +73,11 @@ Make the work of iterations 004 and 005 safe to deploy, and prove it in the real
 | Phase | Estimated effort | Tasks |
 | --- | ---: | --- |
 | Planning | 2 | P01 |
-| Implementation | 15 | D01, R01, A01, F01, F02, F03 |
-| Verification | 9 | V01, V02 |
+| Implementation | 18 | D01, R01, A01, F01, F02 |
+| Verification | 10 | V01, V02 |
 | Review | 4 | RV |
 | Rework | 12 | RW |
-| Total | 42 | 42 available, none spare |
+| Total | 46 | 46 available, none spare |
 
 ## Technical design
 
@@ -98,7 +101,6 @@ The query returns one row for each active problem instead of only the first. It 
 
 - **F01.** "The household is not known now" and "the household may not receive pushes" become two different answers. Only the second one ends a saved push. The saved push still ends with its retention time.
 - **F02.** The comparison of the saved place moves into the write itself, for SQL Server and SQLite. The test uses overlapping transactions on a real SQL Server.
-- **F03.** The core already sends a maximum age with a frame request, and the home in use already obeys it. The core now always sends one: the time since the last deletion or the retention time, whichever is shorter. The time of the deletion is already stored. No deleted frame is then served, also after a reconnect or by a home that is not upgraded. If an upgraded home is connected, the core asks it right after the deletion to drop its frames, without a call to Ring. If it is not connected, the frame can stay in its memory, never served, until the home restarts or the 7 days end. The link gets no new message. The hardening review found gaps in this design. The [hardening gate](quality/hardening-gate.md#size-and-scope) proposes to move F03 to iteration 007.
 
 ### Dependencies (D01)
 
@@ -135,7 +137,6 @@ If the owner does not allow the deployment, V02 cannot be done. SC-001, SC-002 a
 | A01 · FR-043, SC-010 | With one problem active, a second one gives its own result. The test that iteration 005 marked as a known failure for `a81967df` passes without its mark. A silent core still raises an alert. |
 | F01 · FR-013 | A push fails, the household disappears from one inventory and returns. The push arrives once. A household that is really withdrawn gets no push. |
 | F02 · FR-011 | Two overlapping reads end in both orders. The saved place is the later one each time. The test fails on the code of iteration 005. |
-| F03 · FR-021, FR-037 | After a deletion no earlier frame is served: with a connected home, after a reconnect, after a restart of the core and with the home of `77cf043`. The same holds after the retention time. An upgraded and connected home holds no earlier frame in memory. No step calls Ring. |
 | V01 · FR-042, FR-045, FR-046, SC-011 | Migrations run on a filled database from `77cf043`. Both version orders work. The speed on slow storage is measured. The report names the photo limit after going back and the final commit. The expected monthly cost stays under $30. |
 | V02 · SC-001, SC-002, FR-042, FR-043 | SC-001: at least ten HIGH presses reach Dot within 10 seconds of a start time that does not come from Ring, with the 5-second goal at the 95th percentile reported. MEDIUM within 30 seconds is reported again. SC-002: one outage of the core and one dropped home link, each with a real press. All HIGH events are readable from the cursor of each reader, none skipped and none repeated under a second ID. Each event in Dot's full list for a named period matches one stored event, and missing ones are named. FR-043: a real alert arrives by email and by SMS within 15 minutes. FR-042: only the catch-up after a gap. The seven days without a sign-in passed in iteration 005. Unknown stays unknown. |
 | RV, RW | Every correction has a test that failed first. Results name the exact commit. A local pass is never called field evidence. |
