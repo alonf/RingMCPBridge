@@ -19,6 +19,8 @@ export type {
   DeliveryOptions,
   DeviceLabel,
   EventTypeDescription,
+  PushOrigin,
+  PushPermission,
   StoredEventMessage,
   SubscribeAnswer,
   SubscribeRequest,

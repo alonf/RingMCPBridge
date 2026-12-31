@@ -131,6 +131,19 @@ export interface DeviceLabel {
   readonly room?: string;
 }
 
+/** Where an event comes from, and what decides about its push. */
+export interface PushOrigin {
+  readonly locationId: string;
+  readonly kind: string;
+  /** The location was shared when the event was stored. */
+  readonly sharedAtIngest: boolean;
+  /** The push is saved, so it can wait for an answer. */
+  readonly isSaved: boolean;
+}
+
+/** `unknown`: State does not hold the location now, but it can come back (006, F01). */
+export type PushPermission = "allowed" | "refused" | "unknown";
+
 /** What Delivery is wired with. */
 export interface DeliveryOptions {
   readonly subscriptions: SubscriptionsStore;
@@ -146,16 +159,13 @@ export interface DeliveryOptions {
     signal: AbortSignal,
   ) => Promise<DeviceLabel | undefined>;
   /**
-   * Whether an event of `kind` from the location is pushed: any from a location State holds as
-   * owned; from a shared one, only the kinds the policy keeps there (T063); none from a location
-   * State does not hold.
+   * Whether an event is pushed: any from a location State holds as owned; from a shared one, only
+   * the kinds the policy keeps there (T063).
    */
   readonly pushedFrom: (
-    locationId: string,
-    kind: string,
+    origin: PushOrigin,
     signal: AbortSignal,
-    sharedAtIngest?: boolean,
-  ) => Promise<boolean>;
+  ) => Promise<PushPermission>;
   /** Whether the client may still read: the Issuer's own check of a listed, unrevoked agent. */
   readonly clientWants?: (
     id: string,
@@ -204,6 +214,22 @@ function retryable(status: number): boolean {
   return (
     RETRYABLE_CLIENT_STATUSES.has(status) || status >= HTTP_SERVER_ERROR_MIN
   );
+}
+
+/** Why an event was not sent, for the log. */
+const NOT_SENT_OUTCOMES = {
+  refused: "location_not_pushed",
+  unknown: "location_unknown",
+} as const;
+
+/** One event on its way to every stream and subscription. */
+interface Push {
+  readonly event: StoredEvent;
+  /** Whether a client without a rule of its own gets it. */
+  readonly fallback: boolean;
+  /** Reads the household's permission as it is now. */
+  readonly permission: () => Promise<PushPermission>;
+  readonly reached: Set<unknown>;
 }
 
 /** Delivery. One per core process; the Host wires it to the MCP Endpoint and to `event.stored`. */
@@ -347,6 +373,7 @@ export class Delivery {
         message.shared === true,
         message.action === "push" || PUSHED.has(event.priority),
         reached,
+        message.pushKept === true,
       );
     if (message.pushKept !== true) {
       this.#track(deliver());
@@ -394,12 +421,15 @@ export class Delivery {
     const payload = this.#payload(event, undefined);
     if (
       !payload?.data.control ||
-      !(await this.#options.pushedFrom(
-        event.location_id,
-        event.kind,
+      (await this.#options.pushedFrom(
+        {
+          locationId: event.location_id,
+          kind: event.kind,
+          sharedAtIngest: false,
+          isSaved: false,
+        },
         signal,
-        false,
-      ))
+      )) !== "allowed"
     )
       return "failed" as const;
     const eligible = async (client: string) =>
@@ -558,33 +588,36 @@ export class Delivery {
     );
   }
 
-  // False when it could not read what it needs, so that nobody can say the push is finished.
-  // `reached` gathers the streams and subscriptions that are done with, and leaves them out.
+  // False when it could not read what it needs, or the household is not known now, so that nobody
+  // can say the push is finished. `reached` gathers the streams and subscriptions that are done
+  // with, and leaves them out.
   async #deliverEvent(
     event: StoredEvent,
     sharedAtIngest: boolean,
     fallback: boolean,
     reached: Set<unknown>,
+    isSaved: boolean,
   ): Promise<boolean> {
     const signal = this.#stopping.signal;
-    const mayPush = () =>
-      this.#options.pushedFrom(
-        event.location_id,
-        event.kind,
-        signal,
-        sharedAtIngest,
-      );
+    const origin: PushOrigin = {
+      locationId: event.location_id,
+      kind: event.kind,
+      sharedAtIngest,
+      isSaved,
+    };
+    const permission = () => this.#options.pushedFrom(origin, signal);
     const context = await this.#retryLookup(
       event,
       "event_context",
       async (_retrying, finalAttempt) => {
-        if (!(await mayPush())) {
+        const answer = await permission();
+        if (answer !== "allowed") {
           this.#logger.info("delivery_skipped", {
             event_id: event.event_id,
             location_id: event.location_id,
-            outcome: "location_not_pushed",
+            outcome: NOT_SENT_OUTCOMES[answer],
           });
-          return "not_pushed" as const;
+          return answer;
         }
         try {
           const label =
@@ -601,92 +634,82 @@ export class Delivery {
         }
       },
     );
-    if (!context || signal.aborted) return false;
-    if (context === "not_pushed") return true;
+    if (!context || context === "unknown" || signal.aborted) return false;
+    if (context === "refused") return true;
     const payload = this.#payload(event, context.label);
     if (!payload) return true;
+    const push: Push = { event, fallback, permission, reached };
     // Start both paths independently and keep the event in flight until both finish.
     const streams = Promise.all(
-      Array.from(this.#listeners, async ([listener, registration]) => {
-        const { clientId } = registration;
-        const { clientWants } = this.#options;
-        const stillListening = () =>
-          this.#listeners.get(listener) === registration;
-        try {
-          const wanted =
-            clientId && clientWants
-              ? await this.#retryLookup(
-                  event,
-                  "stream_preference",
-                  async (retrying) => {
-                    if (
-                      retrying &&
-                      (!stillListening() ||
-                        !(await mayPush()) ||
-                        !(await this.#options.clientAllowed(clientId, signal)))
-                    )
-                      return false;
-                    return clientWants(clientId, event, fallback, signal);
-                  },
-                )
-              : fallback;
-          const isOpen = !signal.aborted && stillListening();
-          if (wanted && isOpen && !reached.has(registration)) {
-            reached.add(registration);
-            listener(payload.data);
-          }
-        } catch (error) {
-          this.#logger.error(
-            "delivery_stream_failed",
-            { event_id: event.event_id },
-            error,
-          );
-        }
-      }),
+      Array.from(this.#listeners, ([listener, registration]) =>
+        this.#deliverStream(push, payload.data, listener, registration),
+      ),
     );
-    try {
-      return await this.#deliverWebhooks(
-        event,
-        payload.body,
-        fallback,
-        mayPush,
-        reached,
-      );
-    } finally {
-      await streams;
-    }
+    const webhooksDone = await this.#deliverWebhooks(
+      push,
+      payload.body,
+    ).finally(() => streams);
+    return webhooksDone && !(await streams).includes(false);
   }
 
-  async #deliverWebhooks(
-    event: StoredEvent,
-    body: string,
-    fallback: boolean,
-    mayPush: () => Promise<boolean>,
-    reached: Set<unknown>,
+  // False when nobody can say yet whether the stream should get the event. A stream that failed
+  // is done with: its write has no acknowledgement.
+  async #deliverStream(
+    { event, fallback, permission, reached }: Push,
+    data: BridgeEvent,
+    listener: (event: BridgeEvent) => void,
+    registration: { readonly clientId: string | undefined },
   ): Promise<boolean> {
-    const subscriptions = await this.#retryLookup(
-      event,
-      "subscriptions",
-      async (retrying) => {
-        if (retrying && !(await mayPush())) return [];
-        return this.#options.subscriptions.active(
-          EVENT_TYPE,
-          this.#stopping.signal,
-        );
-      },
+    if (reached.has(registration)) return true;
+    const signal = this.#stopping.signal;
+    const { clientId } = registration;
+    const { clientAllowed, clientWants } = this.#options;
+    const isListening = () => this.#listeners.get(listener) === registration;
+    try {
+      const answer = await this.#retryLookup(
+        event,
+        "stream_preference",
+        async (retrying): Promise<PushPermission> => {
+          if (!isListening()) return "refused";
+          if (retrying && clientId) {
+            const current = await permission();
+            if (current !== "allowed") return current;
+            if (!(await clientAllowed(clientId, signal))) return "refused";
+          }
+          const wanted =
+            clientId && clientWants
+              ? await clientWants(clientId, event, fallback, signal)
+              : fallback;
+          // Last, so that it is as fresh as it can be when the stream is written.
+          return wanted ? permission() : "refused";
+        },
+      );
+      if (answer === undefined || answer === "unknown") return false;
+      if (answer === "allowed" && !signal.aborted && isListening()) {
+        reached.add(registration);
+        listener(data);
+      }
+    } catch (error) {
+      this.#logger.error(
+        "delivery_stream_failed",
+        { event_id: event.event_id },
+        error,
+      );
+    }
+    return true;
+  }
+
+  async #deliverWebhooks(push: Push, body: string): Promise<boolean> {
+    const { event, reached } = push;
+    const subscriptions = await this.#retryLookup(event, "subscriptions", () =>
+      this.#options.subscriptions.active(EVENT_TYPE, this.#stopping.signal),
     );
     if (subscriptions === undefined) return false;
     const outcomes = await Promise.all(
       subscriptions
         .filter(({ sub_id: id }) => !reached.has(id))
         .map(async (subscription) => {
-          const isDone = await this.#deliverTo(
-            subscription,
-            event,
-            body,
-            fallback,
-            mayPush,
-          );
+          const isDone = await this.#deliverTo(subscription, push, body);
           if (isDone) reached.add(subscription.sub_id);
           return isDone;
         }),
@@ -775,20 +798,16 @@ export class Delivery {
   // try could not look the subscription up, so nobody knows whether it should have been sent.
   async #deliverTo(
     subscription: WebhookSubscription,
-    event: StoredEvent,
+    push: Push,
     body: string,
-    fallback: boolean,
-    mayPush: () => Promise<boolean>,
   ): Promise<boolean> {
     const signal = this.#stopping.signal;
     for (let attempt = 1; ; attempt += 1) {
       const outcome = await this.#deliverAttempt(
         subscription,
-        event,
-        fallback,
+        push,
         body,
         attempt,
-        mayPush,
       );
       if (outcome !== "retry" && outcome !== "unknown") {
         if (outcome === "gone") {
@@ -806,11 +825,9 @@ export class Delivery {
 
   async #deliverAttempt(
     subscription: WebhookSubscription,
-    event: StoredEvent,
-    fallback: boolean,
+    { event, fallback, permission }: Push,
     body: string,
     attempt: number,
-    mayPush: () => Promise<boolean>,
   ) {
     const signal = this.#stopping.signal;
     let current;
@@ -828,16 +845,18 @@ export class Delivery {
       ) {
         return "done";
       }
-      // A receiver may still be subscribed after the household stops sharing events.
-      if (attempt > 1 && !(await mayPush())) {
+      // A receiver may still be subscribed after the household stops sharing events. This check
+      // comes last, directly before the send.
+      const answer = await permission();
+      if (answer !== "allowed") {
         this.#logger.info("delivery_webhook", {
           event_id: event.event_id,
           location_id: event.location_id,
           client_ref: clientRef(subscription.client_id),
           attempt,
-          outcome: "location_not_pushed",
+          outcome: NOT_SENT_OUTCOMES[answer],
         });
-        return "done";
+        return answer === "refused" ? "done" : "unknown";
       }
     } catch {
       if (signal.aborted) return "done";

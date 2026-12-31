@@ -142,10 +142,12 @@ async function harness(
       ),
     // As the core decides (core-service.ts): any kind from an owned location, and from the shared
     // one only its alarm (T063).
-    pushedFrom: (locationId, kind) =>
+    pushedFrom: ({ locationId, kind }) =>
       Promise.resolve(
         owned.has(locationId) ||
-          (locationId === "loc-shared" && kind === "alarm.triggered"),
+          (locationId === "loc-shared" && kind === "alarm.triggered")
+          ? "allowed"
+          : "refused",
       ),
     clientAllowed: (clientId) => Promise.resolve(!disallowed.has(clientId)),
     ...options,
@@ -489,7 +491,7 @@ describe("Delivery: a kept push (K12)", () => {
     let down = true;
     const { test, finished } = await keeping({
       pushedFrom: () =>
-        down ? Promise.reject(new Error("down")) : Promise.resolve(true),
+        down ? Promise.reject(new Error("down")) : Promise.resolve("allowed"),
     });
     test.delivery.eventStored(summary);
     for (let second = 0; second < 16; second += 1) {
@@ -504,32 +506,88 @@ describe("Delivery: a kept push (K12)", () => {
     expect(test.eventsTo("/hook")).toHaveLength(1);
   });
 
-  it.fails(
-    "waits for a household that is missing from one inventory, and then arrives once (F01)",
-    async () => {
-      let known = true;
-      const { test, finished } = await keeping({
-        pushedFrom: () => Promise.resolve(known),
-      });
-      test.answers.set("/hook", () =>
-        Promise.resolve({ status: 503, body: "" }),
-      );
-      test.delivery.eventStored(summary);
+  it("waits for a household that is missing from one inventory, and then arrives once (F01)", async () => {
+    let known = true;
+    const { test, finished } = await keeping({
+      pushedFrom: () => Promise.resolve(known ? "allowed" : "unknown"),
+    });
+    test.answers.set("/hook", () => Promise.resolve({ status: 503, body: "" }));
+    test.delivery.eventStored(summary);
+    await settle();
+    expect(test.eventsTo("/hook")).toHaveLength(1);
+    known = false;
+    for (let second = 0; second < 16; second += 1) {
+      await test.clock.advance(1_000);
       await settle();
-      expect(test.eventsTo("/hook")).toHaveLength(1);
-      known = false;
-      for (let second = 0; second < 16; second += 1) {
-        await test.clock.advance(1_000);
-        await settle();
-      }
-      expect(finished).toEqual([]);
-      test.answers.delete("/hook");
-      known = true;
-      test.delivery.eventStored(summary);
-      await expect.poll(() => finished).toEqual(["summary"]);
-      expect(test.eventsTo("/hook")).toHaveLength(2);
-    },
-  );
+    }
+    expect(finished).toEqual([]);
+    test.answers.delete("/hook");
+    known = true;
+    test.delivery.eventStored(summary);
+    await expect.poll(() => finished).toEqual(["summary"]);
+    expect(test.eventsTo("/hook")).toHaveLength(2);
+  });
+
+  it("waits for the household before the first try too, and says that the push is saved", async () => {
+    const origins: unknown[] = [];
+    let known = false;
+    const { test, finished } = await keeping({
+      pushedFrom: (origin) => {
+        origins.push(origin);
+        return Promise.resolve(known ? "allowed" : "unknown");
+      },
+    });
+    test.delivery.eventStored(summary);
+    await settle();
+    expect(finished).toEqual([]);
+    expect(test.lines.join("\n")).toContain('"outcome":"location_unknown"');
+    known = true;
+    test.delivery.eventStored(summary);
+    await expect.poll(() => finished).toEqual(["summary"]);
+    expect(test.eventsTo("/hook")).toHaveLength(1);
+    expect(origins[0]).toEqual({
+      locationId: "loc-1",
+      kind: "bridge.events_recovered",
+      sharedAtIngest: false,
+      isSaved: true,
+    });
+  });
+
+  it("ends without a send when the household comes back as one that may not receive pushes", async () => {
+    let answer: "unknown" | "refused" = "unknown";
+    const { test, finished } = await keeping({
+      pushedFrom: () => Promise.resolve(answer),
+    });
+    test.delivery.eventStored(summary);
+    await settle();
+    expect(finished).toEqual([]);
+    answer = "refused";
+    test.delivery.eventStored(summary);
+    await expect.poll(() => finished).toEqual(["summary"]);
+    expect(test.eventsTo("/hook")).toHaveLength(0);
+  });
+
+  it("stays kept for a stream whose household goes missing just before the write", async () => {
+    let known = true;
+    const finished: string[] = [];
+    const test = await harness({
+      pushedFrom: () => Promise.resolve(known ? "allowed" : "unknown"),
+      clientWants: () => {
+        known = false;
+        return Promise.resolve(true);
+      },
+      pushFinished: (id) => {
+        finished.push(id);
+        return Promise.resolve();
+      },
+    });
+    const heard = vi.fn();
+    test.delivery.listen(heard, "client");
+    test.delivery.eventStored({ ...summary, action: "push" });
+    await settle();
+    expect(heard).not.toHaveBeenCalled();
+    expect(finished).toEqual([]);
+  });
 });
 
 describe("Delivery: pushing events", () => {
@@ -736,7 +794,7 @@ describe("Delivery: pushing events", () => {
     async (lookup) => {
       const pushed = vi
         .fn<DeliveryOptions["pushedFrom"]>()
-        .mockResolvedValue(true);
+        .mockResolvedValue("allowed");
       const test = await harness({ pushedFrom: pushed });
       await test.subscribe("/one");
       await test.subscribe("/two");
@@ -987,17 +1045,36 @@ describe("Delivery: pushing events", () => {
     },
   );
 
+  it("checks the household directly before the first webhook and the first stream write", async () => {
+    const test = await harness({
+      clientWants: () => {
+        // The household is withdrawn after the event's own check.
+        test.owned.clear();
+        return Promise.resolve(true);
+      },
+    });
+    await test.subscribe("/hook");
+    const heard = vi.fn();
+    test.delivery.listen(heard, "client");
+    test.delivery.eventStored({ event: stored(), epoch: 1 });
+    await settle();
+    expect(test.eventsTo("/hook")).toHaveLength(0);
+    expect(heard).not.toHaveBeenCalled();
+  });
+
   it("withholds a retry until the shared household check recovers", async () => {
     const event = stored({
       location_id: "loc-shared",
       kind: "alarm.triggered",
     });
     const pushed = vi.fn<DeliveryOptions["pushedFrom"]>(
-      (location, kind, _signal, shared) =>
+      ({ locationId, kind, sharedAtIngest }) =>
         Promise.resolve(
-          location === event.location_id &&
+          locationId === event.location_id &&
             kind === event.kind &&
-            shared === true,
+            sharedAtIngest
+            ? "allowed"
+            : "refused",
         ),
     );
     const test = await harness({ pushedFrom: pushed });

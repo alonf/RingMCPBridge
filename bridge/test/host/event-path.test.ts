@@ -305,7 +305,7 @@ it.each([0, 1, 2])(
         if (event.priority === "LOW") preferenceReads++;
         return clientWantsEvent(test.layer, client, event, fallback, signal);
       },
-      pushedFrom: () => Promise.resolve(true),
+      pushedFrom: () => Promise.resolve("allowed"),
       clientAllowed: () => Promise.resolve(true),
       deviceLabel: (id, signal) => {
         labelReads++;
@@ -437,8 +437,11 @@ describe("the event path, home to core", () => {
         if (client === "slow-reader") await delay(750);
         return clientWantsEvent(test.layer, client, event, fallback, signal);
       },
-      pushedFrom: async (id, _kind, signal) =>
-        (await test.core.state.location(id, signal))?.ownership === "owned",
+      pushedFrom: async ({ locationId }, signal) =>
+        (await test.core.state.location(locationId, signal))?.ownership ===
+        "owned"
+          ? "allowed"
+          : "refused",
       clientAllowed: () => Promise.resolve(true),
       deviceLabel: (id, signal) => test.core.state.device(id, signal),
       clock: test.clock,

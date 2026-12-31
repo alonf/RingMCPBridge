@@ -100,6 +100,7 @@ const READINESS_DATABASE_TIMEOUT_MS = 2_000;
 const DOWNLOAD_SHUTDOWN_TIMEOUT_MS = 30_000;
 
 /** What the core service is made over. */
+import { pushPermission } from "./push-permission.ts";
 import { AuditMonitor, type AuditArchive } from "../core/access/audit/index.ts";
 export interface CoreServiceResources {
   readonly auditArchive?: AuditArchive;
@@ -219,16 +220,17 @@ export async function startCoreService(
         maxResponseBytes: CALLBACK_RESPONSE_LIMIT_BYTES,
       }),
     allowedHosts: settings.core.callbackHosts,
-    pushedFrom: async (locationId, kind, read, sharedAtIngest) => {
-      const ownership = (await core.state.location(locationId, read))
-        ?.ownership;
-      return (
-        ownership === "owned" ||
-        (ownership === "shared" &&
-          sharedAtIngest === true &&
-          keptFromSharedLocation(core.priorityPolicy, kind))
-      );
-    },
+    pushedFrom: (origin, read) =>
+      pushPermission(
+        {
+          state: core.state,
+          priorityPolicy: core.priorityPolicy,
+          clock,
+          homeOfflineAfterMs: settings.staleAfterMs,
+        },
+        origin,
+        read,
+      ),
     clientWants: (client, event, fallback, signal) =>
       clientWantsEvent(store, client, event, fallback, signal),
     clientAllowed: (clientId, read) => issuer.allowsClient(clientId, read),

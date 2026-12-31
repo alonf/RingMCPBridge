@@ -170,7 +170,7 @@ async function start(
     },
     allowedHosts: [HOST],
     deviceLabel: () => Promise.resolve(undefined),
-    pushedFrom: () => Promise.resolve(true),
+    pushedFrom: () => Promise.resolve("allowed"),
     ...(options.clientWants && { clientWants: options.clientWants }),
     clientAllowed: () => Promise.resolve(true),
     clock,
