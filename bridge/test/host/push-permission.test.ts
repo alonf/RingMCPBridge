@@ -1,14 +1,35 @@
 // Whether a household's event may be pushed now, and when a saved push has to wait (006, F01).
 import { expect, it } from "vitest";
+import type { PushOrigin } from "../../src/core/clients/delivery/index.ts";
+import type { PriorityPolicy } from "../../src/core/engines/classify/index.ts";
 import type {
   HealthSnapshot,
   LocationState,
 } from "../../src/core/access/state/index.ts";
-import { pushPermission } from "../../src/host/push-permission.ts";
+import {
+  afterHeartbeat,
+  afterRefresh,
+  afterSessionOpened,
+  type HealthView,
+} from "../../src/core/engines/health/index.ts";
+import { PushPermissions } from "../../src/host/push-permission.ts";
 import { FakeClock } from "../../src/utilities/clock/index.ts";
 
 const NOW = 1_000_000_000;
 const OFFLINE_AFTER_MS = 120_000;
+const HEARTBEAT_MS = 15_000;
+const POLICY: PriorityPolicy = {
+  lateAfterMs: 0,
+  defaultPriority: "LOW",
+  rules: [],
+  sharedLocationKinds: ["alarm.triggered"],
+};
+const ORIGIN: PushOrigin = {
+  locationId: "loc-1",
+  kind: "doorbell.ding",
+  sharedAtIngest: false,
+  isSaved: false,
+};
 const signal = new AbortController().signal;
 
 interface Case {
@@ -19,38 +40,31 @@ interface Case {
   /** How long ago the home gave a sign of life. */
   readonly silentMs?: number;
   readonly isOwed?: boolean;
-  /** How long the home has been connected. */
-  readonly connectedMs?: number;
 }
 
 function answer(test: Case) {
   const health = {
     home_link_status: "up",
-    home_link_since: NOW - (test.connectedMs ?? 10_000),
+    home_link_since: NOW - 10_000,
     as_of: NOW - (test.silentMs ?? 0),
     ...(test.isOwed && { refresh_owed_since: NOW - 60_000 }),
   } as HealthSnapshot;
-  return pushPermission(
-    {
-      state: {
-        health: () => Promise.resolve(health),
-        location: () =>
-          Promise.resolve(
-            test.ownership && ({ ownership: test.ownership } as LocationState),
-          ),
-      },
-      priorityPolicy: {
-        lateAfterMs: 0,
-        defaultPriority: "LOW",
-        rules: [],
-        sharedLocationKinds: ["alarm.triggered"],
-      },
-      clock: new FakeClock(NOW),
-      homeOfflineAfterMs: OFFLINE_AFTER_MS,
+  const permissions = new PushPermissions({
+    state: {
+      health: () => Promise.resolve(health),
+      location: () =>
+        Promise.resolve(
+          test.ownership && ({ ownership: test.ownership } as LocationState),
+        ),
     },
+    priorityPolicy: POLICY,
+    clock: new FakeClock(NOW),
+    homeOfflineAfterMs: OFFLINE_AFTER_MS,
+  });
+  return permissions.ask(
     {
-      locationId: "loc-1",
-      kind: test.kind ?? "doorbell.ding",
+      ...ORIGIN,
+      ...(test.kind !== undefined && { kind: test.kind }),
       sharedAtIngest: test.sharedAtIngest ?? false,
       isSaved: test.isSaved ?? false,
     },
@@ -105,12 +119,78 @@ it.each<[string, Case, string]>([
   expect(await answer(test)).toBe(expected);
 });
 
-it("stops waiting for an inventory that does not come (006, F01)", async () => {
-  const waiting = {
-    ownership: "owned",
-    isSaved: true,
-    isOwed: true,
-  } as const;
-  expect(await answer({ ...waiting, connectedMs: 299_999 })).toBe("unknown");
-  expect(await answer({ ...waiting, connectedMs: 300_000 })).toBe("allowed");
+/** A connected home and its saved push, with the health as the engine's own rules change it. */
+function connectedHome() {
+  const clock = new FakeClock(NOW);
+  let health: HealthView = afterRefresh(
+    afterSessionOpened(undefined, "1.0.0", NOW),
+  );
+  const permissions = new PushPermissions({
+    state: {
+      health: () => Promise.resolve(health),
+      location: () => Promise.resolve({ ownership: "owned" } as LocationState),
+    },
+    priorityPolicy: POLICY,
+    clock,
+    homeOfflineAfterMs: OFFLINE_AFTER_MS,
+  });
+  const beat = (ringSession: "ok" | "unavailable" = "ok") => {
+    health = afterHeartbeat(
+      health,
+      { ring_session: ringSession, outbox_depth: 0, inventory_owed: false },
+      clock.now(),
+    );
+  };
+  return {
+    ask: () => permissions.ask({ ...ORIGIN, isSaved: true }, signal),
+
+    reconnect: () => {
+      health = afterSessionOpened(health, "1.0.0", clock.now());
+    },
+    storeInventory: () => {
+      health = afterRefresh(health);
+    },
+    /** Time passes with a heartbeat every 15 seconds. */
+    pass: async (ms: number, ringSession?: "ok" | "unavailable") => {
+      for (let passed = 0; passed < ms; passed += HEARTBEAT_MS) {
+        await clock.advance(HEARTBEAT_MS);
+        beat(ringSession);
+      }
+    },
+  };
+}
+
+it.each(["ok", "unavailable"] as const)(
+  "waits for the new inventory after a quick reconnect, with the Ring session %s before (RW)",
+  async (ringSession) => {
+    const home = connectedHome();
+    await home.pass(60 * 60_000, ringSession);
+    home.reconnect();
+    expect(await home.ask()).toBe("unknown");
+    home.storeInventory();
+    expect(await home.ask()).toBe("allowed");
+  },
+);
+
+it("stops waiting after 5 minutes for an inventory that does not come, also when the home reconnects (006, F01)", async () => {
+  const home = connectedHome();
+  home.reconnect();
+  expect(await home.ask()).toBe("unknown");
+  await home.pass(4 * 60_000);
+  home.reconnect();
+  expect(await home.ask()).toBe("unknown");
+  await home.pass(60_000);
+  expect(await home.ask()).toBe("allowed");
+});
+
+it("waits again for the next inventory, after one that did not come (RW)", async () => {
+  const home = connectedHome();
+  home.reconnect();
+  await home.ask();
+  await home.pass(5 * 60_000);
+  expect(await home.ask()).toBe("allowed");
+  home.storeInventory();
+  await home.pass(60_000);
+  home.reconnect();
+  expect(await home.ask()).toBe("unknown");
 });

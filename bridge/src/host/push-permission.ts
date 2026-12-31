@@ -28,34 +28,37 @@ export interface PushPermissionOptions {
 }
 
 /** Answers Delivery's question from State. */
-export async function pushPermission(
-  options: PushPermissionOptions,
-  origin: PushOrigin,
-  signal: AbortSignal,
-): Promise<PushPermission> {
-  // A home that has just connected may still hold a changed household. While it is offline, what
-  // State holds is the best answer there is, and so it is after a long wait.
-  if (origin.isSaved && (await owesInventory(options, signal)))
-    return "unknown";
-  const location = await options.state.location(origin.locationId, signal);
-  if (location === undefined) return "unknown";
-  const isAllowed =
-    location.ownership === "owned" ||
-    (origin.sharedAtIngest &&
-      keptFromSharedLocation(options.priorityPolicy, origin.kind));
-  return isAllowed ? "allowed" : "refused";
-}
+export class PushPermissions {
+  readonly #options: PushPermissionOptions;
 
-async function owesInventory(
-  { state, clock, homeOfflineAfterMs }: PushPermissionOptions,
-  signal: AbortSignal,
-): Promise<boolean> {
-  const stored = await state.health(signal);
-  if (stored?.refresh_owed_since === undefined) return false;
-  const now = clock.now();
-  const health = asOf(stored, now, { homeOfflineAfterMs });
-  return (
-    health.home_link_status === "up" &&
-    now - (health.home_link_since ?? now) < INVENTORY_WAIT_MS
-  );
+  constructor(options: PushPermissionOptions) {
+    this.#options = options;
+  }
+
+  async ask(origin: PushOrigin, signal: AbortSignal): Promise<PushPermission> {
+    const { state, priorityPolicy } = this.#options;
+    // A home that has just connected may still hold a changed household. While it is offline, what
+    // State holds is the best answer there is, and so it is after a long wait.
+    if (origin.isSaved && (await this.#awaitsInventory(signal)))
+      return "unknown";
+    const location = await state.location(origin.locationId, signal);
+    if (location === undefined) return "unknown";
+    const isAllowed =
+      location.ownership === "owned" ||
+      (origin.sharedAtIngest &&
+        keptFromSharedLocation(priorityPolicy, origin.kind));
+    return isAllowed ? "allowed" : "refused";
+  }
+
+  async #awaitsInventory(signal: AbortSignal): Promise<boolean> {
+    const { state, clock, homeOfflineAfterMs } = this.#options;
+    const stored = await state.health(signal);
+    if (stored?.refresh_owed_since === undefined) return false;
+    const now = clock.now();
+    const health = asOf(stored, now, { homeOfflineAfterMs });
+    return (
+      health.home_link_status === "up" &&
+      now - (health.home_link_since ?? now) < INVENTORY_WAIT_MS
+    );
+  }
 }

@@ -100,7 +100,7 @@ const READINESS_DATABASE_TIMEOUT_MS = 2_000;
 const DOWNLOAD_SHUTDOWN_TIMEOUT_MS = 30_000;
 
 /** What the core service is made over. */
-import { pushPermission } from "./push-permission.ts";
+import { PushPermissions } from "./push-permission.ts";
 import { AuditMonitor, type AuditArchive } from "../core/access/audit/index.ts";
 export interface CoreServiceResources {
   readonly auditArchive?: AuditArchive;
@@ -176,6 +176,12 @@ export async function startCoreService(
       ? {}
       : { leaseHolder: resources.leaseHolder }),
   });
+  const pushPermissions = new PushPermissions({
+    state: core.state,
+    priorityPolicy: core.priorityPolicy,
+    clock,
+    homeOfflineAfterMs: settings.staleAfterMs,
+  });
   await Issuer.bindLegacyClients(core.grants, core.settings, signal);
   const seeded = await core.settings.seedAgents(settings.core.agents, signal);
   logger.info("core_agents_seeded", {
@@ -220,17 +226,7 @@ export async function startCoreService(
         maxResponseBytes: CALLBACK_RESPONSE_LIMIT_BYTES,
       }),
     allowedHosts: settings.core.callbackHosts,
-    pushedFrom: (origin, read) =>
-      pushPermission(
-        {
-          state: core.state,
-          priorityPolicy: core.priorityPolicy,
-          clock,
-          homeOfflineAfterMs: settings.staleAfterMs,
-        },
-        origin,
-        read,
-      ),
+    pushedFrom: (origin, read) => pushPermissions.ask(origin, read),
     clientWants: (client, event, fallback, signal) =>
       clientWantsEvent(store, client, event, fallback, signal),
     clientAllowed: (clientId, read) => issuer.allowsClient(clientId, read),
