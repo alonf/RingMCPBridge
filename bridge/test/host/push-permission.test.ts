@@ -105,15 +105,12 @@ it.each<[string, Case, string]>([
   expect(await answer(test)).toBe(expected);
 });
 
-it.fails(
-  "stops waiting for an inventory that does not come (006, F01)",
-  async () => {
-    const waiting = {
-      ownership: "owned",
-      isSaved: true,
-      isOwed: true,
-    } as const;
-    expect(await answer({ ...waiting, connectedMs: 299_999 })).toBe("unknown");
-    expect(await answer({ ...waiting, connectedMs: 300_000 })).toBe("allowed");
-  },
-);
+it("stops waiting for an inventory that does not come (006, F01)", async () => {
+  const waiting = {
+    ownership: "owned",
+    isSaved: true,
+    isOwed: true,
+  } as const;
+  expect(await answer({ ...waiting, connectedMs: 299_999 })).toBe("unknown");
+  expect(await answer({ ...waiting, connectedMs: 300_000 })).toBe("allowed");
+});

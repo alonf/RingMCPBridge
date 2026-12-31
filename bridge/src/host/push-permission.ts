@@ -13,6 +13,12 @@ import {
 } from "../core/engines/classify/index.ts";
 import type { Clock } from "../utilities/clock/index.ts";
 
+/**
+ * How long after a home connected a saved push waits for its inventory. The home tries again every
+ * 10 seconds. When Ring gives no inventory for longer, the push must not be lost over it.
+ */
+const INVENTORY_WAIT_MS = 5 * 60_000;
+
 /** What the answer is worked out from. */
 export interface PushPermissionOptions {
   readonly state: Pick<StateStore, "health" | "location">;
@@ -28,7 +34,7 @@ export async function pushPermission(
   signal: AbortSignal,
 ): Promise<PushPermission> {
   // A home that has just connected may still hold a changed household. While it is offline, what
-  // State holds is the best answer there is.
+  // State holds is the best answer there is, and so it is after a long wait.
   if (origin.isSaved && (await owesInventory(options, signal)))
     return "unknown";
   const location = await options.state.location(origin.locationId, signal);
@@ -46,6 +52,10 @@ async function owesInventory(
 ): Promise<boolean> {
   const stored = await state.health(signal);
   if (stored?.refresh_owed_since === undefined) return false;
-  const health = asOf(stored, clock.now(), { homeOfflineAfterMs });
-  return health.home_link_status === "up";
+  const now = clock.now();
+  const health = asOf(stored, now, { homeOfflineAfterMs });
+  return (
+    health.home_link_status === "up" &&
+    now - (health.home_link_since ?? now) < INVENTORY_WAIT_MS
+  );
 }

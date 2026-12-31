@@ -22,13 +22,18 @@
 
 ## Summary
 
-**Total drift events**: 0
-**Resolution rate**: 100% (0/0 resolved)
-**Specification drift**: None detected
+**Total drift events**: 1
+**Resolution rate**: 100% (1/1 resolved)
+**Specification drift**: None. The one event refines an approved hazard control.
 
 ## Events
 
-No specification drift detected during Iteration 006 execution to date.
+### DRIFT-006-01 — The wait for a new inventory had no limit
+
+- **Observed**: Hazard row H8 lets a saved push wait until a newly connected home has stored its inventory. It names no limit. If Ring gives no inventory for a day while the home stays connected, the push would end after its 24 hours without being sent. The released version sends it.
+- **Requirement citation**: FR-013, and the owner's rule that nothing may be lost that the released version delivers.
+- **Resolution**: implementation-refined. A saved push waits at most 5 minutes after the home connected. Then the household as the core holds it decides, as in the released version. The push is also offered as soon as the inventory is stored, not only at the next minute.
+- **Class closure**: `push-permission.test.ts` fails if the wait has no end, and `recovery-batches.test.ts` fails if a stored inventory does not offer the push.
 
 <!--
   Every new ### DRIFT-... event includes:

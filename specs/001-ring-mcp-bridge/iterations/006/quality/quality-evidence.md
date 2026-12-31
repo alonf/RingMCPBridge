@@ -89,6 +89,7 @@ Checked on `fb71c90`, on Windows with Node 24.13.0:
 | Owned, shared, and shared since the event | `push-permission.test.ts` |
 | A home that is connected but has not sent its inventory yet | `push-permission.test.ts`: a saved push waits, a live event does not |
 
+- The wait for that inventory ends 5 minutes after the home connected (DRIFT-006-01). The failing tests are in `a0e1b84`.
 - The restart test uses a new Delivery component, not a new process.
 - A live event of a household that is not known now is still not pushed, as in the released version. It stays readable in the event log.
 

@@ -680,6 +680,9 @@ export class EventManager implements EventIntake {
     await this.#guard(signal, "The health could not be saved.", () =>
       this.#options.state.saveHealth(afterRefresh(stored), signal),
     );
+    // A saved push may have waited for this inventory (006, F01). If the offer fails, the next
+    // minute repeats it, and the stored inventory stands.
+    await this.#resumePushes(signal).catch(this.#options.reportFailure);
   }
 
   async #health(signal: AbortSignal): Promise<HealthView | undefined> {
