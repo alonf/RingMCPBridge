@@ -136,7 +136,7 @@ All points are estimates. No earlier iteration measured its effort.
 | **Record the gap and start again (proposed)** | When the new version starts and finds such entries at the end of the chain, it writes the first and last number of the gap to the one-year audit, under the lock of the chain. The chain continues after the gap. The check accepts only gaps that are recorded there, and the owner is told once. |
 | Forbid the second upgrade | Safe, but after one step back the home stays on the old version. |
 
-The entries inside a gap stay unprotected, as they always are in the released version. The hardening review must check whether a false gap could hide a change, and how the write-once copy treats a gap.
+The entries inside a gap stay unprotected, as they always are in the released version. The hardening review must check whether a false gap could hide a change, and what the owner sees. The write-once copy is not affected, because it covers only the two longer audits.
 
 ### Review limit
 
@@ -147,10 +147,14 @@ The entries inside a gap stay unprotected, as they always are in the released ve
 
 ### What needs a separate yes from the owner
 
-A pull request or another way to run the CI, the deployment, any use of a copy of the live data, the outage test and any new cost. Separate alerts for each health problem may cost more than today's single alert rule. The price is checked before they are built, and the ceiling of $30 a month stays.
+A pull request or another way to run the CI, the deployment, any use of a copy of the live data, the outage test and any new cost. Separate alerts for each health problem add about $0.15 a month for each further problem, so at most about $1.20 to today's $1.50. This is derived from the public price list for Israel Central, read on 31 December 2026. The ceiling of $30 a month stays.
 
 If the owner does not allow the deployment, step 7 cannot be done. SC-001, SC-002 and FR-043 would then need new deferrals.
 
 ## Human Decision
 
-Open. The owner has not chosen an option.
+- **Chosen option**: Option 1 — release and prove.
+- **Decision verdict**: On 31 December 2026 the owner first asked what the release would improve, and then answered "OK, agree. Option 1". Plan approval is a separate step.
+- **Reason**: The owner agreed with the recommendation and gave no further reason.
+- **Register**: The [design decision register](../../design-decisions.json) accepts only replies that begin with "design decision". The owner's words were not changed to fit, so it has no entry for 006.
+- **Scope**: This choice allows planning. It does not allow code, a pull request, a deployment, the outage test or new cost.
