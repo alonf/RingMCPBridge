@@ -230,10 +230,10 @@ interface Push {
   /** Reads the household's permission as it is now. */
   readonly permission: () => Promise<PushPermission>;
   /**
-   * The last check before the first try. A live event was allowed a moment ago and is not offered
-   * again, so only a refusal stops it there. A saved one waits (006, F01).
+   * The last check before a send whose household was allowed a moment ago. A live event is not
+   * offered again, so only a refusal stops it there. A saved one waits (006, F01).
    */
-  readonly firstPermission: () => Promise<PushPermission>;
+  readonly lastPermission: () => Promise<PushPermission>;
   readonly reached: Set<unknown>;
 }
 
@@ -643,7 +643,7 @@ export class Delivery {
     if (context === "refused") return true;
     const payload = this.#payload(event, context.label);
     if (!payload) return true;
-    const firstPermission = isSaved
+    const lastPermission = isSaved
       ? permission
       : async () =>
           (await permission().catch(() => undefined)) === "refused"
@@ -653,7 +653,7 @@ export class Delivery {
       event,
       fallback,
       permission,
-      firstPermission,
+      lastPermission,
       reached,
     };
     // Start both paths independently and keep the event in flight until both finish.
@@ -672,7 +672,7 @@ export class Delivery {
   // False when nobody can say yet whether the stream should get the event. A stream that failed
   // is done with: its write has no acknowledgement.
   async #deliverStream(
-    { event, fallback, permission, firstPermission, reached }: Push,
+    { event, fallback, permission, lastPermission, reached }: Push,
     data: BridgeEvent,
     listener: (event: BridgeEvent) => void,
     registration: { readonly clientId: string | undefined },
@@ -698,8 +698,7 @@ export class Delivery {
               ? await clientWants(clientId, event, fallback, signal)
               : fallback;
           // Last, so that it is as fresh as it can be when the stream is written.
-          if (!wanted) return "refused";
-          return retrying ? permission() : firstPermission();
+          return wanted ? lastPermission() : "refused";
         },
       );
       if (answer === undefined || answer === "unknown") return false;
@@ -719,12 +718,12 @@ export class Delivery {
 
   async #deliverWebhooks(push: Push, body: string): Promise<boolean> {
     const { event, reached } = push;
-    let isFirstTry = true;
+    let wasJustAllowed = true;
     const subscriptions = await this.#retryLookup(
       event,
       "subscriptions",
-      (retrying) => {
-        isFirstTry = !retrying;
+      async (retrying) => {
+        wasJustAllowed = !retrying || (await push.permission()) === "allowed";
         return this.#options.subscriptions.active(
           EVENT_TYPE,
           this.#stopping.signal,
@@ -738,7 +737,9 @@ export class Delivery {
         .map(async (subscription) => {
           const isDone = await this.#deliverTo(
             subscription,
-            isFirstTry ? push : { ...push, firstPermission: push.permission },
+            wasJustAllowed
+              ? push
+              : { ...push, lastPermission: push.permission },
             body,
           );
           if (isDone) reached.add(subscription.sub_id);
@@ -856,7 +857,7 @@ export class Delivery {
 
   async #deliverAttempt(
     subscription: WebhookSubscription,
-    { event, fallback, permission, firstPermission }: Push,
+    { event, fallback, permission, lastPermission }: Push,
     body: string,
     attempt: number,
   ) {
@@ -878,7 +879,7 @@ export class Delivery {
       }
       // A receiver may still be subscribed after the household stops sharing events. This check
       // comes last, directly before the send.
-      const answer = await (attempt === 1 ? firstPermission() : permission());
+      const answer = await (attempt === 1 ? lastPermission() : permission());
       if (answer !== "allowed") {
         this.#logger.info("delivery_webhook", {
           event_id: event.event_id,

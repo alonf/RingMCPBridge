@@ -35,12 +35,15 @@ export interface PushPermissionOptions {
 /** Answers Delivery's question from State. */
 export class PushPermissions {
   readonly #options: PushPermissionOptions;
-  // The inventory waited for, named by the time since when it has been owed. The link's own times
-  // do not tell when the wait began: a quick reconnect does not change them.
-  #wait: { readonly owedSince: number; readonly from: number } | undefined;
+  // When a push first waited for the inventory owed now. The times of the link and of the debt do
+  // not tell it: a quick reconnect, or a Ring session that stays down, can leave them as they were.
+  #waitingSince: number | undefined;
 
   constructor(options: PushPermissionOptions) {
     this.#options = options;
+    options.events.subscribe("inventory.paid", () => {
+      this.#waitingSince = undefined;
+    });
   }
 
   async ask(origin: PushOrigin, signal: AbortSignal): Promise<PushPermission> {
@@ -62,12 +65,10 @@ export class PushPermissions {
     const { state, clock, homeOfflineAfterMs } = this.#options;
     const stored = await state.health(signal);
     if (stored?.refresh_owed_since === undefined) return false;
-    const owedSince = stored.refresh_owed_since;
     const now = clock.now();
     if (asOf(stored, now, { homeOfflineAfterMs }).home_link_status !== "up")
       return false;
-    if (this.#wait?.owedSince !== owedSince)
-      this.#wait = { owedSince, from: now };
-    return now - this.#wait.from < INVENTORY_WAIT_MS;
+    this.#waitingSince ??= now;
+    return now - this.#waitingSince < INVENTORY_WAIT_MS;
   }
 }
