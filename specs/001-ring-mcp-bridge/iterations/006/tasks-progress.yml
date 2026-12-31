@@ -1,7 +1,7 @@
 schema: "v1"
 feature: "001-ring-mcp-bridge"
 iteration: "006"
-updated_at: "2026-12-31T19:02:39Z"
+updated_at: "2026-12-31T19:18:12Z"
 tasks:
   P01:
     title: "Define the restart of the audit chain, the check for actual effort and the test set of Specrew's own run"
@@ -11,9 +11,9 @@ tasks:
     blocked_reason: ""
   D01:
     title: "Update the dependencies so that the audit and licence gates pass"
-    status: "pending"
-    started_at: ""
-    completed_at: ""
+    status: "done"
+    started_at: "2026-12-31T19:01:00Z"
+    completed_at: "2026-12-31T19:18:12Z"
     blocked_reason: ""
   R01:
     title: "Start the event audit chain again, on record, after going back to the released version and upgrading"

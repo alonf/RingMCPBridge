@@ -14,7 +14,7 @@ Goal: the contract text exists and is reviewed before any code changes.
 
 Goal: the audit and licence gates pass, and every later test runs with the new versions.
 
-- [ ] D01 [US2] [US7] [assigned_to: Implementer] [effort: 2] In `bridge/package.json`, `package.json` and `package-lock.json`, update `ws` to 8.23.4 or a newer fixed version, and make the lock file really contain a fixed `tar`. A missing `tar` also makes the audit gate pass, so check the installed package and not only the gate. Keep `ring-client-api` at 15.0.0. `scripts/audit-gate.mjs` and `scripts/license-gate.mjs` pass with the npm version of the CI. Then run the whole test matrix, the browser checks, the image build with `scripts/image-smoke.mjs`, and messages between old and new `ws` in both directions. (Trace: FR-038, FR-042)
+- [X] D01 [US2] [US7] [assigned_to: Implementer] [effort: 2] In `bridge/package.json`, `package.json` and `package-lock.json`, update `ws` to 8.23.4 or a newer fixed version, and make the lock file really contain a fixed `tar`. A missing `tar` also makes the audit gate pass, so check the installed package and not only the gate. Keep `ring-client-api` at 15.0.0. `scripts/audit-gate.mjs` and `scripts/license-gate.mjs` pass with the npm version of the CI. Then run the whole test matrix, the browser checks, the image build with `scripts/image-smoke.mjs`, and messages between old and new `ws` in both directions. (Trace: FR-038, FR-042)
 
 ## User Story 6 - Audit and health alerts
 
