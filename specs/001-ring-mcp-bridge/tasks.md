@@ -52,7 +52,7 @@ Goal: the owner can decide on the deployment with full information, and the real
 
 ## Dependencies and acceptance
 
-1. The contract text of P01, then the first checkpoint of RV, then the owner's `before-implement` approval. No code or script changes before that.
+1. The contract text of P01, then the first checkpoint of RV, then the owner's `before-implement` approval. No code or script changes before that. The controls H1 to H10 in the [hardening gate](iterations/006/quality/hardening-gate.md) belong to the acceptance of the tasks they name.
 2. The rest of P01, then D01, R01, A01, F01, F02 and F03. They run one after the other, because their folders overlap. After R01 the order of A01 to F03 is free.
 3. V01 needs all of them. The second checkpoint of RV and RW follow, and V01 then updates its report.
 4. V02 needs an approved deployment. The third checkpoint of RV comes last.

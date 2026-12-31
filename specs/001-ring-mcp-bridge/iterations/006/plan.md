@@ -82,7 +82,7 @@ Make the work of iterations 004 and 005 safe to deploy, and prove it in the real
 
 `77cf043` writes only the chain of the 30-day event audit. It leaves the two check values of each entry empty. Its 30-day deletion also removes protected entries at the start of the chain and does not move the recorded start. Both make the check fail after the next upgrade. The review of 005 described only the first. The second comes from reading both versions and is not tested yet.
 
-- When the new version starts, it looks for both signs. It does this under the lock of the chain and before it writes an event.
+- Each time the new version takes the lease, it looks for both signs. It does this under the lock of the chain, before it accepts a link or starts its maintenance.
 - If it finds one, it starts the chain again after the last entry. The first upgrade starts the chain in the same way, so the 30-day deletion needs no second method.
 - Before the restart it checks the protected entries that remain. In the same transaction it writes the range, the count and the result of that check to the one-year audit. The write-once copy then holds this record too.
 - The owner sees one notice for each restart. A restart is never silent.
@@ -92,13 +92,13 @@ The entries before a restart are no longer protected as a chain. The [data model
 
 ### Health alerts (A01)
 
-The query returns one row for each active problem instead of only the first. It also reports a restart of the event chain. The alert rule keeps a separate state for each problem. A problem that starts while another one is active then sends its own email and SMS. The silent core must still raise an alert when no sample arrives. The added cost is about $0.15 a month for each further problem, at most about $1.20. This is derived from the public price list for Israel Central of 31 December 2026.
+The query returns one row for each active problem instead of only the first. It also reports a restart of the event chain. The first step of the query stays without a grouping key, so that a silent core still gives a row. When the core is silent, only that problem is reported. The alert rule keeps a separate state for each problem. A problem that starts while another one is active then sends its own email and SMS. The silent core must still raise an alert when no sample arrives. The added cost is about $0.15 a month for each further problem, at most about $1.20. This is derived from the public price list for Israel Central of 31 December 2026.
 
 ### Small fixes
 
 - **F01.** "The household is not known now" and "the household may not receive pushes" become two different answers. Only the second one ends a saved push. The saved push still ends with its retention time.
 - **F02.** The comparison of the saved place moves into the write itself, for SQL Server and SQLite. The test uses overlapping transactions on a real SQL Server.
-- **F03.** The core already sends a maximum age with a frame request, and the home in use already obeys it. The core now always sends one: the time since the last deletion or the retention time, whichever is shorter. The time of the deletion is already stored. No deleted frame is then served, also after a reconnect or by a home that is not upgraded. If an upgraded home is connected, the core asks it right after the deletion to drop its frames, without a call to Ring. If it is not connected, the frame can stay in its memory, never served, until the home restarts or the 7 days end. The link gets no new message. The [connector link](../../contracts/connector-link.md#media-chunks-003) has the exact rules.
+- **F03.** The core already sends a maximum age with a frame request, and the home in use already obeys it. The core now always sends one: the time since the last deletion or the retention time, whichever is shorter. The time of the deletion is already stored. No deleted frame is then served, also after a reconnect or by a home that is not upgraded. If an upgraded home is connected, the core asks it right after the deletion to drop its frames, without a call to Ring. If it is not connected, the frame can stay in its memory, never served, until the home restarts or the 7 days end. The link gets no new message. The hardening review found gaps in this design. The [hardening gate](quality/hardening-gate.md#size-and-scope) proposes to move F03 to iteration 007.
 
 ### Dependencies (D01)
 

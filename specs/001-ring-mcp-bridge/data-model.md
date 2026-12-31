@@ -439,24 +439,27 @@ Only the primary key is in the ERD. The other columns are [P].
 
 `audit_anchor`: one row per chain, holding the oldest kept `seq` and its hash, so each chain still verifies after its own purge (DS5, PT-33). A purge only ever removes the oldest entries of one chain, so retention classes never interleave.
 
-**Restart of the event chain (006).** The core released on 2 December 2026 (`77cf043`) can run on the newer schema after the owner goes back to it. It writes `events-30d` entries without check values, and its purge deletes expired entries without moving the anchor. It never writes to the other two chains. A newer core handles this each time it becomes the active core (FR-044), before it stores an event. It works in one transaction and under the lock of the chain row.
+**Restart of the event chain (006).** The core released on 2 December 2026 (`77cf043`) can run on the newer schema after the owner goes back to it. It writes `events-30d` entries without check values, and its purge deletes expired entries without moving the anchor. It never writes to the other two chains. A newer core handles this after each time it takes the lease (FR-044), and before that lease term accepts a link or starts its maintenance. It works in one transaction and under the lock of the chain row.
 
-*Signs.* Two short reads look for them. Without a sign nothing else happens.
+*Signs.* Two short reads look for them. Without a sign, or without an anchor, nothing else happens.
 
 1. The last entry of the chain comes after the anchor and has no check values.
 2. The first entry after the anchor is not the next number, or no entry is left although the counter says that there were some.
 
 *Conditions.* The core restarts the chain only if all of these are true. Otherwise nothing changes, and the chain counts as a mismatch as before.
 
-- The entries after the anchor are first protected ones and then unprotected ones. The two kinds never alternate, and either part can be empty.
+- Each entry after the anchor is either protected or unprotected. An unprotected entry has exactly the form that the released core writes: every column that the newer core added is empty. An entry with only some of them empty is a mismatch.
+- The entries are first protected ones and then unprotected ones. The two kinds never alternate, and either part can be empty.
 - The numbers have no hole after the first remaining entry. The last number is the one before the counter.
-- The remaining protected entries pass the check of their own values and of their links to each other.
-- The last protected entry carries the recorded head value. If that entry is gone, its recorded day must be older than the retention time.
-- If no entry is left, the recorded day must be older than the retention time too. A chain without a recorded day must have at least one entry left.
+- The remaining protected entries pass the check of their own values and of their links. If the first one has the next number after the anchor, it must also link to the anchor.
+- If the chain has a head value, the last protected entry carries it. If that entry is gone, its recorded day must be at least the retention time ago, and the entry with the next number after the anchor must be gone too. The released purge always deletes the oldest entries first.
+- If the chain has no head value, it has no protected entry after the anchor. Any number of missing entries is then normal.
 
-*Effect.* The anchor moves to the last entry, and the anchor hash and the head value become empty. This is the state after the first upgrade, so the next event starts the protected part again. The purge removes the older entries when their time comes. The same transaction writes one `security` entry to `audit-1y`: action `event_audit_restarted`, result `checked`, and as reference the first and last number and the count of the entries that lost their protection as a chain. If that entry cannot be written, the restart does not happen. A second start finds no sign and does nothing. Going back again and upgrading again causes a new restart with its own entry.
+*Effect.* The anchor moves to the number before the counter, and the anchor hash and the head value become empty. This is the state after the first upgrade, so the next event starts the protected part again. The purge removes the older entries when their time comes. The same transaction writes one `security` entry to `audit-1y`: action `event_audit_restarted`, result `checked`, and as reference the first and last number and the count of the entries that lost their protection as a chain. A second start finds no sign and does nothing. Going back again and upgrading again causes a new restart with its own entry.
 
-*Notice.* For 30 minutes after the time of that entry, the health sample carries `audit_restarted: 1`, also after a restart of the core. The alert rule turns it into one email and one SMS: "The event audit started again after an older version ran. If you did not go back to an older version, check the security audit on the admin page."
+*Failure.* If the database fails during this, the transaction rolls back and the core tries again. The lease term accepts no link until there is a definite result: no sign, a restart or a mismatch. Until then the home keeps its events and sends them again. After a mismatch the core stores events as before. A mismatch stops the purge, but never the sending of saved recovery pushes.
+
+*Notice.* For 24 hours after a restart, the health sample carries `audit_restart_seq`, the number of the latest restart entry in `audit-1y`. The core reads it from the database, so a restart or an outage of the core does not lose it. The alert rule makes one alert for each number, by email and SMS: "The event audit started again after an older version ran. If you did not go back to an older version, check the security audit on the admin page." If two restarts happen between two samples, the alert shows the later one and the admin page shows both.
 
 *Limits.* Entries that disappear at the very start of the chain look the same as the purge of the released core. Only the notice shows them. The event chain has no secret key and no write-once copy. Somebody who can write to the database could therefore already calculate the whole chain again without any sign. The restart adds no new way to hide a change from such a person.
 
