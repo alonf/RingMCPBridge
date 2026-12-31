@@ -1051,3 +1051,30 @@ The four points were: fix `b78eca44` now, 113 points in total; accept what remai
 - **Task ID**: (none)
 - **Auth Commit Hash**: 0aca2cd013bd70e9bd8e91bb48551a5dd7280ae4
 - **Recorded At**: 2026-12-31T15:10:57Z
+
+## 2026-12-31T16:35:51Z — Constraint change detected: capacity_per_iteration
+
+- **Change Key**: constraint-db959998e271e56c9290
+- **Boundary Attempt**: plan
+- **Artifact**: .specrew/iteration-config.yml
+- **Previous Value**: 113
+- **Current Value**: 42
+- **Previous Auth Commit**: 0aca2cd013bd70e9bd8e91bb48551a5dd7280ae4
+- **Current Auth Commit**: 61dd08c341f8826d2fa0a5cd49e18fb5bd1d1723
+- **Authority**: This record makes the edit visible; it does not authorize the change.
+
+## 2026-12-31T16:35:52Z — Boundary sync warning: plan
+
+- **Boundary Type**: plan
+- **Latest Recorded Boundary**: iteration-closeout
+- **Recorded At**: 2026-12-31T16:35:52Z
+- **Warning**: Expected next boundary 'feature-closeout' but received 'plan'.
+
+## 2026-12-31T16:36:15Z — Boundary sync: plan
+
+- **Boundary Type**: plan
+- **Feature Ref**: 001-ring-mcp-bridge
+- **Iteration Number**: 006
+- **Task ID**: (none)
+- **Auth Commit Hash**: 61dd08c341f8826d2fa0a5cd49e18fb5bd1d1723
+- **Recorded At**: 2026-12-31T16:35:52Z
