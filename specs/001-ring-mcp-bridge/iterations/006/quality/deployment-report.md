@@ -103,6 +103,8 @@ Each step needs the owner's approval of the deployment first.
 
 **Is the new core really running?** The smoke test alone does not prove it, because the old core answers it too. `get_health` does not help either: both versions report `0.1.0`. The proof is in the core's log: `core_lease_acquired` after the deployment, and then a `bridge_health_sample` that contains `audit_mismatch`. The released core never writes that field.
 
+`/readyz` can already say `ready` while the new core still prepares the audit and accepts no home. A repeated `core_lease_term_preparation_failed` in the log means that this step fails. The limit for the home below covers it.
+
 ## When to stop and go back
 
 | Sign | Limit | Action |

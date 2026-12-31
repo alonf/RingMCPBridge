@@ -1,0 +1,30 @@
+# Iteration 007 seed
+
+This page lists what iteration 006 adds to the list of open work. The findings from iteration 005 stay in the [006 seed](iteration-006-seed.md), with their proposed places. The owner chooses the scope later. Nothing here authorizes work, a deployment, a pull request or a merge.
+
+## Findings from the code review of 006
+
+The [evidence of 006](iterations/006/quality/quality-evidence.md#rv-first-code-review-1-january-2027) says why none of these is worse than the release of 2 December 2026 (`77cf043`). The points are the Implementer's estimates for the fix and its tests, without review and rework.
+
+| Finding | Defect | Severity | Points |
+| --- | --- | --- | ---: |
+| `d3de856d` | While the archive is unreachable, damage in the current event audit raises no alert | major | 2 |
+| `41d4d8ee` | A check of the old section that never finishes holds back the restart notice and the write-once copy | major | 2 |
+| `14113cbd` | The same restart notice can come twice after an outage of the core | major | 2 |
+| `03b2469e` | `/readyz` says `ready` before the core can accept a home | major | 1 |
+| `05e5da18` | A saved push can go out some seconds after its 24 hours | minor | 1 |
+| `795fc24c` | An expired push for a missing household leaves a small entry in memory | minor | 1 |
+| `bd967564` | The notice of automatic arming has no last check of the household | minor | 1 |
+
+## Found in the rehearsal of the deployment
+
+| What | Points |
+| --- | ---: |
+| After a cold start, SQL Server creates statistics while a press waits. The press was 28 seconds late, in the released version too | 3 |
+| Migration 28 can pass the 15 seconds for a statement on very slow storage. The second start finishes it | 2 |
+| Both versions report `0.1.0`, so `get_health` cannot tell which one runs | 1 |
+| The workflow cannot build an image without deploying it | 2 |
+
+## Moved from iteration 006
+
+`cfa2c62b`, the camera frames that stay in memory at home. The [hardening gate](iterations/006/quality/hardening-gate.md#why-f03-moves-to-iteration-007) names what a safe fix needs.

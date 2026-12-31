@@ -89,7 +89,7 @@ Checked on `fb71c90`, on Windows with Node 24.13.0:
 | Owned, shared, and shared since the event | `push-permission.test.ts` |
 | A home that is connected but has not sent its inventory yet | `push-permission.test.ts`: a saved push waits, a live event does not |
 
-- The wait for that inventory ends 5 minutes after the home connected (DRIFT-006-01). The failing tests are in `a0e1b84`.
+- The wait for that inventory ends after 5 minutes (DRIFT-006-01). The failing tests are in `a0e1b84`. The code review corrected from when they count, see RW.
 - The restart test uses a new Delivery component, not a new process.
 - A live event of a household that is not known now is still not pushed, as in the released version. It stays readable in the event log.
 
@@ -120,3 +120,27 @@ Checked on `fb71c90`, on Windows with Node 24.13.0:
 - All 164 test files passed with SQL Server and Azurite: 2602 tests passed, 25 were skipped, and the known defect `ca9a6025` failed as expected.
 - Coverage is 95.78% of lines and 89.03% of branches. The 156 browser tests passed.
 - After that only documents and one alert test changed.
+
+### RV: first code review, 1 January 2027
+
+Codex reviewed `2a77010` in run `run-20261231-223428352-3aaa1be6`, tree `48ae06bc6a24bd3c3b3719ec2523823c9f4c9216`, tag `specrew-reviewed/run-20261231-223428352-3aaa1be6`. The run is complete and current. The verdict is `findings`: 1 blocking, 5 major and 5 minor. Codex read code and ran no tests. Specrew's controller ran the seven verification commands, and all passed. An earlier start on `0e97367` ended before Codex, because a drift entry lacked a required line. It used no round.
+
+The Implementer disputes none of the findings. Each was compared with `77cf043` by the owner's rule:
+
+| Finding | Worse than `77cf043`? | Result |
+| --- | --- | --- |
+| `79ff79a8` A live press is lost when its household is missing at the last check | **Yes**, a lost alert | Fixed in RW |
+| `53c44e17` A quick reconnect skips the wait for new permissions | **Yes.** The released version keeps no push for later. The new one could send a saved push about a household that is shared by now | Fixed in RW |
+| `d3de856d` An unreachable archive hides damage in the current event audit | No, the released version has no such check | Iteration 007 |
+| `41d4d8ee` A long check of the old section delays the restart notice | No, the same reason | Iteration 007 |
+| `14113cbd` A restart notice can come twice after an outage of the core | No. It is a notice to the owner, not an alert of an event | Iteration 007 |
+| `03b2469e` `/readyz` passes before the core can accept a home | No alert is lost by the wrong answer. The deployment report has a limit that covers it | Iteration 007 |
+| `05e5da18` A saved push can go out some seconds after its 24 hours | No | Iteration 007 |
+| `795fc24c` An expired push leaves a small entry in memory | No | Iteration 007 |
+| `bd967564` The notice of automatic arming has no last household check | No, the released version has the same gap | Iteration 007 |
+| `5ef2bae5`, `47ca0b60` Two errors in the steps for upgrading again | Instructions of this iteration | Corrected in `infra/README.md` |
+
+### RW: the two corrections
+
+- **`79ff79a8`**: the failing tests are in `4f08860`, the fix is `13d3fac`. A live event was allowed a moment before and is never offered again. So only a refusal stops its first send, not a household that is unknown or cannot be read. Every later try needs a clear permission, as in the released version. Two more tests keep that.
+- **`53c44e17`**: the failing tests are in `ea6fc95`, the fix is `80d332d`. The 5 minutes now count from the first push that waits for that inventory. The tests use the real rules for a session and a heartbeat, also with the Ring session down before the reconnect.
