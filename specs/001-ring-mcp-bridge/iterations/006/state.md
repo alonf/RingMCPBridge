@@ -10,7 +10,7 @@
 ## Execution Summary
 
 - Execution has not started yet.
-- The 42-point plan waits for the owner's decision. The owner chose its scope on 31 December 2026.
+- The owner approved the 42-point plan on 31 December 2026. The task list waits for the owner's decision.
 
 ## Notes
 

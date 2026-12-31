@@ -1,83 +1,85 @@
-# Ring MCP Bridge tasks for iteration 005
+# Ring MCP Bridge tasks for iteration 006
 
-The [approved plan](iterations/005/plan.md) assigns 113 points to 11 work items. The checklist uses the plan IDs as the execution ledger keys. The [004 checklist](tasks-iteration-004.md) preserves its results, including the V02 and V03 items that 004 left open. The IDs V02 and V03 below are the 005 items. Use the [spec](spec.md), [connector link](contracts/connector-link.md), [tool contract](contracts/mcp-tools.md), [data model](data-model.md) and [design decisions](iterations/005/design-analysis.md) when writing tests. Claude implements and Codex reviews.
+The [approved plan](iterations/006/plan.md) assigns 42 points to 11 work items. The checklist uses the plan IDs as the execution ledger keys. The [005 checklist](tasks-iteration-005.md) preserves its results. The IDs below belong to 006, also where 005 used the same ones. Use the [spec](spec.md), [connector link](contracts/connector-link.md), [data model](data-model.md) and [design decisions](iterations/006/design-analysis.md) when writing tests. Claude implements and Codex reviews.
 
-## Hardening review
+## Rules and hardening review
 
-- [ ] RV [assigned_to: Reviewer] [effort: 4] Two checkpoints, both by Codex. Before product code, review the five concern rows in `iterations/005/quality/hardening-gate.md` against the recovery, identity, permission and still-image risks, and name any missing control. At release review, confirm that the D01 controls fail on the unfixed revision, reproduce the V03 results, inspect the I01 boundaries, reconcile high and critical dependency findings with `package-lock.json`, and cite the exact reviewed tree. Keep RV open between the checkpoints. (Trace: FR-011, FR-013, FR-016, FR-020, FR-034, FR-035, FR-042, SC-002)
+Goal: the contract text exists and is reviewed before any code changes.
 
-## User Story 2 - Missed doorbell recovery
+- [ ] P01 [US6] [assigned_to: Spec Steward] [effort: 2] In `data-model.md` (audit chain and anchor) and `contracts/connector-link.md` (frame request), write the text for R01 and F03. For R01 name the two signs that the released version ran, the exact conditions for a restart, its record in the `audit-1y` chain and the text of the owner's notice. For F03 name how the maximum age of a frame is calculated and when an upgraded home drops a frame. This text is ready before the hardening review. After the owner's `before-implement` approval, add a check in `scripts/` that fails when a finished task in an iteration plan has no actual effort, and run it in the CI. Add `bridge/test/core-access/event-media.test.ts`, `bridge/test/core-access/media-handoff.test.ts` and `bridge/test/link/direct-media-size.test.ts` to `.specrew/verification-plan.json`. Show that the check fails on a plan with a missing value. (Trace: FR-035, FR-043, FR-046)
 
-Goal: a press missed while the core or the home link was down appears exactly once, as HIGH and late, for every reader. Independent test: the V03 scenario passes with simulated Ring interfaces, a controlled clock and two readers, while both D01 controls fail on the unfixed code.
+- [ ] RV [US2] [US6] [assigned_to: Reviewer] [effort: 4] Three checkpoints, all by Codex. First, before any code, review the five concern rows and the questions in `iterations/006/quality/hardening-gate.md` against the P01 text, and name any missing control. Second, after V01, review the pushed commit in at most two rounds, run a named set of tests and cite the exact tree. A finding blocks only if the change makes something worse than `77cf043`. Third, after V02, compare the field evidence with its claims. If something still blocks after the second round, work stops and the owner decides. (Trace: FR-011, FR-013, FR-035, FR-043, FR-046)
 
-- [X] P01 [US2] [assigned_to: Spec Steward] [effort: 2] In `specs/001-ring-mcp-bridge/contracts/connector-link.md`, `contracts/mcp-tools.md`, `contracts/events.schema.json`, `data-model.md` and `schemas/event.schema.json`, specify an exact trigger time versus an estimated one with its recording interval, when a delayed callback counts as late, and membership of a recovery batch by batch ID. All fields are additive. State what a client that ignores the new fields shows, and what the core does with a connector on the previous link version. Validate example events for the exact and estimated cases with `npm run schemas:check`. (Trace: FR-008, FR-009, FR-011, FR-013, FR-046, FR-047)
+## Foundation - Dependencies
 
-- [X] D01 [US2] [assigned_to: Implementer] [effort: 4] Add `bridge/test/scenarios/paired-doorbell-recovery.test.ts` with disposable SQLite stores, simulated Ring interfaces, a fake clock and two readers with saved cursors. Configure the doorbell as an officially paired camera. Stop only the core, press at 09:03:44 UTC, withhold the signed callback, advance beyond two minutes and restore. Repeat with a dropped home link. Commit the failing results first: the press is absent and the six LOW events give a LOW summary. Add a second failing control in which inserting history and the late callback separately yields a duplicate. Keep an unpaired doorbell as a separate passing control. Cover history that appears only after the first scan and a history entry with `event_id` but no `ding_id_str`. (Trace: FR-008, FR-011, FR-013, FR-042, SC-002)
+Goal: the audit and licence gates pass, and every later test runs with the new versions.
 
-- [X] R01 [US2] [US8] [assigned_to: Implementer] [effort: 7] Add a forward migration in `bridge/src/connector/access/outbox-store/outbox-migrations.ts` and extend `outbox-store.ts` to keep source observations, the stable bridge event ID and scan progress, scoped by account, grant period, household, device, lens, kind and source ID. Write the association, the outbox entry and the progress in one transaction, with a unique constraint on each source ID. Test rollback at every write, reopening after a crash, migration and downgrade on a populated copy, pending rows, and expiry with the associated evidence. Keep raw Ring identifiers out of logs. (Trace: FR-008, FR-034, FR-036, FR-042, FR-045)
+- [ ] D01 [US2] [US7] [assigned_to: Implementer] [effort: 2] In `bridge/package.json`, `package.json` and `package-lock.json`, update `ws` to 8.23.4 or a newer fixed version, and make the lock file really contain a fixed `tar`. A missing `tar` also makes the audit gate pass, so check the installed package and not only the gate. Keep `ring-client-api` at 15.0.0. `scripts/audit-gate.mjs` and `scripts/license-gate.mjs` pass with the npm version of the CI. Then run the whole test matrix, the browser checks, the image build with `scripts/image-smoke.mjs`, and messages between old and new `ws` in both directions. (Trace: FR-038, FR-042)
 
-- [X] R02 [US2] [assigned_to: Implementer] [effort: 13] Separate a metadata-only official history read from the media download in `bridge/src/connector/access/ring-partner/event-media.ts`. In `bridge/src/connector/managers/ingest/ingest.ts`, use it as the second source for paired cameras on reconnect, through the shared limiter, for up to 24 hours, with a bounded overlap and retries for late history. Match a callback to a recording by camera, kind and interval, and leave ambiguous matches unresolved and reported. Never move progress past a missing page. At home, record a late callback for a press already recovered from history and send nothing to the core. The event keeps its estimated time. In `bridge/src/core/managers/event/` and `bridge/src/core/access/event-log/`, close each batch by its ID and keep a recovery push pending until it is delivered. Finish every batch, including one found by a later scan, with one `catchup_done`. Recheck pairing, grants and shared-home rules before publishing. Live delivery never waits for a scan. (Trace: FR-009, FR-010, FR-011, FR-012, FR-013, FR-014, FR-026, FR-042, FR-046, FR-047)
+## User Story 6 - Audit and health alerts
 
-- [X] V03 [US2] [US8] [assigned_to: Implementer] [effort: 8] Make the D01 scenario pass on the integrated bridge in hybrid form, and extend it in `bridge/test/scenarios/` and `bridge/test/link/`. Both readers page to the end and find the same HIGH late press once. The HIGH `bridge.events_recovered` summary has count 1 alone and 7 with the six LOW events, with matching IDs, household, sequence and time bounds. Test the buffered, absent and delayed callback, the estimated time and a later callback that leaves it unchanged, overlapping recordings, two presses in one recording, reordered pages, revoked grants, another lens, a lost acknowledgement, repeated scans, and a restart at each write. Require an explicit incomplete-coverage result where the evidence cannot decide. Record counts per reader in `iterations/005/quality/quality-evidence.md`. In all-in-one form, check that a late event on an unpaired camera is recovered once in the event log, and record the missing live push as a known defect. A local pass does not accept the failed field test. (Trace: FR-008, FR-009, FR-011, FR-013, FR-036, FR-042, SC-002)
+Goal: the owner can go back and upgrade again without breaking the audit, and hears about each health problem. Independent test: one filled database goes through new, released and new, and a second problem gives its own alert.
 
-- [X] H01 [US2] [US6] [assigned_to: Implementer] [effort: 5] Exercise the operational controls deferred from 004 with injected faults, extending `bridge/test/core-access/`, `bridge/test/host/`, `bridge/test/infra/` and `bridge/test/link/`. Cover lease loss, timers after a restart, an audit-chain mismatch, a copy more than one hour behind, and the previous connector version against the new core. A lost lease must block controls. Reads, delivery and media keep working with the previous connector, and unsupported controls are refused before dispatch. Record each result against `operational-resilience-concerns`. (Trace: FR-012, FR-035, FR-042, FR-043, FR-044, FR-045, FR-046)
+- [ ] R01 [US6] [assigned_to: Implementer] [effort: 5] Commit the failing tests first, in `bridge/test/core-access/audit-integrity.test.ts` and for SQL Server and SQLite. One filled database goes through the new, the released and again the new version. In one run the released version adds events, and in the other it deletes expired protected entries. Then add the restart in `bridge/src/core/access/audit/`, under the lock of the chain and before the first new event, with its record in `audit-1y`, as P01 describes. A new forward migration is allowed only if the record needs it. Test a second start, a failure in the middle of the restart, new events after it, and the 30-day deletion across it. A changed, an emptied and a removed entry inside the protected part must each still fail. Show the owner's notice. (Trace: FR-035, FR-046)
 
-- [X] V02 [US2] [US6] [assigned_to: Implementer] [effort: 3] In `iterations/005/quality/quality-evidence.md`, match at least ten real event IDs from retained records to independent client receipts, under the conditions in `iteration-004-seed.md`. Report HIGH within 10 seconds (p95 goal 5), MEDIUM within 30 seconds and bridge p95 within 0.5 seconds separately. Reconcile the seven days without a Ring sign-in, the clock comparison, and actual email and SMS receipt within 15 minutes. Separate a missing receipt from a slow one and exclude outage samples. Leave absent evidence unknown and list any new observation that needs the owner's authorization. (Trace: FR-010, FR-014, FR-042, FR-043, SC-001, SC-003, SC-010)
+- [ ] A01 [US6] [assigned_to: Implementer] [effort: 2] Change `infra/modules/bridge-health.kql` so that it returns one row for each active problem, and `infra/modules/monitoring.bicep` so that each problem has its own alert state. In `bridge/test/infra/alert-query.test.ts`, the test for `a81967df` passes without its known-failure mark. Test every pair of an audit problem and a Ring or home problem, a silent core, no data at all, and recovery of one problem while another stays. Build the Bicep files. Write the new monthly cost into the cost table of the feature plan. (Trace: FR-043, SC-010)
 
-## User Story 3 - Image quality for approved services
+## User Story 2 - Event delivery
 
-Goal: an approved service such as KnownFaces receives event stills in the camera's own proportions and with more detail, while agents keep the 1280-pixel limit. Independent test: synthetic images show the size, proportions and access boundaries without a real photo or a Ring call.
+Goal: no recovery message is lost, and no client goes back to old events. Independent test: both failing tests pass, on SQL Server too.
 
-- [X] P02 [US3] [assigned_to: Spec Steward] [effort: 2] Amend User Story 3 and FR-016 in `specs/001-ring-mcp-bridge/spec.md`, the media section of `contracts/mcp-tools.md` and the frame rule in `data-model.md`. Agents receive at most 1280 pixels on the longest edge. A larger still goes only to a service the owner approved for that camera (FR-020), through an item grant (FR-018). Both keep the camera's proportions. Log the amendment in `iterations/005/drift-log.md` with the owner's decisions of 27 and 28 December 2026. (Trace: FR-016, FR-018, FR-020, FR-047)
+- [ ] F01 [US2] [assigned_to: Implementer] [effort: 2] In `bridge/src/host/core-service.ts` and `bridge/src/core/clients/delivery/delivery.ts`, make "the household is not known now" and "the household may not receive pushes" two different answers. Commit the failing test first, in `bridge/src/core/clients/delivery/delivery.test.ts`: a recovery push fails, the household is missing from one inventory and returns, and the push arrives once. Also test a household that is really withdrawn, a shared household, a restart in between, and the end of the retention time. (Trace: FR-013)
 
-- [X] I01 [US3] [assigned_to: Implementer] [effort: 6] Adapt draft PR #2 (`c0b00f6`) in `bridge/src/connector/access/ring-partner/snapshot.ts` and `event-media.ts`, and carry separate agent and service variants through `bridge/src/core/managers/media/` and `bridge/src/core/access/media/`. Take the ratio from the selected lens only, respect a lower resolution hint, and after HTTP 400 retry once at a smaller size in the same proportions. Verify with synthetic circles, grids and fine lines for square, 16:9, 4:3 and unknown ratios, decoded at the receiver. Test an unapproved service, another camera, a revoked grant, the byte limit, and that a cached service image never reaches an agent. Start only after V03 passes locally. (Trace: FR-016, FR-018, FR-020, FR-021)
+- [ ] F02 [US2] [assigned_to: Implementer] [effort: 2] In `bridge/src/core/access/subscriptions/cursor-store.ts`, move the comparison of the saved place into the write itself, for SQL Server and SQLite. Commit the failing test first, in `bridge/test/core-access/cursor-store.test.ts`: two overlapping transactions on a real SQL Server end in both orders, and the later place wins each time. Test the first read of a client and a change of the epoch too. (Trace: FR-011)
+
+## User Story 3 - Deleted camera frames
+
+Goal: nobody receives a frame from before the owner's deletion. Independent test: the frame is refused with an upgraded home and with the home of `77cf043`.
+
+- [ ] F03 [US3] [US6] [assigned_to: Implementer] [effort: 2] In `bridge/src/core/managers/media/media-handoff.ts`, always send the maximum age that P01 describes, taken from the stored time of the last deletion and the retention time. In `bridge/src/connector/access/ring-adapter/direct-capture.ts`, drop a frame that is too old. After a deletion, the core asks an upgraded and connected home once for each camera to do that, without a call to Ring. Commit the failing tests first, in `bridge/test/core-access/media-handoff.test.ts` and `bridge/src/connector/access/ring-adapter/direct-capture.test.ts`. Cover a connected home, a reconnect, a restart of the core, the home of `77cf043`, the retention time and a frame taken after the deletion. (Trace: FR-021, FR-037)
+
+## Deployment and field evidence
+
+Goal: the owner can decide on the deployment with full information, and the real home then proves the result.
+
+- [ ] V01 [US2] [US7] [assigned_to: Implementer] [effort: 4] In `iterations/006/quality/deployment-report.md`, prepare the owner's decision. Fill a database at schema 18 with generated data of a realistic size, run all migrations and record the time. Repeat the main reads and writes on slow storage and compare them with the released version. Run both version orders: new core with old home, and old core with new home. Write the steps, the stop conditions, the way back, the photo limit after going back and the expected monthly cost. Separate "the released version still works" from "the upgrade can be undone". End with a question to the owner about a draft pull request, which starts the CI. After RW, bring the report up to date for the final commit. (Trace: FR-042, FR-045, FR-046, SC-011)
+
+- [ ] V02 [US2] [US6] [assigned_to: Implementer] [effort: 5] Start only after the owner has approved the deployment, and the outage test separately. In `iterations/006/quality/quality-evidence.md`, record at least ten HIGH presses with a start time that does not come from Ring, one outage of the core and one dropped home link with a real press each, Dot's full list for a named period against the stored events, and a real alert by email and SMS. Report HIGH within 10 seconds (goal 5 at the 95th percentile), MEDIUM within 30 seconds, and the alerts within 15 minutes. Keep private data, exact event times and IDs out of git. Unknown stays unknown. Without a deployment this task stays open, and the owner decides again about SC-001, SC-002 and FR-043. (Trace: FR-042, FR-043, SC-001, SC-002)
 
 ## Rework
 
-- [X] RW [US2] [US3] [assigned_to: Implementer] [effort: 54] For each accepted Codex finding, commit the failing regression before its fix in `bridge/test/`, rerun the affected and full checks, and return the changed tree to RV. Link findings and reruns in `iterations/005/quality/quality-evidence.md`. If the findings need more points than approved, report the new total to the owner first. (Trace: FR-008, FR-011, FR-013, FR-016, FR-018, FR-020, FR-042, SC-002)
+- [ ] RW [US2] [US6] [assigned_to: Implementer] [effort: 12] For each blocking finding, commit the failing test before the fix, rerun the affected and the full checks, and return the exact commit to RV. Record each result in `iterations/006/quality/quality-evidence.md`. Other findings go to the seed of the next iteration. If the work needs more than 12 points, stop and give the owner the choices with a range before more work. (Trace: FR-011, FR-013, FR-035, FR-043, FR-046)
 
 ## Dependencies and acceptance
 
-1. The first RV checkpoint and the owner's before-implement approval come before any product code. The hazards K1 to K18 in the [hardening gate](iterations/005/quality/hardening-gate.md) belong to the acceptance of the tasks they name.
-2. P01, then D01, R01, R02 and V03 in that order. The failing D01 results are committed before R01 changes any product file.
-3. P01 and P02 edit the same contract files, so they run one after the other. I01 needs both P02 and V03.
-4. H01 may run alongside D01 and R01, because it only adds tests under other folders. V02 reads existing records and may run at any time. V03, H01, V02 and RW take turns writing the quality evidence file.
-5. On 28 December 2026 the owner decided that if recovery outgrows its 22 points, iteration 005 is extended and the image work stays in it. After the hardening review the owner chose the reduced scope at 53 points. The Reviewer estimated 57, which the owner approved with `before-implement`. The rework after the second review raised it to 66, the rework after the third to 77, the rework after the fourth to 83, the rework after the fifth to 89, the rework after the sixth to 95, the rework after the seventh to 98, the rework after the eighth to 104, the rework after the ninth to 108, the rework after the tenth to 112 and the rework after the eleventh to 113. The owner approved each. Going above 113 points means reporting the new total to the owner first. Recovery, resilience and review are never cut to make room.
-6. All tests use simulated Ring interfaces and synthetic images. A pull request, merge, deployment, live Ring call, outage, device action or real photo needs the owner's separate authorization.
-7. The smallest useful delivery is P01, D01, R01, R02 and V03, followed by review.
-
-Two results stay open after local tests pass. The failed outage test (SC-002) needs a deployment and a retest with a real press. Whether Ring returns undistorted, more detailed stills, and whether recognition improves, needs a deployment and a live check.
+1. The contract text of P01, then the first checkpoint of RV, then the owner's `before-implement` approval. No code or script changes before that.
+2. The rest of P01, then D01, R01, A01, F01, F02 and F03. They run one after the other, because their folders overlap. After R01 the order of A01 to F03 is free.
+3. V01 needs all of them. The second checkpoint of RV and RW follow, and V01 then updates its report.
+4. V02 needs an approved deployment. The third checkpoint of RV comes last.
+5. Every correction starts with a test that fails without it. Tests use simulated Ring interfaces, generated data and synthetic images.
+6. A pull request, a deployment, any use of a copy of live data, the outage test, a live Ring call and new costs each need the owner's separate approval.
+7. Going above 42 points means asking the owner first. Recovery, resilience and review are never cut to make room.
+8. The smallest useful delivery is P01, D01, R01 and V01, followed by review. It allows a deployment with a way back.
 
 ## Bidirectional traceability
 
-Traceability check passed for all 11 plan IDs, 113 points and 71 links to 25 requirements and success criteria. Requirements, owners and estimates match the plan. The table reverses the mapping for the iteration scope.
+Traceability check passed for all 11 plan IDs, 42 points and 31 links to 14 requirements and success criteria. Requirements, owners and estimates match the plan. The table reverses the mapping for the scope of this iteration. The other requirements of the spec were covered by earlier iterations, and their findings wait in the [seed](iteration-006-seed.md).
 
 | Requirement or criterion | Tasks |
 | --- | --- |
-| FR-008 | P01, D01, R01, V03, RW |
-| FR-009 | P01, R02, V03 |
-| FR-010 | R02, V02 |
-| FR-011 | RV, P01, D01, R02, V03, RW |
-| FR-012 | R02, H01 |
-| FR-013 | RV, P01, D01, R02, V03, RW |
-| FR-014 | R02, V02 |
-| FR-016 | RV, P02, I01, RW |
-| FR-018 | P02, I01, RW |
-| FR-020 | RV, P02, I01, RW |
-| FR-021 | I01 |
-| FR-026 | R02 |
-| FR-034 | RV, R01 |
-| FR-035 | RV, H01 |
-| FR-036 | R01, V03 |
-| FR-042 | RV, D01, R01, R02, V03, H01, V02, RW |
-| FR-043 | H01, V02 |
-| FR-044 | H01 |
-| FR-045 | R01, H01 |
-| FR-046 | P01, R02, H01 |
-| FR-047 | P01, R02, P02 |
+| FR-011 | F02, RV, RW |
+| FR-013 | F01, RV, RW |
+| FR-021 | F03 |
+| FR-035 | P01, R01, RV, RW |
+| FR-037 | F03 |
+| FR-038 | D01 |
+| FR-042 | D01, V01, V02 |
+| FR-043 | P01, A01, V02, RV, RW |
+| FR-045 | V01 |
+| FR-046 | P01, R01, V01, RV, RW |
 | SC-001 | V02 |
-| SC-002 | RV, D01, V03, RW |
-| SC-003 | V02 |
-| SC-010 | V02 |
+| SC-002 | V02 |
+| SC-010 | A01 |
+| SC-011 | V01 |
 
 Coverage here means planned verification. A field check stays open until its original pass condition is observed.
