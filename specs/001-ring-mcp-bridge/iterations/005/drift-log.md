@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 15
-**Resolution rate**: 100% (15/15 resolved)
+**Total drift events**: 18
+**Resolution rate**: 94% (17/18 resolved, 1 goes to iteration 006)
 **Specification drift**: DRIFT-005-01 extends FR-013 to delayed callbacks. DRIFT-005-06 amends US3 and FR-016 for photo size
 
 ## Events
@@ -156,6 +156,13 @@
 - **Requirement citation**: FR-008, FR-013, FR-036, FR-042, SC-002.
 - **Resolution**: Both forms are fixed, each after a test that failed first. The [evidence](quality/quality-evidence.md#eleventh-review-of-31-december) lists all findings. The owner approved 113 points and a twelfth review on 31 December 2026.
 - **Class closure**: Without a finished regular read of a camera, no extra read tells anything of it, and later reads go back no further than that first read. `77cf043` has no such reads, so nothing it tells is lost. The random comparison missed this because its Ring gave the history of a camera that the real adapter skips. A second one now skips it too. It finds 21 silenced presses that came back in the reviewed version and none in the corrected one.
+
+### DRIFT-005-18 — A press almost a day old can still be lost when the first read after a restart fails
+
+- **Observed**: Codex reported on `aaff365` that the correction of DRIFT-005-17 has a cost. The home stops before it ever read a camera, and starts again almost 24 hours after a press there. The first history read fails. A retry a minute later sees the press but may not tell it, and at the next regular read the press is older than 24 hours. It is lost without a warning. This is `cd04333f`.
+- **Requirement citation**: FR-013, FR-042, SC-002.
+- **Resolution**: Not fixed. The Implementer ran the same case on `77cf043` and on the reviewed code. Both lose the press while the link stays open, and both recover it when the link reconnects in time. By the owner's rule it does not block. The owner ended the review with this finding open, and it is proposed for iteration 006.
+- **Class closure**: NONE — not fixed in this iteration. A camera without a finished read should keep the time range of the failed read until a regular read covers it, or report it.
 
 ### Resolution Strategies (Unused)
 
