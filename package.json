@@ -37,7 +37,7 @@
   "overrides": {
     "mediabunny": "1.62.1",
     "ffmpeg-for-homebridge": {
-      "tar": "8.0.5"
+      "tar": "8.2.3"
     }
   },
   "devDependencies": {
