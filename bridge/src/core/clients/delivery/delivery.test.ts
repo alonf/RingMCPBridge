@@ -503,6 +503,33 @@ describe("Delivery: a kept push (K12)", () => {
     await expect.poll(() => finished).toEqual(["summary"]);
     expect(test.eventsTo("/hook")).toHaveLength(1);
   });
+
+  it.fails(
+    "waits for a household that is missing from one inventory, and then arrives once (F01)",
+    async () => {
+      let known = true;
+      const { test, finished } = await keeping({
+        pushedFrom: () => Promise.resolve(known),
+      });
+      test.answers.set("/hook", () =>
+        Promise.resolve({ status: 503, body: "" }),
+      );
+      test.delivery.eventStored(summary);
+      await settle();
+      expect(test.eventsTo("/hook")).toHaveLength(1);
+      known = false;
+      for (let second = 0; second < 16; second += 1) {
+        await test.clock.advance(1_000);
+        await settle();
+      }
+      expect(finished).toEqual([]);
+      test.answers.delete("/hook");
+      known = true;
+      test.delivery.eventStored(summary);
+      await expect.poll(() => finished).toEqual(["summary"]);
+      expect(test.eventsTo("/hook")).toHaveLength(2);
+    },
+  );
 });
 
 describe("Delivery: pushing events", () => {
