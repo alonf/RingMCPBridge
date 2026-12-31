@@ -553,6 +553,22 @@ describe("Delivery: a kept push (K12)", () => {
     });
   });
 
+  it("survives a restart while the household is missing, and then arrives once", async () => {
+    const before = await keeping({
+      pushedFrom: () => Promise.resolve("unknown"),
+    });
+    before.test.delivery.eventStored(summary);
+    await settle();
+    await before.test.delivery.stop();
+    expect(before.finished).toEqual([]);
+    expect(before.test.eventsTo("/hook")).toHaveLength(0);
+
+    const after = await keeping();
+    after.test.delivery.eventStored(summary);
+    await expect.poll(() => after.finished).toEqual(["summary"]);
+    expect(after.test.eventsTo("/hook")).toHaveLength(1);
+  });
+
   it("ends without a send when the household comes back as one that may not receive pushes", async () => {
     let answer: "unknown" | "refused" = "unknown";
     const { test, finished } = await keeping({
