@@ -23,7 +23,9 @@ Iteration 005 fixed the lost doorbell press, but only in the repository. The ver
 
 ## Alternatives
 
-### Option 1: Release and prove
+The owner saw these as options 1, 2 and 3. The letters and the words after them are the labels that Specrew's gate requires.
+
+### Option A: Simplest — release and prove (option 1)
 
 **Approach**: Make the finished work safe to deploy, and prepare the deployment and the field tests. Add only fixes that do not change what recovery tells.
 
@@ -44,7 +46,7 @@ flowchart LR
   Owner -->|no| Deferral --> SignOff
 ```
 
-### Option 2: Fix lost and repeated alerts first
+### Option B: Reasonable — fix lost and repeated alerts first (option 2)
 
 **Approach**: Correct `6e29a6ab`, `bbe80d39`, `a4b778bf`, `564273a4`, `60284823` and `cd04333f`, and bring the comparison with `77cf043` into the repository first. Deploy in a later iteration.
 
@@ -63,11 +65,11 @@ flowchart LR
   Comparison --> AlertFixes --> Review --> SignOff --> LaterDeployment
 ```
 
-### Option 3: Everything
+### Option C: By-the-book — everything (option 3)
 
 **Approach**: Fix all 31 findings, then deploy and test.
 
-**Architectural pattern**: As in options 1 and 2 together.
+**Architectural pattern**: As in options A and B together.
 
 **Quality features considered**: No known defects at the time of the deployment.
 
@@ -87,7 +89,7 @@ flowchart LR
 The [questionnaire](lens-applicability.json) is a technical assessment. It makes no workshop confirmations. No page changes, so `ui-ux` is left out.
 
 - **requirements-nfr**
-  - Addressed: Option 1 is the only one that can close SC-001, SC-002 and FR-043 within 42 points.
+  - Addressed: Option A is the only one that can close SC-001, SC-002 and FR-043 within 42 points.
 - **security-compliance**
   - Addressed: The audit check must still find a changed entry after the fix. Deleted camera frames must also leave the memory at home (`cfa2c62b`).
 - **data-storage**
@@ -105,7 +107,7 @@ The [questionnaire](lens-applicability.json) is a technical assessment. It makes
 
 ## Crew Recommendation
 
-**Recommended: Option 1.**
+**Recommended: Option A.** This is option 1 above.
 
 The lost-press fix helps nobody until it runs at home. The other findings do not become worse by waiting, and the field tests may show which of them matter.
 
@@ -153,8 +155,9 @@ If the owner does not allow the deployment, step 7 cannot be done. SC-001, SC-00
 
 ## Human Decision
 
-- **Chosen option**: Option 1 — release and prove.
+- **Chosen option**: Option A — release and prove, shown to the owner as option 1.
 - **Decision verdict**: On 31 December 2026 the owner first asked what the release would improve, and then answered "OK, agree. Option 1". Plan approval is a separate step.
+- **Decision recorded in commit**: 8ac36dce1555266ff354ec67cb635061a8b8ba72
 - **Reason**: The owner agreed with the recommendation and gave no further reason.
 - **Register**: The [design decision register](../../design-decisions.json) accepts only replies that begin with "design decision". The owner's words were not changed to fit, so it has no entry for 006.
 - **Scope**: This choice allows planning. It does not allow code, a pull request, a deployment, the outage test or new cost.

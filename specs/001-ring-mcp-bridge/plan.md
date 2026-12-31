@@ -14,7 +14,7 @@ The bridge lets any MCP-capable agent know what is happening at a Ring home in r
 - Azure hosting with Bicep and GitHub Actions;
 - the bridge as its own OAuth issuer, with Entra ID for the owner's sign-in.
 
-The plan slices v1 into four iterations. Iterations 001 and 002 together build a thin but complete slice of US1 (state) and US2 (events) on the real hybrid path, so every risky unknown is tested while the code is small. The owner split that slice in two at the plan stage:
+The plan sliced v1 into four iterations. Iterations 005 and 006 were added later, for the lost doorbell press and for the release. Iterations 001 and 002 together build a thin but complete slice of US1 (state) and US2 (events) on the real hybrid path, so every risky unknown is tested while the code is small. The owner split that slice in two at the plan stage:
 
 - iteration 001 tests the non-US Ring session (SC-003), Entra sign-in per client (FR-029) and the home connector's enrollment, with real agents reading the home;
 - iteration 002 tests ChatGPT's MCP events and the dot, and the 10-second end-to-end budget (SC-001).
@@ -27,6 +27,8 @@ The plan slices v1 into four iterations. Iterations 001 and 002 together build a
 | 002 | The Option B slice, part 2: US2 events | US2: FR-008 to FR-015 (push, cursor, late events, recovery summary, Ring-down health), with FR-010 lacking per-client opt-ins. FR-042 (the 24-hour catch-up). FR-043 in part (heartbeat and home-offline alerts) | Pushed events reach ChatGPT (with the dot), Claude and Claude Code, and `get_events` reads them from a cursor that survives restarts. Out-of-band alerts fire for heartbeat loss and the home going offline. Spike S1 runs | About $23 a month (the alert rule adds $1.50) |
 | 003 | US3 media, US4 control, and the rest of US1 and US2 | FR-016 to FR-026, FR-035 (control audit), FR-003 (motion), FR-004 (Ring history), FR-007 (battery alerts and digest), FR-010 (per-client opt-ins) | Frames, bursts and clips with the battery guard. Arm and lights through prepare and confirm. Motion and occupancy queries, Ring history, battery alerts and the digest, per-agent push opt-ins | Unchanged, plus small Blob usage |
 | 004 | US6 full admin, US5 disarm (shipped off), US7 README for both modes, US8 shared locations | FR-027, FR-028, FR-031, FR-035 to FR-041, FR-043 (rest), FR-045 | The full admin page, revoke, delete now and the audit view. Disarm built and switched off. The public README for all-in-one and hybrid. Shared locations behind configuration | Unchanged |
+| 005 | US2 recovery of missed presses, US3 photo proportions | FR-008, FR-013, FR-016, FR-018, FR-020, FR-036, FR-042 | A press missed in an outage is recovered once. Photos keep the camera's proportions. Local results only, not deployed | Unchanged |
+| 006 (planned) | Release and field evidence for US2 and US6 | FR-011, FR-013, FR-021, FR-035, FR-037, FR-042, FR-043, FR-046, SC-001, SC-002 | A version that is safe to deploy and to go back from, and proof from the real home after an approved deployment | At most about $1.20 more, for separate alerts |
 
 Mode A is not a later add-on. Host wires mode A or H from the same components, so development and CI run on mode A from iteration 001. Mode A's user-facing guarantees (FR-045: localhost admin link, control off by default, disarm never offered) are verified with US7 in iteration 004.
 
@@ -289,7 +291,7 @@ The split as offered was about 38 SP and about 20 SP. Planning it in detail move
 - **CP-11 is split into CP-11a and CP-11b.** In the core, the Connector Link hands everything from home to the Event manager, heartbeats included (component design). So the Event manager's intake of `inventory`, `device_state` and heartbeats (CP-11a, 1 SP) is needed in iteration 001, and the event path itself (CP-11b, 3 SP) stays in iteration 002. Until then every device change reaches the core as `device_state`.
 - **CP-21 is split into CP-21a and CP-21b.** Iteration 001 exists to test sign-in, the link and the Ring session first, so real clients sign in and read the home in iteration 001 (CP-21a). The dot and the end-to-end event latency stay with push in iteration 002 (CP-21b).
 
-The capacity was set to 42, the size of iteration 001, so the check passes with no tolerance. Iterations 003 and 004 are planned against it at their own plan stages, and the retro of iteration 001 recalibrates it from real effort. For iteration 005 the owner raised it to 53, then to 57 and then to 66 on 28 December 2026.
+The capacity was set to 42, the size of iteration 001, so the check passes with no tolerance. Iterations 003 and 004 are planned against it at their own plan stages, and the retro of iteration 001 recalibrates it from real effort. For iteration 005 the owner raised it to 53, then to 57 and in further steps to 113 by 31 December 2026. Iteration 006 is planned at 42 again.
 
 ### Phase Baseline (for the retro)
 
