@@ -1078,6 +1078,66 @@ describe("Delivery: pushing events", () => {
     expect(heard).not.toHaveBeenCalled();
   });
 
+  it.each(["not known", "not readable"] as const)(
+    "sends a live press that was just allowed, when its household is %s at the last check",
+    async (gap) => {
+      let isMissing = false;
+      const test = await harness({
+        pushedFrom: () => {
+          if (!isMissing) return Promise.resolve("allowed");
+          return gap === "not known"
+            ? Promise.resolve("unknown")
+            : Promise.reject(new Error("unavailable"));
+        },
+        clientWants: () => {
+          // One inventory leaves the household out after the event's own check.
+          isMissing = true;
+          return Promise.resolve(true);
+        },
+      });
+      await test.subscribe("/hook");
+      const heard = vi.fn();
+      test.delivery.listen(heard, "client");
+      test.delivery.eventStored({ event: stored(), epoch: 1 });
+      await settle();
+      expect(test.eventsTo("/hook")).toHaveLength(1);
+      expect(heard).toHaveBeenCalledTimes(1);
+      await test.clock.advance(60_000);
+      await settle();
+      expect(test.eventsTo("/hook")).toHaveLength(1);
+      expect(heard).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each(["a refused webhook", "a late subscription list"] as const)(
+    "does not send a live press to a household that is not known after %s",
+    async (delay) => {
+      let isMissing = false;
+      const test = await harness({
+        pushedFrom: () => Promise.resolve(isMissing ? "unknown" : "allowed"),
+      });
+      await test.subscribe("/hook");
+      const isListLate = delay === "a late subscription list";
+      if (isListLate)
+        vi.spyOn(test.subscriptions, "active").mockRejectedValueOnce(
+          new Error("unavailable"),
+        );
+      test.answers.set("/hook", () =>
+        Promise.resolve({ status: 503, body: "" }),
+      );
+      test.delivery.eventStored({ event: stored(), epoch: 1 });
+      await settle();
+      const sentBefore = isListLate ? 0 : 1;
+      expect(test.eventsTo("/hook")).toHaveLength(sentBefore);
+      isMissing = true;
+      for (const wait of RETRY_DELAYS_MS) {
+        await test.clock.advance(wait);
+        await settle();
+      }
+      expect(test.eventsTo("/hook")).toHaveLength(sentBefore);
+    },
+  );
+
   it("withholds a retry until the shared household check recovers", async () => {
     const event = stored({
       location_id: "loc-shared",
