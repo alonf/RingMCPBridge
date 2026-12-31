@@ -83,10 +83,10 @@ Make the work of iterations 004 and 005 safe to deploy, and prove it in the real
 `77cf043` writes only the chain of the 30-day event audit. It leaves the two check values of each entry empty. Its 30-day deletion also removes protected entries at the start of the chain and does not move the recorded start. Both make the check fail after the next upgrade. The review of 005 described only the first. The second comes from reading both versions and is not tested yet.
 
 - Each time the new version takes the lease, it looks for both signs. It does this under the lock of the chain, before it accepts a link or starts its maintenance.
-- If it finds one, it starts the chain again after the last entry. The first upgrade starts the chain in the same way, so the 30-day deletion needs no second method.
-- Before the restart it checks the protected entries that remain. In the same transaction it writes the range, the count and the result of that check to the one-year audit. The write-once copy then holds this record too.
+- If it finds one, it starts the chain again after the last entry and saves the old section in a new table. The first upgrade starts the chain in the same way. This step is short, so no event waits.
+- It then checks the old section in the background. The restart and the result of the check each get an entry in the one-year audit. The write-once copy then holds them too.
 - The owner sees one notice for each restart. A restart is never silent.
-- One changed, emptied or removed entry inside the protected part is still a mismatch and never causes a restart. Entries removed at its very start look the same as the deletion by the released version. They cause a restart, and only the notice shows it.
+- One changed, emptied or removed entry inside the protected part is still a mismatch, also in an old section. Entries removed at its very start look the same as the deletion by the released version. They cause a restart, and only the notice shows it.
 
 The entries before a restart are no longer protected as a chain. The [data model](../../data-model.md#audit-entry) has the exact conditions. The notice uses the health alert, so it arrives by email and SMS. The hardening review must try to hide a change behind a false restart.
 
