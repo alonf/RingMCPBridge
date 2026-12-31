@@ -155,7 +155,12 @@ export async function startCoreService(
   const signal = new AbortController().signal;
   const publicUrl = settings.core.publicUrl;
   await runMigrations(store, CORE_MIGRATIONS, { clock }, signal);
-  const monitor = new AuditMonitor(store, clock, resources.auditArchive);
+  const monitor = new AuditMonitor(
+    store,
+    clock,
+    resources.auditArchive,
+    settings.eventRetentionDays,
+  );
   const core = assembleCore({
     auditArchiveEnabled: resources.auditArchive !== undefined,
     ...(resources.mediaObjects && { mediaObjects: resources.mediaObjects }),

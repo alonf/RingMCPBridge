@@ -564,7 +564,10 @@ export class EventLog {
     );
   }
 
-  /** The stored events whose push has not finished, oldest first, with the ownership kept then. */
+  /**
+   * The stored events of the last 24 hours whose push has not finished, oldest first, with the
+   * ownership kept then. The limit is here too, because a failed purge leaves older ones.
+   */
   async pendingPushes(
     session: SqlSession,
     signal: AbortSignal,
@@ -572,8 +575,8 @@ export class EventLog {
     const columns = EVENT_COLUMNS.map((column) => "e." + column).join(", ");
     const rows = await session.all(
       {
-        sql: `SELECT ${columns}, p.ownership FROM event AS e JOIN pending_push AS p ON p.event_id=e.event_id ORDER BY p.created_at, e.seq`,
-        params: {},
+        sql: `SELECT ${columns}, p.ownership FROM event AS e JOIN pending_push AS p ON p.event_id=e.event_id WHERE p.created_at>=@since ORDER BY p.created_at, e.seq`,
+        params: { since: this.#clock.now() - PUSH_KEPT_MS },
       },
       signal,
     );

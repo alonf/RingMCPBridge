@@ -53,6 +53,8 @@ export const LOG_FIELD_KINDS = {
   home_offline_ms: "measure",
   audit_mismatch: "measure",
   audit_copy_gap: "measure",
+  /** The restarts of the event audit in the last 24 hours, such as `seq_12_15` (006, R01). */
+  audit_restarts: "code",
   audit_lag_ms: "measure",
   backlog_age_ms: "measure",
   ring_session: "code",

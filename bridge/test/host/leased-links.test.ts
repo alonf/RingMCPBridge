@@ -1,6 +1,6 @@
 // The lease guard on Event's intake (T027 part 2): while the lease is held, each message reaches
 // Event; while it is not, each is refused as `unavailable` and Event sees nothing, so the message
-// stays unacked and the home sends it again.
+// stays unacked and the home sends it again. Also what runs before a term's first event (006, R01).
 import { describe, expect, it } from "vitest";
 import { EventError } from "../../src/core/managers/event/index.ts";
 import type {
@@ -10,7 +10,15 @@ import type {
   IncomingInventory,
   IncomingDeviceState,
 } from "../../src/core/managers/event/index.ts";
-import { leasedIntake } from "../../src/host/leased-links.ts";
+import type { AdminManager } from "../../src/core/managers/admin/index.ts";
+import type { EventManager } from "../../src/core/managers/event/index.ts";
+import {
+  LEASE_CHECK_MS,
+  LeasedLinks,
+  leasedIntake,
+} from "../../src/host/leased-links.ts";
+import { FakeClock } from "../../src/utilities/clock/index.ts";
+import { Logger } from "../../src/utilities/logging/index.ts";
 import { RecordingIntake } from "../support/index.ts";
 
 const SESSION: HomeLinkSession = {
@@ -64,5 +72,122 @@ describe("Event's intake under the lease", () => {
       }
     }
     expect(event.calls).toEqual([]);
+  });
+});
+
+describe("the preparation of a lease term", () => {
+  /** Lets the steps after a settled promise run. */
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+  function gate() {
+    const clock = new FakeClock(0);
+    const lease = { held: true };
+    const lines: string[] = [];
+    const attempts: {
+      readonly signal: AbortSignal;
+      readonly resolve: () => void;
+      readonly reject: (error: Error) => void;
+    }[] = [];
+    let terms = 0;
+    const links = new LeasedLinks({
+      lease,
+      clock,
+      logger: new Logger({
+        sink: (line) => lines.push(line),
+        now: () => clock.now(),
+        minLevel: "debug",
+      }),
+      prepareTerm: (signal) => {
+        const attempt = Promise.withResolvers<undefined>();
+        attempts.push({
+          signal,
+          resolve: () => {
+            attempt.resolve(undefined);
+          },
+          reject: attempt.reject,
+        });
+        return attempt.promise;
+      },
+      newEvent: () => {
+        terms += 1;
+        return {
+          stop: () => Promise.resolve(),
+          maintenance: () => Promise.resolve(),
+        } as unknown as EventManager;
+      },
+      link: {
+        admin: {} as AdminManager,
+        clock,
+        logger: new Logger({
+          sink: () => undefined,
+          now: () => 0,
+          minLevel: "debug",
+        }),
+      },
+    });
+    const errors = () =>
+      lines.filter((line) =>
+        line.includes("core_lease_term_preparation_failed"),
+      ).length;
+    return { clock, lease, links, attempts, terms: () => terms, errors };
+  }
+
+  it("serves no link until it has finished", async () => {
+    const test = gate();
+    test.links.start();
+    await test.clock.advance(5 * LEASE_CHECK_MS);
+    expect(test.attempts).toHaveLength(1);
+    expect(test.links.serving).toBe(false);
+
+    test.attempts[0]?.resolve();
+    await settle();
+    expect(test.links.serving).toBe(true);
+    await test.links.stop();
+  });
+
+  it("tries again after a failure, with one log line for a run of failures", async () => {
+    const test = gate();
+    test.links.start();
+    for (let i = 0; i < 3; i++) {
+      test.attempts[i]?.reject(new Error("store down"));
+      await settle();
+      await test.clock.advance(LEASE_CHECK_MS);
+    }
+    expect(test.links.serving).toBe(false);
+    expect(test.errors()).toBe(1);
+
+    test.attempts[3]?.resolve();
+    await settle();
+    expect(test.links.serving).toBe(true);
+    await test.links.stop();
+  });
+
+  it("starts no term when the lease was lost meanwhile, and prepares again for the next one", async () => {
+    const test = gate();
+    test.links.start();
+    test.lease.held = false;
+    await test.clock.advance(LEASE_CHECK_MS);
+    expect(test.attempts[0]?.signal.aborted).toBe(true);
+    test.lease.held = true;
+    test.attempts[0]?.resolve();
+    await settle();
+    expect(test.terms()).toBe(0);
+
+    await test.clock.advance(LEASE_CHECK_MS);
+    test.attempts[1]?.resolve();
+    await settle();
+    expect(test.terms()).toBe(1);
+    await test.links.stop();
+  });
+
+  it("is aborted by a stop, which waits for it and starts no term", async () => {
+    const test = gate();
+    test.links.start();
+    const stopped = test.links.stop();
+    expect(test.attempts[0]?.signal.aborted).toBe(true);
+    test.attempts[0]?.reject(new Error("aborted"));
+    await stopped;
+    expect(test.terms()).toBe(0);
+    expect(test.errors()).toBe(0);
   });
 });

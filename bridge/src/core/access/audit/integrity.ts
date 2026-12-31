@@ -34,11 +34,15 @@ export function encodedEntry(row: SqlRow) {
     JSON.stringify(Object.fromEntries(columns.map((k) => [k, row[k]]))) + "\n",
   );
 }
-export function checkEntry(row: SqlRow, chain: Chain) {
-  if (row.chain !== chain || hash(row) !== row.entry_hash)
-    throw new IntegrityFailure(chain);
+/** Whether the entry still has the check value it was written with. */
+export function isIntact(row: SqlRow): boolean {
+  return hash(row) === row.entry_hash;
 }
-const root = "0".repeat(64);
+export function checkEntry(row: SqlRow, chain: Chain) {
+  if (row.chain !== chain || !isIntact(row)) throw new IntegrityFailure(chain);
+}
+/** What the first protected entry of a chain links to. */
+export const ROOT_HASH = "0".repeat(64);
 function digest(value: string) {
   return createHash("sha256").update(value).digest("hex");
 }
@@ -132,7 +136,7 @@ export async function recordAudit(
     action: input.action ?? null,
     result: input.result ?? null,
     ts: input.ts,
-    prev_hash: tip.head_hash ?? root,
+    prev_hash: tip.head_hash ?? ROOT_HASH,
   };
   const entryHash = hash(row);
   await tx.run(
@@ -149,9 +153,10 @@ export async function recordAudit(
   );
   await tx.run(
     {
-      sql: "UPDATE audit_chain SET last_day=@day,next_byte=@nextByte,head_hash=@entry_hash WHERE chain=@chain",
+      sql: "UPDATE audit_chain SET last_day=@day,next_byte=@nextByte,head_hash=@entry_hash,head_seq=@seq WHERE chain=@chain",
       params: {
         chain,
+        seq,
         entry_hash: entryHash,
         day,
         nextByte:
@@ -182,6 +187,22 @@ export async function auditPage(
   );
 }
 
+/** An old section of the chain that is not checked, or that failed its check (restart.ts). */
+const OPEN_SECTION =
+  "SELECT 1 AS found FROM audit_section s WHERE s.chain=@chain AND s.state<>'checked'";
+
+async function refuseFailedSection(
+  tx: SqlSession,
+  chain: Chain,
+  signal: AbortSignal,
+) {
+  const failed = await tx.all(
+    { sql: OPEN_SECTION + " AND s.state='mismatch'", params: { chain } },
+    signal,
+  );
+  if (failed.length) throw new IntegrityFailure(chain);
+}
+
 // Read a stable prefix. A writer extending the tip after our snapshot is checked next time.
 export async function verifyChain(
   tx: SqlSession,
@@ -207,7 +228,7 @@ export async function verifyChain(
         ? Number(tip.next_seq) - 1
         : 0),
   );
-  let prev = tip?.base_hash ?? root;
+  let prev = tip?.base_hash ?? ROOT_HASH;
   const end = Number(tip?.next_seq ?? 1) - 1;
   // A NULL base marks an unconverted event counter from before migration 25.
   if (
@@ -238,9 +259,10 @@ export async function verifyChain(
       prev = row.entry_hash;
     }
   }
-  if (seq > end || (seq === end && prev !== (tip.head_hash ?? root)))
+  if (seq > end || (seq === end && prev !== (tip.head_hash ?? ROOT_HASH)))
     throw new IntegrityFailure(chain);
   if (cutoff === undefined) return;
+  await refuseFailedSection(tx, chain, signal);
   const remove = seq;
   const anchor = prev;
   // Mark only newly expired entries that lack a confirmed copy. The chain lock and the
@@ -267,7 +289,10 @@ export async function verifyChain(
   );
   await tx.run(
     {
-      sql: "DELETE FROM audit_entry WHERE chain=@chain AND seq<=@remove AND ts<@cutoff",
+      sql:
+        "DELETE FROM audit_entry WHERE chain=@chain AND seq<=@remove AND ts<@cutoff AND NOT EXISTS (" +
+        OPEN_SECTION +
+        " AND audit_entry.seq>s.base_seq AND audit_entry.seq<=s.last_seq)",
       params: { chain, remove, cutoff },
     },
     signal,

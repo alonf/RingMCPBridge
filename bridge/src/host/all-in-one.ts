@@ -143,7 +143,12 @@ export async function startAllInOne(
   core.start();
   homePart.follow();
   // Local mode verifies SQLite on its own. It never constructs an Azure adapter.
-  const audit = new AuditMonitor(layer, clock);
+  const audit = new AuditMonitor(
+    layer,
+    clock,
+    undefined,
+    settings.eventRetentionDays,
+  );
   const cancelAudit = clock.every(60000, () => {
     if (!core.links.serving) return;
     void audit.run().then(() => {

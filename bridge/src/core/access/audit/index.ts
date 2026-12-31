@@ -23,4 +23,5 @@ export {
   IntegrityFailure,
   type AuditChange,
 } from "./integrity.ts";
+export { restartEventChain } from "./restart.ts";
 export { AuditMonitor, type AuditArchive } from "./archive.ts";

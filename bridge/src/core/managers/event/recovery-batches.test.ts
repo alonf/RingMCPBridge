@@ -126,6 +126,12 @@ async function setUp(eventRules: readonly EventRule[] = []) {
         return recovered ? [recovered.count] : [];
       });
     },
+    /** Changes an audited event, so that the purge finds damage and stops. */
+    damageAudit: () =>
+      layer.run(
+        { sql: "UPDATE audit_entry SET event_seq=999", params: {} },
+        never,
+      ),
     finishPush: (id: string) =>
       layer.transaction(
         (sql) => parts.eventLog.pushFinished(sql, id, never),
@@ -364,6 +370,23 @@ describe("a recovery summary's push (K12)", () => {
     await test.events.drain();
     // Delivery sends nothing from a shared household that was owned when the event was stored.
     expect(test.due).toMatchObject([{ shared: false }]);
+  });
+
+  it("is offered while damage in the audit stops the deletion, but not after a day (006, R01)", async () => {
+    const { test, summary } = await withSummary();
+    await test.damageAudit();
+    await expect(test.manager.maintenance(never)).rejects.toThrow(
+      "Audit chain mismatch",
+    );
+    await test.events.drain();
+    expect(test.due).toMatchObject([summary]);
+
+    await test.clock.advance(DAY_MS + 1);
+    await expect(test.manager.maintenance(never)).rejects.toThrow(
+      "Audit chain mismatch",
+    );
+    await test.events.drain();
+    expect(test.due).toHaveLength(1);
   });
 
   it("is given up after a day, and the summary stays readable", async () => {

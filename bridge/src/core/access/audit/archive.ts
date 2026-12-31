@@ -11,7 +11,13 @@ import {
   auditPage,
   encodedEntry,
   checkEntry,
+  retentionDays,
 } from "./integrity.ts";
+import {
+  checkSections,
+  sectionsReport,
+  type SectionsReport,
+} from "./restart.ts";
 
 export type { AuditArchive } from "./archive-resume.ts";
 
@@ -125,15 +131,23 @@ export class AuditMonitor {
   #failedAt: number | undefined;
   #mismatch = false;
   #copyGap = false;
+  #sections: SectionsReport = { mismatch: false, notices: [] };
   #running: Promise<void> | undefined;
   readonly #cancel: AbortController = new AbortController();
   private readonly store: QueryLayer;
   private readonly clock: Clock;
   private readonly archive: AuditArchive | undefined;
-  constructor(store: QueryLayer, clock: Clock, archive?: AuditArchive) {
+  private readonly eventRetentionMs: number;
+  constructor(
+    store: QueryLayer,
+    clock: Clock,
+    archive?: AuditArchive,
+    eventRetentionDays: number = retentionDays["events-30d"],
+  ) {
     this.store = store;
     this.clock = clock;
     this.archive = archive;
+    this.eventRetentionMs = eventRetentionDays * 86400000;
   }
   sample() {
     const since = Math.min(
@@ -141,8 +155,11 @@ export class AuditMonitor {
       this.#failedAt ?? Infinity,
     );
     return {
-      audit_mismatch: Number(this.#mismatch),
+      audit_mismatch: Number(this.#mismatch || this.#sections.mismatch),
       ...(this.#copyGap && { audit_copy_gap: 1 }),
+      ...(this.#sections.notices.length > 0 && {
+        audit_restarts: `seq_${this.#sections.notices.join("_")}`,
+      }),
       audit_lag_ms: Math.max(0, this.clock.now() - since),
     };
   }
@@ -170,6 +187,14 @@ export class AuditMonitor {
     ]);
     const now = this.clock.now();
     try {
+      // First, so that an unreachable archive delays neither the check nor the notice.
+      await checkSections(
+        this.store,
+        this.clock,
+        this.eventRetentionMs,
+        signal,
+      );
+      this.#sections = await sectionsReport(this.store, now, signal);
       if (this.archive) {
         const gap = await this.store.get(
           {

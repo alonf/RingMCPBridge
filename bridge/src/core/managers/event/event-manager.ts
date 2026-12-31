@@ -915,11 +915,15 @@ export class EventManager implements EventIntake {
       }
       await this.#battery(signal, true);
       const cutoff = now - (this.#options.eventRetentionDays ?? 30) * DAY_MS;
-      await this.#options.store.transaction(async (sql) => {
-        await this.#options.eventLog.purgeBefore(sql, cutoff, signal);
-        await this.#options.audit.purgeEventsBefore(sql, cutoff, signal);
-      }, signal);
-      await this.#resumePushes(signal);
+      try {
+        await this.#options.store.transaction(async (sql) => {
+          await this.#options.eventLog.purgeBefore(sql, cutoff, signal);
+          await this.#options.audit.purgeEventsBefore(sql, cutoff, signal);
+        }, signal);
+      } finally {
+        // Damage in the audit stops the purge. It must not hold back a saved push.
+        await this.#resumePushes(signal);
+      }
     });
   }
 

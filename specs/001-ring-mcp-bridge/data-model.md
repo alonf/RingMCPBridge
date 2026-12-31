@@ -448,7 +448,7 @@ Only the primary key is in the ERD. The other columns are [P].
 
 *Step 1: restart.* One transaction under the lock of the chain row does this, with a fixed number of reads and writes:
 
-- It saves the old section in the new table `audit_section`: the old anchor and its hash, the old head value with its number and its day, the last number before the counter, and the state `unchecked`.
+- It saves the old section in the new table `audit_section`: the old anchor and its hash, the old head value with its number and its day, the last number before the counter, the state `unchecked`, and the time of the restart with the number of its `audit-1y` entry for the notice.
 - It moves the anchor to that last number and empties the anchor hash, the head value and its number. This is the state after the first upgrade, so the next event starts a new protected part.
 - It writes one `security` entry to `audit-1y`: action `event_audit_restarted`, and as reference the first and last number of the old section.
 
@@ -464,7 +464,7 @@ A second start finds no sign and does nothing. Going back again and upgrading ag
 
 The result is one more `security` entry in `audit-1y`: action `event_audit_checked` with the result and the count of entries. The new state of the section and this entry are written in one transaction, so a repeated check adds no second entry. The purge deletes no entry of a section before it is `checked`. A mismatch stops the purge as before, but never the sending of saved recovery pushes. The query for those pushes has its own limit of 24 hours, so none is sent later when the purge fails.
 
-*Notice.* For 24 hours after a restart, the health sample names the number of its entry in `audit-1y`. If there were several restarts in that time, the sample names each of them. The core reads it from the database, so a restart or an outage of the core does not lose it. The alert rule makes one alert for each number, by email and SMS: "The event audit started again after an older version ran. If you did not go back to an older version, check the security audit on the admin page."
+*Notice.* For 24 hours after a restart, the health sample names the number of its entry in `audit-1y`. If there were several restarts in that time, the sample names each of them, for example `audit_restarts: seq_12_15`. A log value has a limited length, so it names the five newest at most. The core reads it from the database, so a restart or an outage of the core does not lose it. The alert rule makes one alert for each number, by email and SMS: "The event audit started again after an older version ran. If you did not go back to an older version, check the security audit on the admin page."
 
 *Limits.* Two unusual cases give a mismatch that the owner must look at, although nobody changed anything. The released purge deletes by time and not by number, so a clock that was set back can leave a hole. And a transaction of the released core that starts before the change of the lease and ends after the restart can add an unprotected entry to the new part. When the owner upgrades again after going back, the released core is therefore stopped first, and the restart begins only after its longest transaction time. Neither case loses an alert.
 
