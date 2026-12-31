@@ -951,3 +951,65 @@ The four points were: fix `b78eca44` now, 113 points in total; accept what remai
 - **Accepted limit `e5ea7cc4`**: a push that comes more than 15 minutes after its press can find the press already told as a late event.
 - **Next iteration**: `0659312b`, `acff91f5`, `70296b43`, `10b442a3` and `4408593e`.
 - **Scope of the review**: the known defects and their corrections. A new problem counts only if something is completely broken.
+
+## 2026-12-31T12:54:27Z — Deferred requirement SC-002 to iteration 006 (typed by the human)
+
+- **Decision ID**: defer-requirement-sc-002-aac626ab
+- **Type**: defer
+- **Affected Requirement**: SC-002
+- **Affected Iteration**: specs\001-ring-mcp-bridge\iterations\005
+- **Approving Human**: the human, by typed line
+- **Recorded At**: 2026-12-31T12:54:27Z
+- **Next Action**: deferred to iteration 006
+- **Rationale**: the human typed this deferral; Specrew wrote this entry from the captured line.
+- **Deferred Item**: requirement SC-002
+- **Destination**: iteration 006
+- **Authorization Ref**: typed-item-deferral:aac626abe8c119d72d08b0fcbb0a7473
+- **Authorization Fact**: .specrew/authority/item-deferrals/aac626abe8c119d7.json
+- **Authorization Text**:
+> defer requirement SC-002 to iteration 006
+
+## 2026-12-31T12:57:26Z — Deferred requirement SC-001 to iteration 006 (typed by the human)
+
+- **Decision ID**: defer-requirement-sc-001-d39f0b75
+- **Type**: defer
+- **Affected Requirement**: SC-001
+- **Affected Iteration**: specs\001-ring-mcp-bridge\iterations\005
+- **Approving Human**: the human, by typed line
+- **Recorded At**: 2026-12-31T12:57:26Z
+- **Next Action**: deferred to iteration 006
+- **Rationale**: the human typed this deferral when every task that traces SC-001 was done, so what is deferred is a gap in the requirement and not open work; Specrew wrote this entry from the captured line.
+- **Deferred Item**: requirement SC-001
+- **Destination**: iteration 006
+- **Authorization Ref**: typed-item-deferral:d39f0b75ecc752e6bfb402e1ca40f6cc
+- **Authorization Fact**: .specrew/authority/item-deferrals/d39f0b75ecc752e6.json
+- **Authorization Text**:
+> defer requirement SC-001 to iteration 006
+
+## 2026-12-31T13:01:13Z — Boundary enforcement: review-signoff
+
+- **Feature**: 001-ring-mcp-bridge
+- **Boundary Type**: review-signoff
+- **Current Boundary**: before-implement
+- **Requested Boundary**: review-signoff
+- **Enforcement Action**: blocked
+- **Launch Mode**: (none)
+- **Agent Response Snippet**: (none)
+- **Reason**: No persisted authorization matched before-implement -> review-signoff.
+
+## 2026-12-31T13:02:57Z — Deferred requirement FR-043 to iteration 006 (typed by the human)
+
+- **Decision ID**: defer-requirement-fr-043-4f15e45d
+- **Type**: defer
+- **Affected Requirement**: FR-043
+- **Affected Iteration**: specs\001-ring-mcp-bridge\iterations\005
+- **Approving Human**: the human, by typed line
+- **Recorded At**: 2026-12-31T13:02:57Z
+- **Next Action**: deferred to iteration 006
+- **Rationale**: the human typed this deferral when every task that traces FR-043 was done, so what is deferred is a gap in the requirement and not open work; Specrew wrote this entry from the captured line.
+- **Deferred Item**: requirement FR-043
+- **Destination**: iteration 006
+- **Authorization Ref**: typed-item-deferral:4f15e45dcc16c98999aaa22b19f07fb7
+- **Authorization Fact**: .specrew/authority/item-deferrals/4f15e45dcc16c989.json
+- **Authorization Text**:
+> defer requirement FR-043 to iteration 006

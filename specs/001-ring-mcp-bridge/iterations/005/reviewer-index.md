@@ -2,13 +2,13 @@
 
 **Schema**: v1
 **Reviewed**: 2026-12-31
-**Overall Verdict**: needs-rework
+**Overall Verdict**: accepted
 
 ## Summary
 
 - Header: feature=001-ring-mcp-bridge | iteration=005 | branch=001-ring-mcp-bridge | commit_range=4e7a93a3ee466a0550290e57bf7eec3e11611140..aaff36576fee7bf4f43d3a09c5e6ee4f3ad04519
-- Verdict: needs-rework
-- Requirements: see the [task verdicts](review.md) and the gap ledger. Open in the field: SC-001, SC-002 and FR-043
+- Verdict: accepted, with 33 open findings not covered and three requirements deferred. The sign-off by the owner is pending
+- Requirements: see the [task verdicts](review.md) and the gap ledger. Deferred to iteration 006: SC-001, SC-002 and FR-043
 - Code Surface: files=168 | hotspots=22 | test_to_code=52:81
 - Dependencies: changed=0 | new_to_project=0 | vulnerability=2 high in production, see the [dependency report](dependency-report.md)
 - Coverage: local measured, 95.73% of lines and 88.94% of branches. Field verification is partial

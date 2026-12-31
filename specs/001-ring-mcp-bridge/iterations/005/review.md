@@ -2,7 +2,7 @@
 
 **Schema**: v1
 **Reviewed**: 2026-12-31
-**Overall Verdict**: needs-rework
+**Overall Verdict**: accepted
 
 ## Task Verdicts
 
@@ -32,9 +32,9 @@
 
 ## Gap Ledger
 
-- **deferred** — SC-002, real outage test. The failed test of 16 December has not been repeated, because it needs a deployment and a real press. The local recovery tests pass. Waits for the owner's typed line.
-- **deferred** — SC-001, time from the real trigger. No record measures a HIGH event from the moment a device is triggered, and no list shows that every event arrived. Waits for the owner's typed line.
-- **deferred** — FR-043, alert by email. SMS arrived in time. No record shows that an email arrives. Waits for the owner's typed line.
+- **deferred** — SC-002, real outage test. The failed test of 16 December has not been repeated, because it needs a deployment and a real press. The local recovery tests pass. Deferred to iteration 006 by the owner, decision `defer-requirement-sc-002-aac626ab`.
+- **deferred** — SC-001, time from the real trigger. No record measures a HIGH event from the moment a device is triggered, and no list shows that every event arrived. Deferred to iteration 006 by the owner, decision `defer-requirement-sc-001-d39f0b75`.
+- **deferred** — FR-043, alert by email. SMS arrived in time. No record shows that an email arrives. Deferred to iteration 006 by the owner, decision `defer-requirement-fr-043-4f15e45d`.
 - **fixed-now** — FR-008, FR-013, FR-036 and FR-042. The lost doorbell press of DRIFT-004-11 is reproduced and fixed locally. See the [drift log](drift-log.md), DRIFT-005-08 to DRIFT-005-17.
 - **fixed-now** — FR-016, FR-018 and FR-020. Photos keep the camera's proportions, and an agent never gets more than 1280 pixels.
 
