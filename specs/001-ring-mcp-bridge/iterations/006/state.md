@@ -10,7 +10,7 @@
 ## Execution Summary
 
 - Execution has not started yet.
-- The owner approved the plan and the tasks on 31 December 2026, and then agreed to a larger size. The plan now has 46 points without F03. Implementation waits for the owner's decision.
+- The owner approved the plan and the tasks on 31 December 2026, and then agreed to a larger size. The plan now has 46 points without F03. Codex checked the rules twice, and its corrections are in the text. Implementation waits for the owner's decision.
 
 ## Notes
 

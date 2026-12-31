@@ -439,7 +439,7 @@ Only the primary key is in the ERD. The other columns are [P].
 
 `audit_anchor`: one row per chain, holding the oldest kept `seq` and its hash, so each chain still verifies after its own purge (DS5, PT-33). A purge only ever removes the oldest entries of one chain, so retention classes never interleave.
 
-**Restart of the event chain (006).** The core released on 2 December 2026 (`77cf043`) can run on the newer schema after the owner goes back to it. It writes `events-30d` entries without check values, and its purge deletes expired entries without moving the anchor. It never writes to the other two chains. A newer core handles this in two steps. The first is short, so that no event has to wait for the second.
+**Restart of the event chain (006).** The core released on 2 December 2026 (`77cf043`) can run on the newer schema after the owner goes back to it. It writes `events-30d` entries without check values, and its purge deletes expired entries without moving the anchor. It never writes to the other two chains. A newer core handles this in two steps. The first is short, so that no event has to wait for the second. For this, the chain row gets a new column, `head_seq`: the number of the last protected entry. The newer core writes it together with the head value, and the released core never touches it.
 
 *Signs.* After each time the core takes the lease (FR-044), and before that lease term accepts a link or starts its maintenance, two short reads look for the signs. Without a sign, or without an anchor, nothing else happens.
 
@@ -448,26 +448,27 @@ Only the primary key is in the ERD. The other columns are [P].
 
 *Step 1: restart.* One transaction under the lock of the chain row does this, with a fixed number of reads and writes:
 
-- It saves the old section in the new table `audit_section`: the old anchor and its hash, the old head value and its day, the last number before the counter, and the state `unchecked`.
-- It moves the anchor to that last number and empties the anchor hash and the head value. This is the state after the first upgrade, so the next event starts a new protected part.
+- It saves the old section in the new table `audit_section`: the old anchor and its hash, the old head value with its number and its day, the last number before the counter, and the state `unchecked`.
+- It moves the anchor to that last number and empties the anchor hash, the head value and its number. This is the state after the first upgrade, so the next event starts a new protected part.
 - It writes one `security` entry to `audit-1y`: action `event_audit_restarted`, and as reference the first and last number of the old section.
 
 A second start finds no sign and does nothing. Going back again and upgrading again makes another section. If the database fails, the transaction rolls back. The core then tries again before it accepts a link, as it does for every other start step that needs the database.
 
-*Step 2: check of the old section.* The audit monitor does this in the background and starts again after a failure. The section is `checked` only if all of these are true. Otherwise it is a `mismatch`, with the same alert as every other mismatch.
+*Step 2: check of the old section.* The audit monitor does this in the background for every unchecked section, also when the current lease term found no sign. It starts again after a failure. The section is `checked` only if all of these are true. Otherwise it is a `mismatch`, with the same alert as every other mismatch.
 
-- Each entry is either protected or unprotected. An unprotected entry has exactly the form that the released core writes: every column that the newer core added is empty. An entry with only some of them empty is a mismatch.
-- The entries are first protected ones and then unprotected ones. The two kinds never alternate, and either part can be empty.
+- Every entry up to the number of the head is protected. Every later entry is unprotected and has exactly the form that the released core writes: every column that the newer core added is empty. Anything else is a mismatch, for example a protected entry whose check values were emptied.
 - The numbers have no hole after the first remaining entry, and the last one is the last number of the section. No entry at all can be left, if the next rules allow it.
 - The remaining protected entries pass the check of their own values and of their links. If the first one has the next number after the old anchor, it must also link to that anchor.
-- The section had protected entries if it has a head value that differs from the hash of the old anchor. Then the last protected entry carries the head value. If that entry is gone, its recorded day must be at least the retention time ago, and the entry with the next number after the old anchor must be gone too. The released purge always deletes the oldest entries first.
+- The section had protected entries if the number of the head is higher than the old anchor. Then the entry with that number carries the head value. If that entry is gone, its recorded day must be at least the retention time ago, and no entry up to that number may be left.
 - If the section had no protected entries, any number of missing entries is normal.
 
-The result is one more `security` entry in `audit-1y`: action `event_audit_checked` with the result and the count of entries. The purge deletes no entry of a section before it is `checked`. A mismatch stops the purge as before, but never the sending of saved recovery pushes.
+The result is one more `security` entry in `audit-1y`: action `event_audit_checked` with the result and the count of entries. The new state of the section and this entry are written in one transaction, so a repeated check adds no second entry. The purge deletes no entry of a section before it is `checked`. A mismatch stops the purge as before, but never the sending of saved recovery pushes. The query for those pushes has its own limit of 24 hours, so none is sent later when the purge fails.
 
-*Notice.* For 24 hours after a restart, the health sample carries `audit_restart_seq`, the number of the latest restart entry in `audit-1y`. The core reads it from the database, so a restart or an outage of the core does not lose it. The alert rule makes one alert for each number, by email and SMS: "The event audit started again after an older version ran. If you did not go back to an older version, check the security audit on the admin page." If two restarts happen between two samples, the alert shows the later one and the admin page shows both.
+*Notice.* For 24 hours after a restart, the health sample names the number of its entry in `audit-1y`. If there were several restarts in that time, the sample names each of them. The core reads it from the database, so a restart or an outage of the core does not lose it. The alert rule makes one alert for each number, by email and SMS: "The event audit started again after an older version ran. If you did not go back to an older version, check the security audit on the admin page."
 
-*Limits.* Entries that disappear at the very start of the chain look the same as the purge of the released core. Only the notice shows them. The event chain has no secret key and no write-once copy. Somebody who can write to the database could therefore already calculate the whole chain again without any sign. The restart adds no new way to hide a change from such a person.
+*Limits.* Two unusual cases give a mismatch that the owner must look at, although nobody changed anything. The released purge deletes by time and not by number, so a clock that was set back can leave a hole. And a transaction of the released core that starts before the change of the lease and ends after the restart can add an unprotected entry to the new part. When the owner upgrades again after going back, the released core is therefore stopped first, and the restart begins only after its longest transaction time. Neither case loses an alert.
+
+Entries that disappear at the very start of the chain look the same as the purge of the released core. Only the notice shows them. The event chain has no secret key and no write-once copy. Somebody who can write to the database could therefore already calculate the whole chain again without any sign. The restart adds no new way to hide a change from such a person.
 
 - **WORM (H):** two containers, `audit-90d/` (control, media access) and `audit-1y/` (security, config), one append blob per day. The core may only append. Unlocked during the pilot (SC5).
 - **Validation:**

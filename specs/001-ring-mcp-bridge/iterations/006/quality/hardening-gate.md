@@ -8,8 +8,8 @@
 **Effective Review Class**: `independent host, gpt-6.3-astra in codex-cli 0.180.0, class not attested`
 **Overall Verdict**: `ready`
 **Approval Ref**: `—`
-**Reviewed By**: Codex, first checkpoint, `ready with corrections` on `303c43e`. The Implementer made the corrections, and Codex has not read them yet
-**Reviewed At**: 2026-12-31T17:36:38Z
+**Reviewed By**: Codex, first checkpoint, `ready with corrections` on `303c43e` and again on `5335720`. The last corrections are in the text, and Codex reads them at the code review
+**Reviewed At**: 2026-12-31T18:45:57Z
 
 <!--
   Concern Review schema (validator-enforced):
@@ -45,7 +45,7 @@
 
 ## Independent review, first checkpoint
 
-Codex read the rules, the plan and the code at `303c43e` without running tests. Its verdict was "ready with corrections". The Implementer checked each point against the code. The rules changed much after that: the restart now has two steps. The controls below belong to the acceptance of the tasks they name.
+Codex read the rules, the plan and the code at `303c43e` without running tests. Its verdict was "ready with corrections". The Implementer checked each point against the code. The rules changed much after that: the restart now has two steps. On 31 December 2026 the owner allowed one more check of the corrected text, see [below](#follow-up-check). The controls below belong to the acceptance of the tasks they name.
 
 | Control | Codex found | Correction | Task |
 | --- | --- | --- | --- |
@@ -56,11 +56,25 @@ Codex read the rules, the plan and the code at `303c43e` without running tests. 
 | H5 | An audit mismatch stops the sending of saved recovery pushes, because both are in one maintenance run. `77cf043` does not have this problem | The pushes are sent also when the purge fails | R01 |
 | H6 | Two restarts in 30 minutes, or an outage, could hide a notice. The log filter would drop the new field | One alert for each restart entry, for 24 hours, read from the database. The field is added to the allowed log fields | R01, A01 |
 | H7 | A changed alert query could lose the case of a silent core. The present test treats "no sample" as impossible | The first step stays without a grouping key. Each reason stands alone, and the combined reason goes away. Tests cover no data, repeated runs and separate recovery | A01 |
-| H8 | The first send of a push does not check the permission again. `77cf043` has the same short gap | The permission is checked directly before every webhook send and every stream write. "Unknown now" goes through all retry paths separately. **Declined:** waiting for a new inventory after a reconnection. A saved alert would then wait as long as the home is offline | F01 |
+| H8 | The first send of a push does not check the permission again. `77cf043` has the same short gap | The permission is checked directly before every webhook send and every stream write. "Unknown now" goes through all retry paths separately. A saved push waits while a newly connected home still owes its inventory, but not while the home is offline | F01 |
 | H9 | A comparison of the event number alone would block a client after a change of the epoch | The epoch is compared first, then the number. Tests cover two first reads at once and a late read of an old epoch | F02 |
-| H10 | The deployment report lacks a rehearsed way back, limits for stopping and proof of the lease change | Going back and upgrading again is rehearsed on one filled database, with saved pushes, the audit check, the deletion and both home versions. The report names the image to go back to, measurable stop limits, the way out of a failed migration and the proof that the lease changed. The first step of the restart takes at most 5 seconds on slow storage [P] | V01 |
+| H10 | The deployment report lacks a rehearsed way back, limits for stopping and proof of the lease change | Going back and upgrading again is rehearsed on one filled database, with saved pushes, the audit check, the deletion and both home versions. The report names the image to go back to, measurable stop limits, the way out of a failed migration and the proof that the lease changed. The first step of the restart takes at most 5 seconds on slow storage [P]. The steps for upgrading again after going back stop the released core first, and the report says what happens to a doorbell press during that stop | V01 |
 
-**F03 needs a different design.** Codex showed three gaps in the frame rules:
+### Follow-up check
+
+Codex read the corrected text at `5335720`. It found H2, H4, H7, H9 and H10 settled. It confirmed the two steps, also after a crash between them, for two sections in a row and for an empty section. The Implementer accepts all its corrections:
+
+| Control | Still open at `5335720` | Correction | Task |
+| --- | --- | --- | --- |
+| H1 | After a normal deletion, a changed last entry could still pass as an entry of the released version | The chain stores the number of its last protected entry. Every entry up to it must be protected | R01 |
+| H3 | A paused transaction of the released version can end after the restart. Its deletion can leave a hole if the clock was set back | Both give a mismatch and lose no alert. The steps for upgrading again stop the released core first. Tests cover both orders of the lock | R01, V01 |
+| H5 | If the purge fails, a saved push could be sent after its 24 hours | The query has its own time limit | R01, F01 |
+| H6 | Two restarts between two samples gave one notice | The sample names every restart of the last 24 hours, and each gets its own alert | R01, A01 |
+| H8 | After a reconnection, a saved push could use the old permission of a household | It waits until the new inventory is stored. While the home is offline nothing changes | F01 |
+
+### Why F03 moves to iteration 007
+
+The first check showed three gaps in the frame rules:
 
 - A picture taken up to one second before the deletion could still pass.
 - The released core already sends the planned "drop" signal for a normal request. A picture would then be lost and the battery used again.
@@ -84,4 +98,4 @@ The Implementer agrees with these estimates and proposes **46 points without F03
 
 ## Notes
 
-The computed verdict `ready` means only that the plan covers the five concerns. The displayed date is that of the Codex review. Codex gave a conditional sign-off, and the corrections are in the text. It reads them again at the code review. All runtime checks are open. No permission to implement is claimed.
+The computed verdict `ready` means only that the plan covers the five concerns. The displayed date is that of the Codex review. Codex gave a conditional sign-off twice, and the corrections are in the text. It has not read the last ones. It checks them at the code review. All runtime checks are open. No permission to implement is claimed.

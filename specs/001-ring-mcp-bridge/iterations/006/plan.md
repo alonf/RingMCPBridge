@@ -121,7 +121,7 @@ If the owner does not allow the deployment, V02 cannot be done. SC-001, SC-002 a
 
 ## Review limit
 
-- One hardening review before the code and at most two code reviews by Codex, unless the owner decides otherwise.
+- One hardening review before the code, with one follow-up that the owner allowed on 31 December 2026, and at most two code reviews by Codex, unless the owner decides otherwise.
 - A finding blocks only if the change makes something worse than `77cf043`: it loses or repeats an alert, or shows private data.
 - If something still blocks after the second code review, work stops. The owner gets the choices with a range of points.
 - All other findings go to the seed of the next iteration.
