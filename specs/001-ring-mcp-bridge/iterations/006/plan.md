@@ -88,17 +88,17 @@ Make the work of iterations 004 and 005 safe to deploy, and prove it in the real
 - The owner sees one notice for each restart. A restart is never silent.
 - One changed, emptied or removed entry inside the protected part is still a mismatch and never causes a restart. Entries removed at its very start look the same as the deletion by the released version. They cause a restart, and only the notice shows it.
 
-The entries before a restart are no longer protected as a chain. P01 writes the exact conditions and the text of the notice. The hardening review must try to hide a change behind a false restart.
+The entries before a restart are no longer protected as a chain. The [data model](../../data-model.md#audit-entry) has the exact conditions. The notice uses the health alert, so it arrives by email and SMS. The hardening review must try to hide a change behind a false restart.
 
 ### Health alerts (A01)
 
-The query returns one row for each active problem instead of only the first. The alert rule keeps a separate state for each problem. A problem that starts while another one is active then sends its own email and SMS. The silent core must still raise an alert when no sample arrives. The added cost is about $0.15 a month for each further problem, at most about $1.20. This is derived from the public price list for Israel Central of 31 December 2026.
+The query returns one row for each active problem instead of only the first. It also reports a restart of the event chain. The alert rule keeps a separate state for each problem. A problem that starts while another one is active then sends its own email and SMS. The silent core must still raise an alert when no sample arrives. The added cost is about $0.15 a month for each further problem, at most about $1.20. This is derived from the public price list for Israel Central of 31 December 2026.
 
 ### Small fixes
 
 - **F01.** "The household is not known now" and "the household may not receive pushes" become two different answers. Only the second one ends a saved push. The saved push still ends with its retention time.
 - **F02.** The comparison of the saved place moves into the write itself, for SQL Server and SQLite. The test uses overlapping transactions on a real SQL Server.
-- **F03.** The core already sends a maximum age with a frame request, and the home in use already obeys it. The core now always sends one: the time since the last deletion or the retention time, whichever is shorter. The time of the deletion is already stored. No deleted frame is then served, also after a reconnect or by a home that is not upgraded. An upgraded home also drops such a frame from memory. If it is connected, the core asks for that right after the deletion, without a call to Ring. If it is not connected, the frame can stay in its memory, never served, until the next request for that camera, a restart or the end of the 7 days. The link gets no new message.
+- **F03.** The core already sends a maximum age with a frame request, and the home in use already obeys it. The core now always sends one: the time since the last deletion or the retention time, whichever is shorter. The time of the deletion is already stored. No deleted frame is then served, also after a reconnect or by a home that is not upgraded. If an upgraded home is connected, the core asks it right after the deletion to drop its frames, without a call to Ring. If it is not connected, the frame can stay in its memory, never served, until the home restarts or the 7 days end. The link gets no new message. The [connector link](../../contracts/connector-link.md#media-chunks-003) has the exact rules.
 
 ### Dependencies (D01)
 

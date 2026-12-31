@@ -439,6 +439,27 @@ Only the primary key is in the ERD. The other columns are [P].
 
 `audit_anchor`: one row per chain, holding the oldest kept `seq` and its hash, so each chain still verifies after its own purge (DS5, PT-33). A purge only ever removes the oldest entries of one chain, so retention classes never interleave.
 
+**Restart of the event chain (006).** The core released on 2 December 2026 (`77cf043`) can run on the newer schema after the owner goes back to it. It writes `events-30d` entries without check values, and its purge deletes expired entries without moving the anchor. It never writes to the other two chains. A newer core handles this each time it becomes the active core (FR-044), before it stores an event. It works in one transaction and under the lock of the chain row.
+
+*Signs.* Two short reads look for them. Without a sign nothing else happens.
+
+1. The last entry of the chain comes after the anchor and has no check values.
+2. The first entry after the anchor is not the next number, or no entry is left although the counter says that there were some.
+
+*Conditions.* The core restarts the chain only if all of these are true. Otherwise nothing changes, and the chain counts as a mismatch as before.
+
+- The entries after the anchor are first protected ones and then unprotected ones. The two kinds never alternate, and either part can be empty.
+- The numbers have no hole after the first remaining entry. The last number is the one before the counter.
+- The remaining protected entries pass the check of their own values and of their links to each other.
+- The last protected entry carries the recorded head value. If that entry is gone, its recorded day must be older than the retention time.
+- If no entry is left, the recorded day must be older than the retention time too. A chain without a recorded day must have at least one entry left.
+
+*Effect.* The anchor moves to the last entry, and the anchor hash and the head value become empty. This is the state after the first upgrade, so the next event starts the protected part again. The purge removes the older entries when their time comes. The same transaction writes one `security` entry to `audit-1y`: action `event_audit_restarted`, result `checked`, and as reference the first and last number and the count of the entries that lost their protection as a chain. If that entry cannot be written, the restart does not happen. A second start finds no sign and does nothing. Going back again and upgrading again causes a new restart with its own entry.
+
+*Notice.* For 30 minutes after the time of that entry, the health sample carries `audit_restarted: 1`, also after a restart of the core. The alert rule turns it into one email and one SMS: "The event audit started again after an older version ran. If you did not go back to an older version, check the security audit on the admin page."
+
+*Limits.* Entries that disappear at the very start of the chain look the same as the purge of the released core. Only the notice shows them. The event chain has no secret key and no write-once copy. Somebody who can write to the database could therefore already calculate the whole chain again without any sign. The restart adds no new way to hide a change from such a person.
+
 - **WORM (H):** two containers, `audit-90d/` (control, media access) and `audit-1y/` (security, config), one append blob per day. The core may only append. Unlocked during the pilot (SC5).
 - **Validation:**
   - every control action, confirmation, media access, security event and configuration change is audited (FR-035). FR-035's list is the minimum set (PT-23);

@@ -321,6 +321,17 @@ For an available item, home sends a `media_reply` with status `start`, capture t
 
 Home takes the proportions from the capabilities of the event's own lens, never from another lens, and respects a lower stated resolution. The photo fits within 1280 by 1080 for an agent and 1920 by 1080, the largest that Ring documents, for a service. The core reads the size from the file and refuses a larger one, both when it issues a link and when it serves one. If Ring answers 400, home asks once more, within 1280 by 720 in the same proportions, and keeps that size for the rest of the request. If the proportions are unknown, home asks for 1280 by 720.
 
+**Deleted camera frames (006).** Home keeps the last frame of each camera in memory. The core makes sure that nobody receives one from before the owner's last deletion or older than the retention time of cached media (FR-021, FR-037). The link gets no new message and no new field.
+
+- Each request for a single frame carries `maxAge`: the whole seconds since the later of the last deletion and the start of the retention time, or the client's own limit if that is shorter. The released home already obeys this field. The age is a duration, so different clocks at home and in the core do not matter.
+- The time of the last deletion comes from the stored owner change, so it survives a restart of the core. If the core cannot read it, it does not send the request.
+- A request that started before a deletion and ends after it gives the client a retryable error and no picture.
+- The core removes `cachedAt` from an answer if that frame is no longer allowed.
+- `cacheOnly` together with `maxAge: 0` means "drop the frame of this camera". After a deletion, the core sends it once for each camera to a connected home that sent `service_still_capable`. Home drops the frame before it looks up the camera, answers `unavailable` and does not call Ring. The core never sends this pair for a client. If a client's request would lead to it, the core answers without asking home.
+- Home drops each frame by itself after 7 days, also without a request.
+
+If home is not connected during a deletion, the frame can stay in its memory until home restarts or the 7 days end. It is never served. The released home never gets the drop request and keeps its frame in the same way.
+
 ### Enrollment and re-enrollment (001)
 
 ```text

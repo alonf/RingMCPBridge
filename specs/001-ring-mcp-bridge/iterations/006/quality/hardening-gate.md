@@ -43,6 +43,12 @@
 | `robustness-baseline@v1.0.0` | required | `specs/001-ring-mcp-bridge/iterations/006/quality/lenses/robustness-baseline.md` |
 | `test-integrity@v1.0.0` | required | `specs/001-ring-mcp-bridge/iterations/006/quality/lenses/test-integrity.md` |
 
+## Rules to review
+
+- [Restart of the event chain](../../../data-model.md#audit-entry), for R01.
+- [Deleted camera frames](../../../contracts/connector-link.md#media-chunks-003), for F03.
+- The [technical design](../plan.md#technical-design) of the other tasks.
+
 ## Notes
 
 The computed verdict `ready` means only that the plan covers the five concerns. The displayed date is the creation date of this file. The independent review and sign-off by the Reviewer are still required before implementation, and all runtime checks are open. No exception and no permission to implement is claimed.
