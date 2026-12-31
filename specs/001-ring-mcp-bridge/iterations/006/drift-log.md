@@ -41,6 +41,7 @@
 - **Requirement citation**: Hazard control H10, a provisional limit [P].
 - **Effect**: The slow part is a read before the chain is locked. The new core starts to serve later, and events wait at home. The limit protects against a wait of two minutes, after which an event becomes a late summary.
 - **Resolution**: open. The Implementer proposes to accept it. The owner decides together with the deployment.
+- **Class closure**: NONE - the time depends on the storage and on whether the database already has its statistics. An automated test on a fast database would not show it. The deployment report has the measurements.
 
 <!--
   Every new ### DRIFT-... event includes:
