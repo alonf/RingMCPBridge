@@ -234,6 +234,8 @@ export interface EventTopics extends Record<string, unknown> {
   readonly "event.stored": EventStored;
   /** A stored event whose push had not finished, each minute until it has (K12). */
   readonly "event.push_due": EventStored;
+  /** The inventory that the home owed since a session opened, or since a failed write, is stored. */
+  readonly "inventory.paid": Readonly<Record<string, never>>;
 }
 
 /**

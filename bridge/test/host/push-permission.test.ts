@@ -10,10 +10,13 @@ import {
   afterHeartbeat,
   afterRefresh,
   afterSessionOpened,
+  asOf,
   type HealthView,
 } from "../../src/core/engines/health/index.ts";
+import type { EventTopics } from "../../src/core/managers/event/index.ts";
 import { PushPermissions } from "../../src/host/push-permission.ts";
 import { FakeClock } from "../../src/utilities/clock/index.ts";
+import { PubSub } from "../../src/utilities/pub-sub/index.ts";
 
 const NOW = 1_000_000_000;
 const OFFLINE_AFTER_MS = 120_000;
@@ -57,6 +60,7 @@ function answer(test: Case) {
           test.ownership && ({ ownership: test.ownership } as LocationState),
         ),
     },
+    events: new PubSub<EventTopics>(() => undefined),
     priorityPolicy: POLICY,
     clock: new FakeClock(NOW),
     homeOfflineAfterMs: OFFLINE_AFTER_MS,
@@ -125,7 +129,9 @@ function connectedHome() {
   let health: HealthView = afterRefresh(
     afterSessionOpened(undefined, "1.0.0", NOW),
   );
+  const events = new PubSub<EventTopics>(() => undefined);
   const permissions = new PushPermissions({
+    events,
     state: {
       health: () => Promise.resolve(health),
       location: () => Promise.resolve({ ownership: "owned" } as LocationState),
@@ -145,10 +151,15 @@ function connectedHome() {
     ask: () => permissions.ask({ ...ORIGIN, isSaved: true }, signal),
 
     reconnect: () => {
-      health = afterSessionOpened(health, "1.0.0", clock.now());
+      // As the Event manager does it: from the view as of now.
+      const now = clock.now();
+      const view = asOf(health, now, { homeOfflineAfterMs: OFFLINE_AFTER_MS });
+      health = afterSessionOpened(view, "1.0.0", now);
     },
     storeInventory: () => {
       health = afterRefresh(health);
+      events.publish("inventory.paid", {});
+      return events.drain();
     },
     /** Time passes with a heartbeat every 15 seconds. */
     pass: async (ms: number, ringSession?: "ok" | "unavailable") => {
@@ -167,7 +178,7 @@ it.each(["ok", "unavailable"] as const)(
     await home.pass(60 * 60_000, ringSession);
     home.reconnect();
     expect(await home.ask()).toBe("unknown");
-    home.storeInventory();
+    await home.storeInventory();
     expect(await home.ask()).toBe("allowed");
   },
 );
@@ -183,14 +194,19 @@ it("stops waiting after 5 minutes for an inventory that does not come, also when
   expect(await home.ask()).toBe("allowed");
 });
 
-it("waits again for the next inventory, after one that did not come (RW)", async () => {
-  const home = connectedHome();
-  home.reconnect();
-  await home.ask();
-  await home.pass(5 * 60_000);
-  expect(await home.ask()).toBe("allowed");
-  home.storeInventory();
-  await home.pass(60_000);
-  home.reconnect();
-  expect(await home.ask()).toBe("unknown");
-});
+it.each(["ok", "unavailable"] as const)(
+  "waits again for the next inventory, with the Ring session %s all the time (RW)",
+  async (ringSession) => {
+    const home = connectedHome();
+    await home.pass(60_000, ringSession);
+    home.reconnect();
+    expect(await home.ask()).toBe("unknown");
+    await home.pass(5 * 60_000, ringSession);
+    expect(await home.ask()).toBe("allowed");
+    // Nothing waits any more when the inventory comes at last, so nobody asks then.
+    await home.storeInventory();
+    await home.pass(60_000, ringSession);
+    home.reconnect();
+    expect(await home.ask()).toBe("unknown");
+  },
+);

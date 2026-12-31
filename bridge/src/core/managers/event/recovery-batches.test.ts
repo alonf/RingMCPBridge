@@ -399,6 +399,24 @@ describe("a recovery summary's push (K12)", () => {
     expect(test.due).toMatchObject([summary]);
   });
 
+  it("hears once when the inventory that a session owed is stored (006, RW)", async () => {
+    const test = await setUp();
+    let paid = 0;
+    test.events.subscribe("inventory.paid", () => {
+      paid += 1;
+    });
+    await test.inventory("loc-1");
+    await test.events.drain();
+    expect(paid).toBe(1);
+    await test.inventory("loc-1");
+    await test.events.drain();
+    expect(paid).toBe(1);
+    await test.manager.homeSessionOpened(SESSION, never);
+    await test.inventory("loc-1");
+    await test.events.drain();
+    expect(paid).toBe(2);
+  });
+
   it("is given up after a day, and the summary stays readable", async () => {
     const { test } = await withSummary();
     await test.clock.advance(DAY_MS + 1);

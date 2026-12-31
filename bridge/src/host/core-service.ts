@@ -178,6 +178,7 @@ export async function startCoreService(
   });
   const pushPermissions = new PushPermissions({
     state: core.state,
+    events: core.events,
     priorityPolicy: core.priorityPolicy,
     clock,
     homeOfflineAfterMs: settings.staleAfterMs,

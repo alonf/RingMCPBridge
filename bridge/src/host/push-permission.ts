@@ -11,6 +11,8 @@ import {
   keptFromSharedLocation,
   type PriorityPolicy,
 } from "../core/engines/classify/index.ts";
+import type { EventTopics } from "../core/managers/event/index.ts";
+import type { PubSub } from "../utilities/pub-sub/index.ts";
 import type { Clock } from "../utilities/clock/index.ts";
 
 /**
@@ -23,6 +25,8 @@ const INVENTORY_WAIT_MS = 5 * 60_000;
 /** What the answer is worked out from. */
 export interface PushPermissionOptions {
   readonly state: Pick<StateStore, "health" | "location">;
+  /** Tells when an inventory that was waited for is stored. */
+  readonly events: Pick<PubSub<EventTopics>, "subscribe">;
   readonly priorityPolicy: PriorityPolicy;
   readonly clock: Clock;
   readonly homeOfflineAfterMs: number;

@@ -1109,6 +1109,50 @@ describe("Delivery: pushing events", () => {
     },
   );
 
+  // The first read fails. The second one works, and an inventory leaves the household out just then.
+  it.each(["stream", "webhook"] as const)(
+    "sends a live press to a %s when the household was allowed at the repeated lookup",
+    async (path) => {
+      let isMissing = false;
+      let reads = 0;
+      const read = () => {
+        reads += 1;
+        if (reads === 1) return Promise.reject(new Error("unavailable"));
+        isMissing = true;
+        return Promise.resolve();
+      };
+      const test = await harness({
+        pushedFrom: () => Promise.resolve(isMissing ? "unknown" : "allowed"),
+        clientWants: async () => {
+          if (path === "stream") await read();
+          return true;
+        },
+      });
+      const heard = vi.fn();
+      if (path === "stream") {
+        test.delivery.listen(heard, "client");
+      } else {
+        await test.subscribe("/hook");
+        const active = test.subscriptions.active.bind(test.subscriptions);
+        vi.spyOn(test.subscriptions, "active").mockImplementation(
+          async (name, signal) => {
+            await read();
+            return active(name, signal);
+          },
+        );
+      }
+      const sent = () =>
+        heard.mock.calls.length + test.eventsTo("/hook").length;
+      test.delivery.eventStored({ event: stored(), epoch: 1 });
+      await settle();
+      expect(sent()).toBe(0);
+      await test.clock.advance(RETRY_DELAYS_MS[0] ?? 0);
+      await settle();
+      expect(sent()).toBe(1);
+      expect(reads).toBe(2);
+    },
+  );
+
   it.each(["a refused webhook", "a late subscription list"] as const)(
     "does not send a live press to a household that is not known after %s",
     async (delay) => {
