@@ -2,7 +2,7 @@
 
 **Schema**: v1
 **Spec**: [../../spec.md](../../spec.md)
-**Status**: planning
+**Status**: executing
 **Capacity**: 46/46 story_points
 **Started**: 2026-12-31
 **Completed**:
@@ -35,7 +35,7 @@ The [hardening gate](quality/hardening-gate.md#size-and-scope) has the reasons. 
 
 | Task | Title | Requirement | Story | Effort | Owner | Owner File Globs | Status | Agent | Actual | Verdict |
 | --- | --- | --- | --- | ---: | --- | --- | --- | --- | --- | --- |
-| P01 | Define the restart of the audit chain, the check for actual effort and the test set of Specrew's own run | FR-035, FR-043, FR-046 | US6 | 2 | Spec Steward | specs/001-ring-mcp-bridge/contracts/**, specs/001-ring-mcp-bridge/data-model.md, scripts/**, .specrew/verification-plan.json | planned | Claude | — | — |
+| P01 | Define the restart of the audit chain, the check for actual effort and the test set of Specrew's own run | FR-035, FR-043, FR-046 | US6 | 2 | Spec Steward | specs/001-ring-mcp-bridge/contracts/**, specs/001-ring-mcp-bridge/data-model.md, scripts/**, .specrew/verification-plan.json | done | Claude | 0.6 h | — |
 | D01 | Update the dependencies so that the audit and licence gates pass | FR-038, FR-042 | US2, US7 | 2 | Implementer | package.json, package-lock.json, bridge/package.json, scripts/** | planned | Claude | — | — |
 | R01 | Start the event audit chain again, on record, after going back to the released version and upgrading | FR-035, FR-046 | US6 | 8 | Implementer | bridge/src/core/access/audit/**, bridge/src/core/managers/event/**, bridge/src/utilities/query-layer/migrations/**, bridge/test/** | planned | Claude | — | — |
 | A01 | Raise an alert for each health problem, also when another one is active | FR-043, SC-010 | US6 | 3 | Implementer | infra/modules/**, bridge/test/infra/** | planned | Claude | — | — |
