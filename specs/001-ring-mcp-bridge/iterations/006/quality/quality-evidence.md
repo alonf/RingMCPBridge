@@ -72,3 +72,34 @@ Checked on `fb71c90`, on Windows with Node 24.13.0:
 - `infra/main.bicep` and the example parameters build.
 - Not proven here: that Azure opens and closes each alert on its own. V02 needs a real alert for that.
 - Cost: $0.15 a month for each further problem that is reported, $1.20 at most, from the Azure price list.
+
+### F01: a saved push waits for its household
+
+- The failing test came first (`cd361ac`): a recovery push failed, its household was missing from one inventory, and the push ended without arriving. The fix is `08833d8`.
+- "Not known now" and "may not receive pushes" are now two answers. Only the second ends a saved push.
+- The household is now checked directly before every webhook and every stream write, not only before a repeated one. The released version sends the first webhook without that last check.
+
+| Case | Test |
+| --- | --- |
+| Missing from one inventory, then back | `delivery.test.ts`: the push arrives once |
+| Missing before the first try, and a restart in between | `delivery.test.ts`: the push stays saved and arrives once |
+| Back as a household that may not receive pushes | `delivery.test.ts`: nothing is sent, and the push ends |
+| Missing just before a stream is written | `delivery.test.ts`: nothing is written, and the push stays saved |
+| Withdrawn for good | `delivery.test.ts` and `recovery-batches.test.ts`: nothing is sent, and the push ends after 24 hours |
+| Owned, shared, and shared since the event | `push-permission.test.ts` |
+| A home that is connected but has not sent its inventory yet | `push-permission.test.ts`: a saved push waits, a live event does not |
+
+- The restart test uses a new Delivery component, not a new process.
+- A live event of a household that is not known now is still not pushed, as in the released version. It stays readable in the event log.
+
+### F02: a saved place never moves back
+
+- The failing tests came first (`7f01347`): two overlapping reads on SQL Server moved the place back, also for a client's first read and for a new epoch. The fix is `45b2153`.
+- One SQL statement now compares and writes, the epoch first and then the place.
+- `cursor-store.test.ts` runs overlapping transactions on SQL Server in both orders. SQLite runs one write at a time, so those five tests are skipped there.
+
+### Full tests at `f0851ce`, 31 December 2026
+
+- All 164 test files passed with SQL Server and Azurite: 2600 tests passed, 25 were skipped, and the known defect `ca9a6025` failed as expected.
+- Coverage is 95.78% of lines and 89.03% of branches.
+- SQL Server kept its data in memory. The run was split into three parallel parts whose coverage was merged.

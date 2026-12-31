@@ -28,9 +28,9 @@ Goal: the owner can go back and upgrade again without breaking the audit, and he
 
 Goal: no recovery message is lost, and no client goes back to old events. Independent test: both failing tests pass, on SQL Server too.
 
-- [ ] F01 [US2] [assigned_to: Implementer] [effort: 3] In `bridge/src/host/core-service.ts` and `bridge/src/core/clients/delivery/delivery.ts`, make "the household is not known now" and "the household may not receive pushes" two different answers. Commit the failing test first, in `bridge/src/core/clients/delivery/delivery.test.ts`: a recovery push fails, the household is missing from one inventory and returns, and the push arrives once. Also test a household that is really withdrawn, a shared household, a restart in between, and the end of the retention time. (Trace: FR-013)
+- [X] F01 [US2] [assigned_to: Implementer] [effort: 3] In `bridge/src/host/core-service.ts` and `bridge/src/core/clients/delivery/delivery.ts`, make "the household is not known now" and "the household may not receive pushes" two different answers. Commit the failing test first, in `bridge/src/core/clients/delivery/delivery.test.ts`: a recovery push fails, the household is missing from one inventory and returns, and the push arrives once. Also test a household that is really withdrawn, a shared household, a restart in between, and the end of the retention time. (Trace: FR-013)
 
-- [ ] F02 [US2] [assigned_to: Implementer] [effort: 2] In `bridge/src/core/access/subscriptions/cursor-store.ts`, move the comparison of the saved place into the write itself, for SQL Server and SQLite. Commit the failing test first, in `bridge/test/core-access/cursor-store.test.ts`: two overlapping transactions on a real SQL Server end in both orders, and the later place wins each time. Test the first read of a client and a change of the epoch too. (Trace: FR-011)
+- [X] F02 [US2] [assigned_to: Implementer] [effort: 2] In `bridge/src/core/access/subscriptions/cursor-store.ts`, move the comparison of the saved place into the write itself, for SQL Server and SQLite. Commit the failing test first, in `bridge/test/core-access/cursor-store.test.ts`: two overlapping transactions on a real SQL Server end in both orders, and the later place wins each time. Test the first read of a client and a change of the epoch too. (Trace: FR-011)
 
 ## Deployment and field evidence
 

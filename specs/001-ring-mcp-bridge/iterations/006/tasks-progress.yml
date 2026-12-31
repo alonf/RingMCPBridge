@@ -1,7 +1,7 @@
 schema: "v1"
 feature: "001-ring-mcp-bridge"
 iteration: "006"
-updated_at: "2026-12-31T19:43:37Z"
+updated_at: "2026-12-31T20:13:11Z"
 tasks:
   P01:
     title: "Define the restart of the audit chain, the check for actual effort and the test set of Specrew's own run"
@@ -29,15 +29,15 @@ tasks:
     blocked_reason: ""
   F01:
     title: "Keep an unsent recovery push while its household is missing"
-    status: "pending"
-    started_at: ""
-    completed_at: ""
+    status: "done"
+    started_at: "2026-12-31T19:45:15Z"
+    completed_at: "2026-12-31T20:06:00Z"
     blocked_reason: ""
   F02:
     title: "Never move a client's saved place back when two reads overlap"
-    status: "pending"
-    started_at: ""
-    completed_at: ""
+    status: "done"
+    started_at: "2026-12-31T19:56:14Z"
+    completed_at: "2026-12-31T20:07:35Z"
     blocked_reason: ""
   V01:
     title: "Prepare the deployment: migrations on a filled database, speed on slow storage, both version orders, steps, way back with its photo limit, and stop conditions"
