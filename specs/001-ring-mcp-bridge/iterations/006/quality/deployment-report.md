@@ -41,17 +41,24 @@ App Service allows 230 seconds for a start by default. The template does not cha
 
 ## Speed
 
-Time from a press at the simulated Ring until its webhook arrives, in milliseconds:
+The medians of all steps in the table below, in milliseconds, lowest to highest:
 
-| Storage | Released, median / 95% | New, median / 95% |
-| --- | --- | --- |
-| Fast | 120 / 257 | 105 / 115 |
-| Slow | 119 / 592 | 105 / 204 |
-| Slowest, two runs each | 310 / 351 and 305 / 334 | 316 / 493 and 317 / 543 |
+| What | Storage | Released core (steps 1, 4, 5) | New core (steps 2, 3, 6, 7) |
+| --- | --- | --- | --- |
+| A press until its webhook arrives | Fast | 93 to 120 | 101 to 120 |
+| A press until its webhook arrives | Slow | 101 to 119 | 104 to 131 |
+| A page of 50 events | Fast | 154 to 181 | 143 to 191 |
+| A page of 50 events | Slow | 160 to 180 | 151 to 244 |
 
-A page of 50 events took 180 ms with the released version and 154 ms with the new one on slow storage. On the slowest storage it took 364 to 369 ms and 360 to 388 ms. With 20 to 30 presses in each run, small differences mean nothing.
+The highest values of the new core come from step 2, right after the upgrade. On the slowest storage, two runs of each version gave 305 and 310 for the released one and 316 and 317 for the new one. The page took 364 to 369 and 360 to 388. Each run had 20 to 30 presses, so small differences mean nothing.
 
-**One slow press after a cold start, in both versions.** When the cache is empty, SQL Server reads the whole `event` table once to create its statistics. Events wait during that time. The released version delayed one press by 28.1 seconds. The new version did so too, twice, in the case of an upgrade after going back (28.5 seconds each). In a direct upgrade its slowest press took 0.6 seconds, because the migration has already read the table. No press was lost or sent twice. This is not worse than today, so it was not changed. It goes to the list for the next iteration.
+**One slow press after a cold start, in both versions.** When the cache is empty, SQL Server creates its first statistics for a column, and reads the whole `event` table for that. A press that is being stored waits. In the case looked at closely, the first try ran into the limit of 15 seconds, was rolled back and repeated, and the second try finished. The press was 28 seconds late.
+
+- The released version delayed one press by 28.1 seconds.
+- The new version did the same after going back and upgrading again, in two runs with 28.5 seconds each.
+- In a direct upgrade its slowest press took 0.6 seconds, because the migration had already read the table.
+
+No press was lost or sent twice. If a second try fails too, the home keeps the event and sends it again. This is not worse than today, so it was not changed. It goes to the list for the next iteration, because a larger table could need more tries.
 
 ## Both orders, going back and upgrading again
 
@@ -71,10 +78,17 @@ No press arrived twice in any step.
 
 - **A saved push** survived going back. It was the summary of the press during the cut, which the receiver had not answered. The released core left it alone, and the new core sent it once after the second upgrade.
 - **An upgrade that stopped at schema 27**: the released core worked on it, with 10 of 10 presses. The next upgrade then finished normally.
-- **Restart of the audit after going back**: the first step took 0.1 s with a warm and 0.6 to 0.8 s with an empty cache on slow storage, for 200 to 20,000 entries. When SQL Server also had to create its first statistics, it took **4.9 and 5.4 seconds**. The second value is over the limit of 5 seconds from the hazard review. Events wait at home during this step and are not lost.
+- **Restart of the audit after going back**: the first step took 0.1 s with a warm and 0.6 to 0.8 s with an empty cache on slow storage, for 200 to 20,000 entries. When SQL Server also had to create its first statistics, it took **4.9 and 5.4 seconds**. The second value is over the limit of 5 seconds from the hazard review (DRIFT-006-02). The slow part is a read before the chain is locked. It delays the start of the new core, and events wait at home until then.
 - **Automated tests with mixed versions**: new core with the released home, 22 passed. Released core with the new home, 48 passed and 2 failed. The two failures are intended differences, known since iteration 005: the new home no longer sends a press again when Ring repeats it, and the released core does not show the estimated time of a recovered press as a separate field.
 
-**Handover between two cores.** The new core started while the released one was still serving. It ran its migrations, but it did not serve until the released core had ended and given up the lease. The audit was not disturbed. If a core is killed without a clean stop, the next one waits up to about 46 seconds. The home keeps events during that time.
+**Handover between two cores.** The released core took 130 presses on slow storage while the new core started next to it. This ran twice, each time with a direct upgrade.
+
+| Run | New core next to the released one | Presses at the released core | Afterwards, new core |
+| --- | --- | --- | --- |
+| 1 | Migrations took 1.9 s. It served only after the released core had ended and given up the lease | 130 of 130, none twice. The slowest took 27.9 s, before the new core started | 20 of 20, no audit problem |
+| 2, cache emptied while both ran | It could not connect within 15 seconds and ended. Nothing was changed | 130 of 130, none twice. The slowest took 37.5 s | The next start upgraded in 1.4 s. 20 of 20, no audit problem |
+
+Migration 28 did not run with an empty cache next to live presses, because of the failure in run 2. So how long it could hold up a press in that case is not known. If a core is killed without a clean stop, the next one waits up to about 46 seconds. The home keeps events during that time.
 
 ## Steps
 
@@ -105,7 +119,7 @@ Each step needs the owner's approval of the deployment first.
 Run the Deploy workflow with **deploy** and `image_tag` set to the full SHA of `77cf043`. The workflow first checks that the image is still in the registry. That was not checked for this report, because reading the registry is not authorized. **Check it before step 3.**
 
 - Turn the controls off first, if they were turned on. Then set the home back too, with the same tag.
-- The template of the new version stays in use with the old image. The web app's own template did not change since `77cf043`. The new alert stays quiet about the audit when the released core sends no audit values.
+- The template of the new version stays in use with the old image. The web app's own template did not change since `77cf043`. The new alert stays quiet for a healthy released core. This was tested with a sample in the released format on Microsoft's own query engine.
 - The two write-once containers and their contents stay. Their retention rules protect the copies, but they are not locked, so the owner can still remove them.
 - **Photos and clips**: the released home does not find them for official-camera events that the new version recorded. After the next upgrade they are found again.
 - The released version does not recover lost presses of a camera with official access.
@@ -117,6 +131,8 @@ Run the Deploy workflow with **deploy** and `image_tag` set to the full SHA of `
 ## What this report does not prove
 
 - How long the migrations take on the real Azure database, and what App Service does after a failed start.
+- Presses that Ring reports directly to the core, for cameras with official access. The timings above use the other way, through the home. Only the automated tests cover the official way, in both version orders. Without a connected home both cores answer 503, and Ring then sends the callback again.
+- Whether a Bicep deployment leaves a stopped app stopped.
 - How the real Ring service behaves. The time until a press reaches Dot needs a real press after the deployment (V02).
 - Alerts by email and SMS. They are part of V02.
 

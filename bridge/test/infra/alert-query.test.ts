@@ -99,6 +99,11 @@ const HEALTHY: Payload = {
   audit_mismatch: 0,
   audit_lag_ms: 0,
 };
+/** What the released version `77cf043` writes when all is well. */
+const RELEASED: Sample = {
+  ageMs: MINUTE_MS,
+  payload: { home_offline_ms: 0, backlog_age_ms: 0, ring_session: "ok" },
+};
 const sampleOf = (changes: Payload, ageMs = MINUTE_MS): Sample => ({
   ageMs,
   payload: { ...HEALTHY, ...changes },
@@ -198,6 +203,10 @@ describe("the alert on one problem", () => {
     expect(reasons(changes)).toEqual([expected]);
   });
 
+  it("is silent for a healthy core of the released version, which sends no audit values", () => {
+    expect(reasonsFor(RELEASED)).toEqual([]);
+  });
+
   it("is silent for a healthy core and for a short time offline", () => {
     expect(reasons({})).toEqual([]);
     expect(reasons({ home_offline_ms: 8 * MINUTE_MS })).toEqual([]);
@@ -280,6 +289,7 @@ describe.skipIf(KUSTO_URL === undefined)("the query on a real engine", () => {
     );
     const samples = [
       ...changes.map((change) => sampleOf(change)),
+      RELEASED,
       sampleOf({}),
       sampleOf({ home_offline_ms: 8 * MINUTE_MS }),
       sampleOf({ audit_restarts: "seq_12_15" }),

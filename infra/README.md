@@ -63,9 +63,10 @@ gh workflow run deploy.yml --ref $branch -f action=deploy -f image_tag='<previou
 
 **Upgrading again after going back** to the release of 2 December 2026 (`77cf043`) needs a build of iteration 006 or later. An iteration 005 build would report a broken event audit chain. Stop the older core first, so that none of its writes ends after the newer one has started:
 
-1. Stop the app with `az webapp stop --name <app-service-name> --resource-group <resource-group>` and wait one minute.
-2. Run the Deploy workflow with **deploy**. As soon as its step "Deploy the Bicep and the core's image" has finished, start the app with `az webapp start` and the same names. The smoke test waits up to 10 minutes for it.
-3. Read the security history on `/admin#activity`. It must show `event_audit_restarted`, and about a minute later `event_audit_checked` with the result `checked`. The alert `event_audit_restarted_<number>` comes once and is expected.
+1. Prepare the image before you stop anything, because Ring's callbacks are lost while the app is stopped. If the image is already in your registry, use `-f image_tag=<full-SHA>` in step 3, so that nothing is built. Otherwise start the Deploy workflow with **deploy** now and wait until its job `publish` has finished.
+2. Stop the app with `az webapp stop --name <app-service-name> --resource-group <resource-group>`. When the workflow is already running, do this at once, before its step "Deploy the Bicep and the core's image" starts the newer core.
+3. Run the Deploy workflow, if it is not running yet. When that step has finished, and at least one minute after the stop, start the app with `az webapp start` and the same names. The smoke test waits up to 10 minutes for it.
+4. Read the security history on `/admin#activity`. It must show `event_audit_restarted`, and about a minute later `event_audit_checked` with the result `checked`. The alert `event_audit_restarted_<number>` comes once and is expected.
 
 While the app is stopped, Azure answers Ring's callbacks with 403, and Ring does not send those again. A home of iteration 005 or later finds such a press in Ring's history and reports it late. The older home does not do that for a camera with official access. Choose a quiet time and keep the stop short.
 

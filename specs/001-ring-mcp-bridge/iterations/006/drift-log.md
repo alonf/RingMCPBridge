@@ -22,9 +22,9 @@
 
 ## Summary
 
-**Total drift events**: 1
-**Resolution rate**: 100% (1/1 resolved)
-**Specification drift**: None. The one event refines an approved hazard control.
+**Total drift events**: 2
+**Resolution rate**: 50% (1/2 resolved)
+**Specification drift**: None. The first event refines an approved hazard control. The second one misses a limit of another control and waits for the owner.
 
 ## Events
 
@@ -34,6 +34,13 @@
 - **Requirement citation**: FR-013, and the owner's rule that nothing may be lost that the released version delivers.
 - **Resolution**: implementation-refined. A saved push waits at most 5 minutes after the home connected. Then the household as the core holds it decides, as in the released version. The push is also offered as soon as the inventory is stored, not only at the next minute.
 - **Class closure**: `push-permission.test.ts` fails if the wait has no end, and `recovery-batches.test.ts` fails if a stored inventory does not offer the push.
+
+### DRIFT-006-02 — The first step of the audit restart can take longer than 5 seconds
+
+- **Observed**: Hazard row H10 allows 5 seconds for the first step on slow storage. It took 0.6 to 0.8 seconds with an empty cache. When SQL Server also had to create its first statistics, it took 4.9 and 5.4 seconds.
+- **Requirement citation**: Hazard control H10, a provisional limit [P].
+- **Effect**: The slow part is a read before the chain is locked. The new core starts to serve later, and events wait at home. The limit protects against a wait of two minutes, after which an event becomes a late summary.
+- **Resolution**: open. The Implementer proposes to accept it. The owner decides together with the deployment.
 
 <!--
   Every new ### DRIFT-... event includes:
