@@ -142,5 +142,13 @@ The Implementer disputes none of the findings. Each was compared with `77cf043` 
 
 ### RW: the two corrections
 
-- **`79ff79a8`**: the failing tests are in `4f08860`, the fix is `13d3fac`. A live event was allowed a moment before and is never offered again. So only a refusal stops its first send, not a household that is unknown or cannot be read. Every later try needs a clear permission, as in the released version. Two more tests keep that.
-- **`53c44e17`**: the failing tests are in `ea6fc95`, the fix is `80d332d`. The 5 minutes now count from the first push that waits for that inventory. The tests use the real rules for a session and a heartbeat, also with the Ring session down before the reconnect.
+- **`79ff79a8`**: the failing tests are in `4f08860`, the fix is `13d3fac`. A live event was allowed a moment before and is never offered again. So only a refusal stops its first send, not a household that is unknown or cannot be read. Every later try needs a clear permission, as in the released version. Two more tests keep that. The Implementer then found the same loss at a repeated lookup of the stream's client and of the subscription list. Its failing tests are in `1a60936`, the fix is `27cf72d`.
+- **`53c44e17`**: the failing tests are in `ea6fc95`, the fix is `80d332d`. The 5 minutes now count from the first push that waits for that inventory. The tests use the real rules for a session and a heartbeat, also with the Ring session down before the reconnect. While the Ring session stays down, two debts can carry the same time, and the second push would not have waited. The failing test is in `1a60936`. Since `27cf72d` the stored inventory ends the wait.
+
+### Full tests at `27cf72d`, 1 January 2027
+
+- All 164 test files passed with SQL Server and Azurite: 2614 tests passed, 25 were skipped, and the known defect `ca9a6025` failed as expected.
+- Coverage is 95.8% of lines and 89.07% of branches. The 156 browser tests passed.
+- Mixed versions: new core with the released home, 22 passed and 2 skipped. Released core with the new home, 48 passed, 2 skipped and the 2 intended failures that the deployment report names.
+- The rehearsal of the saved push gave the same result as before: refused once, left alone by the released core, sent once by the new core after the second upgrade. No press arrived twice.
+- After that only documents changed.

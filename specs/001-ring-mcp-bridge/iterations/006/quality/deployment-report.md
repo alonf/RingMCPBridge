@@ -1,6 +1,7 @@
 # Deployment Report: Iteration 006
 
-**Status**: draft for the owner. Measured on `821c30a`, 31 December 2026. It will be brought up to date after the code review and will then name the one commit to deploy.
+**Status**: draft for the owner, 1 January 2027. The code is `27cf72d`. After the second code review this report will name the one commit to deploy.
+**Measured on**: `821c30a`, 31 December 2026. After that only five source files changed, for the corrections from the first code review. They decide whether a push goes out. Migrations, queries, the audit and the home did not change, so those results stand. The saved push and the mixed versions ran again on `27cf72d`.
 **Version in use**: `77cf043`, the release of 2 December 2026. It is also the image to go back to.
 **Nothing has been deployed.** All results come from test data on one PC. Azure was not touched.
 
@@ -138,6 +139,17 @@ Run the Deploy workflow with **deploy** and `image_tag` set to the full SHA of `
 - How the real Ring service behaves. The time until a press reaches Dot needs a real press after the deployment (V02).
 - Alerts by email and SMS. They are part of V02.
 
-## Next question to the owner
+## Known limits of the new version
 
-The CI runs only for a pull request or on `main`. After the code review the owner is asked to allow a draft pull request. It starts the checks and deploys nothing.
+The first code review found these. None loses, repeats or exposes an event that the released version handles better. They are on the [list for iteration 007](../../../iteration-007-seed.md).
+
+- **The notice that the audit started again can come twice**, if the core was offline within 24 hours after it (`14113cbd`). The owner's rule speaks of repeated alerts. The Implementer reads that as alerts about events in the home, not notices about the audit.
+- While the archive cannot be reached, damage in the current event audit raises no alert (`d3de856d`).
+- A check of the old audit section that never finishes holds back the restart notice and the write-once copy (`41d4d8ee`).
+- `/readyz` can be too early, see above (`03b2469e`).
+- Three minor ones: a saved push can go out some seconds after its 24 hours, an expired push leaves a small entry in memory, and the notice of automatic arming has no last household check.
+
+## Questions to the owner
+
+1. **Now**: a draft pull request, because the CI runs only for a pull request or on `main`. It starts the checks and deploys nothing.
+2. **With the deployment**: accept the missed limit of 5 seconds (DRIFT-006-02), and confirm that a second notice about the audit does not block the release (`14113cbd`).

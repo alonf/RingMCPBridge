@@ -32,8 +32,8 @@
 
 - **Observed**: Hazard row H8 lets a saved push wait until a newly connected home has stored its inventory. It names no limit. If Ring gives no inventory for a day while the home stays connected, the push would end after its 24 hours without being sent. The released version sends it.
 - **Requirement citation**: FR-013, and the owner's rule that nothing may be lost that the released version delivers.
-- **Resolution**: implementation-refined. A saved push waits at most 5 minutes, counted from the first time it has to wait for that inventory. Then the household as the core holds it decides, as in the released version. At first the 5 minutes were counted from the time the home connected. The code review showed that a quick reconnect does not change that time, so the push did not wait at all. That is corrected in `80d332d`. The push is also offered as soon as the inventory is stored, not only at the next minute.
-- **Class closure**: `push-permission.test.ts` fails if the wait has no end, or if a quick reconnect skips it, and `recovery-batches.test.ts` fails if a stored inventory does not offer the push.
+- **Resolution**: implementation-refined. A saved push waits at most 5 minutes, counted from the first time it has to wait for that inventory. Then the household as the core holds it decides, as in the released version. At first the 5 minutes were counted from the time the home connected. The code review showed that a quick reconnect does not change that time, so the push did not wait at all. That is corrected in `80d332d`. `27cf72d` also ends the wait when the inventory is stored, so the next one gets its own 5 minutes. The push is also offered as soon as the inventory is stored, not only at the next minute.
+- **Class closure**: `push-permission.test.ts` fails if the wait has no end, or if a quick reconnect or an earlier wait lets a push skip it. `recovery-batches.test.ts` fails if a stored inventory does not offer the push or does not end the wait.
 
 ### DRIFT-006-02 — The first step of the audit restart can take longer than 5 seconds
 
