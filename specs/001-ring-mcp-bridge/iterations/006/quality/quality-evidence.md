@@ -39,5 +39,5 @@ Checked on `fb71c90`, on Windows with Node 24.13.0:
 | Types, ESLint, Prettier, dependency rules, published schemas | passed |
 
 - The lock file contains `tar` 8.2.3. Only `ws` and `tar` changed in it, and `ring-client-api` stays at 15.0.0.
-- The two expected failures are the known findings that A01 and iteration 007 cover.
+- The two expected failures are known findings: `a81967df`, which A01 fixes, and `ca9a6025`, which waits for iteration 008.
 - The arm64 image has not been built here. The deployment workflow builds it.

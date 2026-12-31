@@ -50,3 +50,4 @@ export {
   driveUntil,
 } from "./drive-clock.ts";
 export { photoOfSize } from "./synthetic-photo.ts";
+export { releasedPurge, releasedRecord } from "./released-core.ts";
