@@ -10,6 +10,14 @@
 **Approval Ref**: `—`
 **Reviewed By**: Codex, first checkpoint signed off. Round 1 reviewed `f5c9568`, and three read-only checks covered the corrections
 **Reviewed At**: 2026-12-28T01:59:04Z
+**Post-Implementation Verification**: `verified`
+**Verified At**: 2026-12-31T15:02:44Z
+
+`verified` means that runtime evidence is recorded for all five concerns. It does not mean that they are free of defects.
+
+- **Local and simulated only.** The [quality evidence](quality-evidence.md) has the results. The evidence from a real installation is deferred to iteration 006 by the three decisions in the operability row.
+- **33 findings stay open**, and some touch the controls below. Examples are `bbe80d39` and `cfa2c62b` for security, `27d82355` and `460be75e` for errors, and `b3011cfd`, `984ce8b1` and `8b592c58` for retries. The [review](../review.md#not-covered) lists all of them with their place.
+- **Who checked.** Codex read the code and ran no tests. Specrew's controller ran the V03 and H01 tests of the suite and most I01 tests on `aaff365`. Its set leaves out three files of photo tests: `event-media.test.ts`, `media-handoff.test.ts` and `direct-media-size.test.ts`. Only the Implementer ran those, the older versions, the rollback and SQL Server.
 
 <!--
   Concern Review schema (validator-enforced):
@@ -29,11 +37,11 @@
 
 | Concern | Category | Status | Evidence Basis | Runtime Evidence Status | Expected Controls | Blocking | Rationale | Approval |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `security-surface` | `security` | `addressed` | `planning-time-analysis` | `pending-post-implementation` | Recheck account, household, grant, camera, kind and lens before publication. Reject revoked grants, never read history from before the current link, and redact identifiers (K1, K7). Send stills above 1280 pixels only to a service approved for that camera, and keep them out of the agent cache. | `true` | R01 and V03 exercise cross-scope, revoked and shared routes. I01 exercises unapproved services, revoked grants and cache separation. | `—` |
-| `error-handling-expectations` | `robustness` | `addressed` | `planning-time-analysis` | `pending-post-implementation` | Roll back partial scans. Follow every history page. Surface gaps, ambiguous evidence, discarded callbacks and exhausted retries. Never report a failed scan as finished. Distinguish estimate from exact time (K4, K5, K8, K10). Keep proportions when Ring rejects a still size, with one bounded retry. | `true` | R02 and V03 must retain progress and distinguish unsupported history from an empty response. | `—` |
-| `retry-idempotency-requirements` | `resilience` | `addressed` | `planning-time-analysis` | `pending-post-implementation` | Commit identity, outbound work and scan progress in one home outbox transaction, with a stated write order for the separate recording file. Deduplicate events, members and markers. Bound retries (K1, K2, K3, K6). | `true` | V03 repeats callbacks, scans and acknowledgements on both sides of a crash. | `—` |
-| `test-integrity-targets` | `verification` | `addressed` | `planning-time-analysis` | `pending-post-implementation` | D01 must fail on the absent press of a paired doorbell and on the duplicate press. V03 requires exact identity and summary membership for two readers. Each hazard below has a test that fails without its control. | `true` | Independently reproduce SC-002 controls and keep V02 unknowns separate in quality evidence. | `—` |
-| `operational-resilience-concerns` | `operability` | `addressed` | `planning-time-analysis` | `pending-post-implementation` | Exercise lease loss, timer restart, audit integrity, copy lag and old connector behavior. Preserve supported delivery and reject unsupported controls. | `true` | H01 covers local faults. V02 and V03 still need field evidence. The prior deferral does not establish acceptance. | `—` |
+| `security-surface` | `security` | `addressed` | `runtime-evidence` | `recorded` | Recheck account, household, grant, camera, kind and lens before publication. Reject revoked grants, never read history from before the current link, and redact identifiers (K1, K7). Send stills above 1280 pixels only to a service approved for that camera, and keep them out of the agent cache. | `true` | R01 and V03 exercise cross-scope, revoked and shared routes. I01 exercises unapproved services, revoked grants and cache separation. | `—` |
+| `error-handling-expectations` | `robustness` | `addressed` | `runtime-evidence` | `recorded` | Roll back partial scans. Follow every history page. Surface gaps, ambiguous evidence, discarded callbacks and exhausted retries. Never report a failed scan as finished. Distinguish estimate from exact time (K4, K5, K8, K10). Keep proportions when Ring rejects a still size, with one bounded retry. | `true` | R02 and V03 must retain progress and distinguish unsupported history from an empty response. | `—` |
+| `retry-idempotency-requirements` | `resilience` | `addressed` | `runtime-evidence` | `recorded` | Commit identity, outbound work and scan progress in one home outbox transaction, with a stated write order for the separate recording file. Deduplicate events, members and markers. Bound retries (K1, K2, K3, K6). | `true` | V03 repeats callbacks, scans and acknowledgements on both sides of a crash. | `—` |
+| `test-integrity-targets` | `verification` | `addressed` | `runtime-evidence` | `recorded` | D01 must fail on the absent press of a paired doorbell and on the duplicate press. V03 requires exact identity and summary membership for two readers. Each hazard below has a test that fails without its control. | `true` | Independently reproduce SC-002 controls and keep V02 unknowns separate in quality evidence. | `—` |
+| `operational-resilience-concerns` | `operability` | `addressed` | `runtime-evidence` | `recorded` | Exercise lease loss, timer restart, audit integrity, copy lag and old connector behavior. Preserve supported delivery and reject unsupported controls. | `true` | H01 exercised every control in this row locally. Two of its tests fail as known defects, `a81967df` and `ca9a6025`, which go to iteration 006. Field evidence is deferred there by `defer-requirement-sc-002-aac626ab`, `defer-requirement-sc-001-d39f0b75` and `defer-requirement-fr-043-4f15e45d`. | `—` |
 
 ## Lens Activation (Planning Baseline)
 
@@ -196,8 +204,12 @@ Codex reviewed `f662ab3`. It confirmed `65b6e1d5`, keeps `8b592c58` and `e5ea7cc
 
 Codex reviewed `2e890d2`. It confirmed `d890695c`, keeps `8b592c58`, `bda3af2c` and `e5ea7cc4` open and reported six new findings, one of them blocking. The [quality evidence](quality-evidence.md#eleventh-review-of-31-december) lists them. `b78eca44` is fixed, after tests that failed first. The owner accepted what is left of `8b592c58` and `e5ea7cc4`. What is left of `bda3af2c` is the same in `77cf043`. The owner moved the other five to the next iteration and approved a twelfth review, of the known defects and their corrections only.
 
+### Twelfth checkpoint
+
+Codex reviewed `aaff365`, limited to the known defects and their corrections. It confirmed `b78eca44` and reported one new finding, `cd04333f`, which is the same in `77cf043`. On 31 December 2026 the owner typed `stop the review here` and later approved the review sign-off. The [review](../review.md) is the current record.
+
 ## Notes
 
-The computed verdict reflects coverage of the five concerns at planning time only. Codex signed off the design controls and has not approved any code. The three follow-up checks ran outside the Specrew review rounds, so Specrew's own record shows only round 1 with its findings. The owner approved `before-implement` on 28 December 2026.
+The computed verdict `ready` reflects coverage of the five concerns at planning time only. Codex signed off the design controls. It never approved the code: its last verdict is `findings`, and the sign-off rests on the decision of the owner. The three follow-up checks ran outside the Specrew review rounds, so Specrew's own record shows only round 1 with its findings. The owner approved `before-implement` on 28 December 2026.
 
-The Implementer has since recorded local runtime results for all five concerns in the [quality evidence](quality-evidence.md): V03 for recovery and retries, I01 for photos and H01 for operation. The table keeps `pending-post-implementation` until the Reviewer has checked them. No exception is claimed.
+The Implementer has since recorded local runtime results for all five concerns in the [quality evidence](quality-evidence.md): V03 for recovery and retries, I01 for photos and H01 for operation. At closeout the table changed from `pending-post-implementation` to `recorded`, with the limits stated at the top. No exception is claimed.
