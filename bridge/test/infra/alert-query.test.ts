@@ -1,6 +1,7 @@
-// H01 (iteration 005; FR-035, FR-043): what the shipped alert query says about the samples that the
-// core really writes when the audit fails. Azure runs the query. This test reads the query's own
-// `case` list and evaluates it, so a changed condition or order shows here.
+// H01 (iteration 005; FR-035, FR-043) and A01 (iteration 006): what the shipped alert query says
+// about the samples that the core really writes when the audit fails. Azure runs the query. This
+// test reads the query's own conditions and evaluates them, so a changed condition shows here.
+// With TEST_KUSTO_URL set to a local Kusto emulator, that engine must give the same answers.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
@@ -51,7 +52,6 @@ function holds(condition: string, sample: Sample): boolean {
     return condition.split(" or ").some((part) => holds(part, sample));
   if (condition.includes(" and "))
     return condition.split(" and ").every((part) => holds(part, sample));
-  if (condition === "isnull(sampleTime)") return false;
   const parts = /^(.+) (==|<=|<|>) (.+)$/.exec(condition);
   if (!parts) throw new Error(`Unknown condition: ${condition}`);
   const left = operand(parts[1] ?? "", sample);
@@ -61,18 +61,36 @@ function holds(condition: string, sample: Sample): boolean {
   if (parts[2] === "<=") return left <= right;
   return parts[2] === "<" ? left < right : left > right;
 }
-/** The reason of the first case that holds, as KQL's `case` gives it. */
-function reasonFor(sample: Sample): string {
-  const list = /case\(\r?\n([\s\S]*?)\r?\n\s*'healthy'\)/.exec(
-    readFileSync(QUERY_FILE, "utf8"),
-  );
-  if (!list?.[1]) throw new Error("The alert query has no case list.");
-  for (const line of list[1].split(/\r?\n/)) {
-    const entry = /^\s*(.+), '(\w+)',$/.exec(line);
-    if (!entry) throw new Error(`Unknown case: ${line}`);
-    if (holds(entry[1] ?? "", sample)) return entry[2] ?? "";
-  }
-  return "healthy";
+const CONDITION = /^\s*(?:iff\()?(.+), dynamic\(\['(\w+)'\]\)/;
+
+/** Every reason the query gives for a sample. No sample at all is a silent core. */
+function reasonsFor(sample: Sample | undefined): string[] {
+  const query = readFileSync(QUERY_FILE, "utf8");
+  const list =
+    /iff\(\r?\n(.+)\r?\n\s*array_concat\(\r?\n([\s\S]*?)\r?\n\s*coalesce\(extract_all\(@'\(\\d\+\)', tostring\(healthPayload\.audit_restarts\)\)/.exec(
+      query,
+    );
+  if (!list?.[1] || !list[2]) throw new Error("The alert query has no list.");
+  const conditions = [list[1], ...list[2].split(/\r?\n/)].map((line) => {
+    const entry = CONDITION.exec(line);
+    if (!entry?.[1] || !entry[2]) throw new Error(`Unknown line: ${line}`);
+    return { condition: entry[1], reason: entry[2] };
+  });
+  const [silent, ...problems] = conditions;
+  if (!silent) throw new Error("The alert query has no conditions.");
+  const isSilent =
+    sample === undefined
+      ? silent.condition.startsWith("isnull(sampleTime) or ")
+      : holds(silent.condition.replace("isnull(sampleTime) or ", ""), sample);
+  if (isSilent) return [silent.reason];
+  if (!sample) return [];
+  const restarts = String(sample.payload.audit_restarts ?? "").match(/\d+/g);
+  return [
+    ...problems
+      .filter(({ condition }) => holds(condition, sample))
+      .map(({ reason }) => reason),
+    ...(restarts ?? []).map((seq) => `event_audit_restarted_${seq}`),
+  ];
 }
 const HEALTHY: Payload = {
   home_offline_ms: 0,
@@ -81,8 +99,12 @@ const HEALTHY: Payload = {
   audit_mismatch: 0,
   audit_lag_ms: 0,
 };
-const reason = (changes: Payload, ageMs = MINUTE_MS) =>
-  reasonFor({ ageMs, payload: { ...HEALTHY, ...changes } });
+const sampleOf = (changes: Payload, ageMs = MINUTE_MS): Sample => ({
+  ageMs,
+  payload: { ...HEALTHY, ...changes },
+});
+const reasons = (changes: Payload, ageMs?: number) =>
+  reasonsFor(sampleOf(changes, ageMs));
 
 async function auditedCore(archive: AuditArchive) {
   const clock = new FakeClock(NOW);
@@ -101,7 +123,7 @@ async function auditedCore(archive: AuditArchive) {
   const monitor = new AuditMonitor(db, clock, archive);
   const observed = async () => {
     await monitor.run();
-    return reason(monitor.sample());
+    return reasons(monitor.sample());
   };
   const stop = async () => {
     await monitor.stop();
@@ -123,14 +145,14 @@ describe("the alert on the core's own audit samples", () => {
       );
     try {
       await core.append();
-      expect(await core.observed()).toBe("healthy");
+      expect(await core.observed()).toEqual([]);
       await setResult("forged");
       await core.clock.advance(24 * HOUR_MS);
-      expect(await core.observed()).toBe("audit_chain_mismatch");
+      expect(await core.observed()).toEqual(["audit_chain_mismatch"]);
       await core.clock.advance(MINUTE_MS);
-      expect(await core.observed()).toBe("audit_chain_mismatch");
+      expect(await core.observed()).toEqual(["audit_chain_mismatch"]);
       await setResult("outcome");
-      expect(await core.observed()).toBe("healthy");
+      expect(await core.observed()).toEqual([]);
     } finally {
       await core.stop();
     }
@@ -147,40 +169,133 @@ describe("the alert on the core's own audit samples", () => {
     try {
       await core.append();
       await core.clock.advance(HOUR_MS);
-      expect(await core.observed()).toBe("healthy");
+      expect(await core.observed()).toEqual([]);
       await core.clock.advance(1);
-      expect(await core.observed()).toBe("audit_copy_lag");
+      expect(await core.observed()).toEqual(["audit_copy_lag"]);
       isOffline = false;
-      expect(await core.observed()).toBe("healthy");
+      expect(await core.observed()).toEqual([]);
     } finally {
       await core.stop();
     }
   });
 });
 
+const RING_OR_HOME: readonly (readonly [string, Payload])[] = [
+  ["home_offline", { home_offline_ms: 11 * MINUTE_MS }],
+  ["backlog_delayed", { backlog_age_ms: 5 * MINUTE_MS + 1 }],
+  ["ring_session_lost", { ring_session: "lost" }],
+];
+const AUDIT: readonly (readonly [string, Payload])[] = [
+  ["audit_chain_mismatch", { audit_mismatch: 1 }],
+  ["audit_copy_gap", { audit_copy_gap: 1 }],
+  ["audit_copy_lag", { audit_lag_ms: HOUR_MS + 1 }],
+  ["event_audit_restarted_12", { audit_restarts: "seq_12" }],
+];
+const PROBLEMS = [...RING_OR_HOME, ...AUDIT];
+
 describe("the alert on one problem", () => {
-  it.each([
-    ["home_offline", { home_offline_ms: 11 * MINUTE_MS }],
-    ["backlog_delayed", { backlog_age_ms: 5 * MINUTE_MS + 1 }],
-    ["ring_session_lost", { ring_session: "lost" }],
-    ["healthy", { home_offline_ms: 8 * MINUTE_MS }],
-    ["healthy", {}],
-  ])("is %s for %j", (expected, changes) => {
-    expect(reason(changes)).toBe(expected);
+  it.each(PROBLEMS)("is %s alone", (expected, changes) => {
+    expect(reasons(changes)).toEqual([expected]);
   });
 
-  it("is a missing heartbeat when the last sample is 10 minutes old, whatever it said", () => {
-    expect(reason({}, 10 * MINUTE_MS)).toBe("core_heartbeat_missing");
+  it("is silent for a healthy core and for a short time offline", () => {
+    expect(reasons({})).toEqual([]);
+    expect(reasons({ home_offline_ms: 8 * MINUTE_MS })).toEqual([]);
+  });
+
+  it("is only a missing heartbeat when the last sample is 10 minutes old, whatever it said", () => {
+    const everything = Object.assign(
+      {},
+      ...PROBLEMS.map(([, c]) => c),
+    ) as Payload;
+    expect(reasons(everything, 10 * MINUTE_MS)).toEqual([
+      "core_heartbeat_missing",
+    ]);
+  });
+
+  it("is a missing heartbeat when there is no sample at all", () => {
+    expect(reasonsFor(undefined)).toEqual(["core_heartbeat_missing"]);
   });
 });
 
-// Finding a81967df, left for the next iteration. When it is fixed, this test starts to pass and
-// `fails` reports that: turn it into a plain test then.
-it.fails("names a second problem while the first one is active", () => {
-  const both = reason({
-    home_offline_ms: 11 * MINUTE_MS,
-    ring_session: "lost",
+describe("the alert on several problems (a81967df)", () => {
+  const pairs = PROBLEMS.flatMap((first, i) =>
+    PROBLEMS.slice(i + 1).map((second) => [first, second] as const),
+  );
+  it.each(pairs)("names both %j and %j", (first, second) => {
+    expect(reasons({ ...first[1], ...second[1] })).toEqual([
+      first[0],
+      second[0],
+    ]);
   });
-  expect(both).toContain("home_offline");
-  expect(both).toContain("ring_session_lost");
+
+  it("ends one while the other stays", () => {
+    const lost = { ring_session: "lost" };
+    expect(reasons({ ...lost, audit_mismatch: 1 })).toHaveLength(2);
+    expect(reasons(lost)).toEqual(["ring_session_lost"]);
+  });
+
+  it("names every restart of the event audit", () => {
+    expect(reasons({ audit_restarts: "seq_12_15" })).toEqual([
+      "event_audit_restarted_12",
+      "event_audit_restarted_15",
+    ]);
+  });
+});
+
+const KUSTO_URL = process.env.TEST_KUSTO_URL;
+const RESOURCE = "/subscriptions/test/sites/core";
+describe.skipIf(KUSTO_URL === undefined)("the query on a real engine", () => {
+  /** Runs the shipped query over log lines like those App Service stores. */
+  async function run(samples: readonly Sample[]): Promise<string[]> {
+    const rows = samples.map(({ ageMs, payload }) => {
+      const at = new Date(NOW - ageMs).toISOString();
+      const line = `${at} ${JSON.stringify({ ts: at, event: "bridge_health_sample", ...payload })}`;
+      return `datetime(${at}), '${RESOURCE}', '${line}'`;
+    });
+    const table = `let AppServiceConsoleLogs = datatable(TimeGenerated:datetime, _ResourceId:string, ResultDescription:string)[${rows.join(",\n")}];\n`;
+    const query = readFileSync(QUERY_FILE, "utf8")
+      .replace("__APP_RESOURCE_ID__", RESOURCE)
+      .replaceAll(
+        "ago(10m)",
+        `(datetime(${new Date(NOW).toISOString()}) - 10m)`,
+      );
+    const response = await fetch(`${KUSTO_URL ?? ""}/v1/rest/query`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ db: "NetDefaultDB", csl: table + query }),
+    });
+    const text = await response.text();
+    if (!response.ok) throw new Error(text);
+    const { Tables: tables } = JSON.parse(text) as Record<
+      string,
+      readonly Record<string, readonly (readonly string[])[]>[]
+    >;
+    return (tables?.[0]?.Rows ?? []).map(([reason]) => String(reason));
+  }
+
+  it("gives the same reasons as this test's own reading", async () => {
+    const changes = PROBLEMS.flatMap(([, first]) =>
+      PROBLEMS.map(([, second]) => ({ ...first, ...second })),
+    );
+    const samples = [
+      ...changes.map((change) => sampleOf(change)),
+      sampleOf({}),
+      sampleOf({ home_offline_ms: 8 * MINUTE_MS }),
+      sampleOf({ audit_restarts: "seq_12_15" }),
+      sampleOf({ ring_session: "lost" }, 10 * MINUTE_MS),
+    ];
+    for (const sample of samples)
+      expect((await run([sample])).sort()).toEqual(reasonsFor(sample).sort());
+    expect(await run([])).toEqual(reasonsFor(undefined));
+  });
+
+  it("reads only the newest sample", async () => {
+    expect(
+      await run([
+        sampleOf({ ring_session: "lost" }, 3 * MINUTE_MS),
+        sampleOf({}),
+      ]),
+    ).toEqual([]);
+  });
 });

@@ -312,9 +312,10 @@ All figures are agent-derived from list prices for Israel Central, read on 2026-
 | App Service B1 (Linux) | $14.45 | 2026-10-26 | Iteration 001, first deploy |
 | Azure SQL Database Basic | $6.46 | 2026-10-25 | Iteration 001 |
 | Log alert rule (out-of-band alerts) | $1.50 | 2026-10-26 | Iteration 002 |
+| One alert for each problem: $0.15 for each further problem that is reported | $0 to $1.20 | 2026-12-31 | Iteration 006, once deployed |
 | Blob storage, including the write-once copy | under $1 | 2026-10-25 | Iteration 001 (media from 003, write-once from 004) |
 | Key Vault operations, and the alert SMS | cents | 2026-10-26 | Key Vault from iteration 001, SMS from iteration 002 |
-| **Total** | **about $21.50 in iteration 001, about $23 from iteration 002** | | Under the $30 ceiling (SC-011) |
+| **Total** | **about $21.50 in iteration 001, about $23 from iteration 002, at most about $24.20 from iteration 006** | | Under the $30 ceiling (SC-011) |
 
 Not priced: the reused container registry, a private `ghcr.io` package, and Log Analytics ingestion, which is expected to stay within the free allowance at this volume (agent estimate). For other owners, a registry (for example ACR Basic, about $5 a month, agent-derived, read 2026-10-26) is decided in iteration 004 (research PT-17).
 

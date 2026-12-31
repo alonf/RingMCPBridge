@@ -1,3 +1,5 @@
+// One row for each active problem. A log alert keeps its own state for each reason, so a problem
+// never hides another one. A silent core says nothing about the rest: then only that is reported.
 union isfuzzy=true (datatable(TimeGenerated:datetime, _ResourceId:string, ResultDescription:string)[]), AppServiceConsoleLogs
 | where _ResourceId =~ '__APP_RESOURCE_ID__'
 | where ResultDescription contains '"bridge_health_sample"'
@@ -5,15 +7,16 @@ union isfuzzy=true (datatable(TimeGenerated:datetime, _ResourceId:string, Result
 | where healthPayload.event == 'bridge_health_sample'
 | extend sampleTime = todatetime(healthPayload.ts)
 | summarize arg_max(sampleTime, healthPayload)
-| extend reason = case(
-    isnull(sampleTime) or sampleTime <= ago(10m), 'core_heartbeat_missing',
-    tolong(healthPayload.home_offline_ms) > 0 and sampleTime - tolong(healthPayload.home_offline_ms) * 1ms < ago(10m), 'home_offline',
-    tolong(healthPayload.backlog_age_ms) > 300000, 'backlog_delayed',
-    tostring(healthPayload.ring_session) == 'lost', 'ring_session_lost',
-    tolong(healthPayload.audit_mismatch) == 1 and tolong(healthPayload.audit_copy_gap) == 1, 'audit_chain_mismatch_and_audit_copy_gap',
-    tolong(healthPayload.audit_mismatch) == 1, 'audit_chain_mismatch',
-    tolong(healthPayload.audit_copy_gap) == 1, 'audit_copy_gap',
-    tolong(healthPayload.audit_lag_ms) > 3600000, 'audit_copy_lag',
-    'healthy')
-| where reason != 'healthy'
-| project reason
+| extend reasons = iff(
+    isnull(sampleTime) or sampleTime <= ago(10m), dynamic(['core_heartbeat_missing']),
+    array_concat(
+        iff(tolong(healthPayload.home_offline_ms) > 0 and sampleTime - tolong(healthPayload.home_offline_ms) * 1ms < ago(10m), dynamic(['home_offline']), dynamic([])),
+        iff(tolong(healthPayload.backlog_age_ms) > 300000, dynamic(['backlog_delayed']), dynamic([])),
+        iff(tostring(healthPayload.ring_session) == 'lost', dynamic(['ring_session_lost']), dynamic([])),
+        iff(tolong(healthPayload.audit_mismatch) == 1, dynamic(['audit_chain_mismatch']), dynamic([])),
+        iff(tolong(healthPayload.audit_copy_gap) == 1, dynamic(['audit_copy_gap']), dynamic([])),
+        iff(tolong(healthPayload.audit_lag_ms) > 3600000, dynamic(['audit_copy_lag']), dynamic([])),
+        coalesce(extract_all(@'(\d+)', tostring(healthPayload.audit_restarts)), dynamic([]))))
+| mv-expand reason = reasons to typeof(string)
+| where isnotempty(reason)
+| project reason = iff(reason matches regex @'^\d+$', strcat('event_audit_restarted_', reason), reason)

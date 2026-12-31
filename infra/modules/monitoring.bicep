@@ -57,7 +57,8 @@ resource contacts 'Microsoft.Insights/actionGroups@2023-01-01' = {
   }
 }
 
-// summarize without a grouping key returns one row even when the core is silent.
+// summarize without a grouping key returns one row even when the core is silent. The reason is a
+// dimension, so each problem has its own alert and its own recovery.
 var healthQuery = replace(loadTextContent('bridge-health.kql'), '__APP_RESOURCE_ID__', appResourceId)
 resource healthAlert 'Microsoft.Insights/scheduledQueryRules@2023-12-01' = {
   name: '${namePrefix}-bridge-health'
@@ -65,7 +66,7 @@ resource healthAlert 'Microsoft.Insights/scheduledQueryRules@2023-12-01' = {
   kind: 'LogAlert'
   properties: {
     displayName: 'Ring bridge health'
-    description: 'Core heartbeat missing, home offline, event backlog delayed, or Ring sign-in lost.'
+    description: 'The reason names the problem: core heartbeat missing, home offline, event backlog delayed, Ring sign-in lost, or a problem with the audit. For event_audit_restarted: the event audit started again after an older version ran. If you did not go back to an older version, check the security audit on the admin page.'
     severity: 2
     enabled: true
     evaluationFrequency: 'PT5M'
@@ -80,6 +81,7 @@ resource healthAlert 'Microsoft.Insights/scheduledQueryRules@2023-12-01' = {
           timeAggregation: 'Count'
           operator: 'GreaterThan'
           threshold: 0
+          dimensions: [{ name: 'reason', operator: 'Include', values: ['*'] }]
           failingPeriods: { numberOfEvaluationPeriods: 1, minFailingPeriodsToAlert: 1 }
         }
       ]

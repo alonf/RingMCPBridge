@@ -147,13 +147,17 @@ The core keeps an independent hash chain per retention class. Previously stored 
 
 For hybrid operation verify that the health rule receives `audit_mismatch`, `audit_lag_ms` and, when an unconfirmed copy expires, `audit_copy_gap`. A mismatch, a gap or a delay over one hour triggers the existing out-of-band rule. For a mismatch preserve both copies and stop relying on the affected history until independently reconciled. For lag, check managed identity access, storage reachability and policy configuration. The copier retries a matching prefix automatically. Never clear the cursor, overwrite the blob or remove a retention policy to quiet an alert.
 
+Each active problem has its own alert, named by its `reason`, and each one ends on its own. When the core is silent, only `core_heartbeat_missing` is reported, because nothing is known about the rest.
+
+The alert `event_audit_restarted_<number>` appears for 24 hours after an older version of the core ran on this database and the newer version took over again. The number is the entry in the security history on `/admin#activity`. If you did not go back to an older version, treat it as a possible change to the database. The entry `event_audit_checked` then gives the result of the check of the older part. The result `mismatch` also raises `audit_chain_mismatch`.
+
 ### Acknowledge a gap in audit copies
 
 Hybrid retention still expires control and media records after 90 days and security and configuration records after one year. Starting with core migration 26, each affected chain retains the highest expired sequence without a confirmed archive copy. This warning survives a restart and successful transfers of newer entries. It does not establish that the archive lost bytes, since a write may have succeeded without an acknowledgment. Inspect the archive, record the affected range and reconciliation outcome in the incident record, and restore healthy shipping before acknowledging. Historical gaps before migration 26 require separate investigation.
 
 With migration 27, the copier records the confirmed byte count and day with its cursor. If expiry removes an unconfirmed part of a day, it checks the actual length of that day’s blob and saves the offset adjustment before the next append. Retries and integrity checks use the same position. The retention periods and original hashed entries stay unchanged. The copier still reports a mismatch if the blob is shorter than its recorded confirmed prefix or retained bytes differ. Upgrading cannot establish a confirmed byte count for an earlier copy without this metadata.
 
-For the combined alert reason `audit_chain_mismatch_and_audit_copy_gap`, investigate both conditions. Preserve the evidence for the integrity check before handling the gap. Acknowledging the gap does not reset the saved offset.
+When the alerts `audit_chain_mismatch` and `audit_copy_gap` are active together, investigate both. Preserve the evidence for the integrity check before handling the gap. Acknowledging the gap does not reset the saved offset.
 
 An authorized database operator can inspect the outstanding markers with the following query.
 
