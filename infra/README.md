@@ -61,7 +61,13 @@ After an upgrade, check `/readyz`, then call authenticated `get_health`. Wait fo
 gh workflow run deploy.yml --ref $branch -f action=deploy -f image_tag='<previous-full-SHA>'
 ```
 
-**After rolling back from the first release with an event audit chain (iteration 005), do not upgrade to that same build again.** The older core adds events without continuing the chain. The newer one then reports a broken chain, and about a month later it stops deleting old events. Wait for a build that names the fix for `0baf86ad`. The [evidence](../specs/001-ring-mcp-bridge/iterations/005/quality/quality-evidence.md#going-back-to-the-released-version) has the details.
+**Upgrading again after going back** to the release of 2 December 2026 (`77cf043`) needs a build of iteration 006 or later. An iteration 005 build would report a broken event audit chain. Stop the older core first, so that none of its writes ends after the newer one has started:
+
+1. Stop the app with `az webapp stop --name <app-service-name> --resource-group <resource-group>` and wait one minute.
+2. Run the Deploy workflow with **deploy**. As soon as its step "Deploy the Bicep and the core's image" has finished, start the app with `az webapp start` and the same names. The smoke test waits up to 10 minutes for it.
+3. Read the security history on `/admin#activity`. It must show `event_audit_restarted`, and about a minute later `event_audit_checked` with the result `checked`. The alert `event_audit_restarted_<number>` comes once and is expected.
+
+While the app is stopped, Azure answers Ring's callbacks with 403, and Ring does not send those again. A home of iteration 005 or later finds such a press in Ring's history and reports it late. The older home does not do that for a camera with official access. Choose a quiet time and keep the stop short.
 
 Wait for smoke to pass and rerun the home updater. Database recovery is a separate operation.
 

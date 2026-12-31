@@ -1,0 +1,125 @@
+# Deployment Report: Iteration 006
+
+**Status**: draft for the owner. Measured on `821c30a`, 31 December 2026. It will be brought up to date after the code review and will then name the one commit to deploy.
+**Version in use**: `77cf043`, the release of 2 December 2026. It is also the image to go back to.
+**Nothing has been deployed.** All results come from test data on one PC. Azure was not touched.
+
+## In short
+
+- **The released version still works after the upgrade.** The new database works with the released core, also after an upgrade that stopped half-way.
+- **The upgrade itself cannot be undone.** Migrations only go forward. Going back changes the program, not the data.
+- **The new version is about as fast as the released one**, on fast and on slow storage.
+- **The first start can fail once on very slow storage.** In the test it recovered with the second start.
+- **Cost**: about $23 a month as now, at most about $24.20. These figures are derived from list prices, not from a bill.
+
+## How it was tested
+
+The real core and the real home connector of both versions ran in real time against SQL Server 2022, with a simulated Ring cloud and a simulated webhook receiver.
+
+| Setup | Data | Storage |
+| --- | --- | --- |
+| Fast | 20,000 events and audit entries, 72 MB | In memory |
+| Slow | 50,000 events and audit entries over 30 days, 72 MB | 20 reads and 20 writes per second, 1 CPU, 2 GB |
+| Slowest | The same | 5 reads and 5 writes per second |
+
+Microsoft gives 1 to 4 operations per second for each DTU. The database has 5 DTU, so 5 to 20. **The slow setups are not Azure.** The number of events is an assumption, not the owner's real count.
+
+## Migrations
+
+There are 13 migrations, from schema 18 to 31. Each statement may take 15 seconds.
+
+| Storage | Cache | All 13 | Longest (28, an index on `event`) |
+| --- | --- | --- | --- |
+| Fast | warm | 0.6 to 0.8 s | 0.1 s |
+| Slow | warm | 1.6 s | 0.2 s |
+| Slow | empty | 9.4 to 9.8 s, 3 runs | 7.6 to 7.9 s |
+| Slowest | empty | **the first start failed after about a minute** | over 15 s |
+
+After the failure on the slowest storage, migration 28 was rolled back completely and the database stood at schema 27. The second start finished the rest in 7 seconds, because the data was then in the cache. The slowest press after that took 3.6 seconds. The core ends itself after such a failure, and App Service is expected to start it again. That was not tested on Azure.
+
+App Service allows 230 seconds for a start by default. The template does not change that.
+
+## Speed
+
+Time from a press at the simulated Ring until its webhook arrives, in milliseconds:
+
+| Storage | Released, median / 95% | New, median / 95% |
+| --- | --- | --- |
+| Fast | 120 / 257 | 105 / 115 |
+| Slow | 119 / 592 | 105 / 204 |
+| Slowest, two runs each | 310 / 351 and 305 / 334 | 316 / 493 and 317 / 543 |
+
+A page of 50 events took 180 ms with the released version and 154 ms with the new one on slow storage. On the slowest storage it took 364 to 369 ms and 360 to 388 ms. With 20 to 30 presses in each run, small differences mean nothing.
+
+**One slow press after a cold start, in both versions.** When the cache is empty, SQL Server reads the whole `event` table once to create its statistics. Events wait during that time. The released version delayed one press by 28.1 seconds. The new version did so too, twice, in the case of an upgrade after going back (28.5 seconds each). In a direct upgrade its slowest press took 0.6 seconds, because the migration has already read the table. No press was lost or sent twice. This is not worse than today, so it was not changed. It goes to the list for the next iteration.
+
+## Both orders, going back and upgrading again
+
+The same steps ran on the fast and on the slow database, with 20 presses in each step.
+
+| Step | Core | Home | Result |
+| --- | --- | --- | --- |
+| 1 | released | released | all 20 arrived |
+| 2 | **new** | released | all 20 arrived, no audit problem |
+| 3 | **new** | **new** | all 20 arrived. With the link cut for 130 seconds, the notices "home offline" and "home back" arrived too. A press during the cut was stored late |
+| 4 | released | **new** | all 20 arrived, old entries were deleted as usual |
+| 5 | released | released | the same |
+| 6 | **new** | released | all 20 arrived. The audit started again, and its old part was `checked` |
+| 7 | **new** | **new** | all 20 arrived, no second restart |
+
+No press arrived twice in any step.
+
+- **A saved push** survived going back. It was the summary of the press during the cut, which the receiver had not answered. The released core left it alone, and the new core sent it once after the second upgrade.
+- **An upgrade that stopped at schema 27**: the released core worked on it, with 10 of 10 presses. The next upgrade then finished normally.
+- **Restart of the audit after going back**: the first step took 0.1 s with a warm and 0.6 to 0.8 s with an empty cache on slow storage, for 200 to 20,000 entries. When SQL Server also had to create its first statistics, it took **4.9 and 5.4 seconds**. The second value is over the limit of 5 seconds from the hazard review. Events wait at home during this step and are not lost.
+- **Automated tests with mixed versions**: new core with the released home, 22 passed. Released core with the new home, 48 passed and 2 failed. The two failures are intended differences, known since iteration 005: the new home no longer sends a press again when Ring repeats it, and the released core does not show the estimated time of a recovered press as a separate field.
+
+**Handover between two cores.** The new core started while the released one was still serving. It ran its migrations, but it did not serve until the released core had ended and given up the lease. The audit was not disturbed. If a core is killed without a clean stop, the next one waits up to about 46 seconds. The home keeps events during that time.
+
+## Steps
+
+Each step needs the owner's approval of the deployment first.
+
+1. The CI passes on the final commit, and Codex has reviewed that commit.
+2. Run the Deploy workflow with **preview** and read the list of changes. Expected are the new image, two write-once containers for the audit copies with a deletion rule, and the changed alert.
+3. Run it with **deploy**. The core changes first. The home stays on the released version.
+4. Check the core, see below.
+5. Update the home connector to the same commit with `infra/home/update-home-connector.ps1`. The switches for arming, disarming and lights stay off.
+6. Check again, with one real press.
+
+**Is the new core really running?** The smoke test alone does not prove it, because the old core answers it too. `get_health` does not help either: both versions report `0.1.0`. The proof is in the core's log: `core_lease_acquired` after the deployment, and then a `bridge_health_sample` that contains `audit_mismatch`. The released core never writes that field.
+
+## When to stop and go back
+
+| Sign | Limit | Action |
+| --- | --- | --- |
+| The new core does not start | One failed start is acceptable. After 10 minutes or a third failed start | Go back |
+| No `core_lease_acquired` | 5 minutes after `bridge_started` | Go back |
+| The home is not connected | 5 minutes after the lease | Go back |
+| A test press does not arrive, or takes over 10 seconds | Twice in a row | Go back |
+| A press arrives twice | Once, except for the rare repeated callback that the owner accepted on 31 December | Go back |
+| `audit_mismatch` is 1 after the first upgrade | Once | Do not update the home. Keep the data and find the cause first |
+
+## The way back
+
+Run the Deploy workflow with **deploy** and `image_tag` set to the full SHA of `77cf043`. The workflow first checks that the image is still in the registry. That was not checked for this report, because reading the registry is not authorized. **Check it before step 3.**
+
+- Turn the controls off first, if they were turned on. Then set the home back too, with the same tag.
+- The template of the new version stays in use with the old image. The web app's own template did not change since `77cf043`. The new alert stays quiet about the audit when the released core sends no audit values.
+- The two write-once containers and their contents stay. Their retention rules protect the copies, but they are not locked, so the owner can still remove them.
+- **Photos and clips**: the released home does not find them for official-camera events that the new version recorded. After the next upgrade they are found again.
+- The released version does not recover lost presses of a camera with official access.
+
+**After a failed migration**: wait for the second start. If that fails too, go back. The released core works on every schema state that was tested, 27 and 31.
+
+**Upgrading again after going back**: the released core must be stopped first. The steps are in [infra/README.md](../../../../../infra/README.md). While it is stopped, Azure answers Ring with 403, and Ring does not send such a callback again. The new home finds the press in Ring's history and reports it late. The released home does not do that for a camera with official access.
+
+## What this report does not prove
+
+- How long the migrations take on the real Azure database, and what App Service does after a failed start.
+- How the real Ring service behaves. The time until a press reaches Dot needs a real press after the deployment (V02).
+- Alerts by email and SMS. They are part of V02.
+
+## Next question to the owner
+
+The CI runs only for a pull request or on `main`. After the code review the owner is asked to allow a draft pull request. It starts the checks and deploys nothing.

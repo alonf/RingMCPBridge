@@ -1,7 +1,7 @@
 schema: "v1"
 feature: "001-ring-mcp-bridge"
 iteration: "006"
-updated_at: "2026-12-31T20:13:11Z"
+updated_at: "2026-12-31T21:36:16Z"
 tasks:
   P01:
     title: "Define the restart of the audit chain, the check for actual effort and the test set of Specrew's own run"
@@ -41,9 +41,9 @@ tasks:
     blocked_reason: ""
   V01:
     title: "Prepare the deployment: migrations on a filled database, speed on slow storage, both version orders, steps, way back with its photo limit, and stop conditions"
-    status: "pending"
-    started_at: ""
-    completed_at: ""
+    status: "done"
+    started_at: "2026-12-31T20:13:11Z"
+    completed_at: "2026-12-31T21:36:16Z"
     blocked_reason: ""
   V02:
     title: "After an approved deployment, collect the field evidence with the owner"

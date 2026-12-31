@@ -104,3 +104,12 @@ Checked on `fb71c90`, on Windows with Node 24.13.0:
 - All 164 test files passed with SQL Server and Azurite: 2600 tests passed, 25 were skipped, and the known defect `ca9a6025` failed as expected.
 - Coverage is 95.78% of lines and 89.03% of branches.
 - SQL Server kept its data in memory. The run was split into three parallel parts whose coverage was merged.
+
+### V01: rehearsal of the deployment, on `821c30a`
+
+- The results, steps, stop limits and the way back are in the [deployment report](deployment-report.md). It is brought up to date after RW.
+- H3 and H10: going back and upgrading again ran on one filled database, with fast and with slow storage. The handover between two cores, a saved push and an upgrade that stopped at schema 27 ran separately.
+- **A limit was missed.** H10 allows 5 seconds for the first step of the restart on slow storage. It took 0.6 to 0.8 seconds with an empty cache, but 4.9 and 5.4 seconds when SQL Server also had to create its first statistics.
+- **Migration 28 can fail once.** At 5 operations per second with an empty cache it passed the 15 seconds for a statement. The second start finished it.
+- **One slow press after a cold start** took 28 seconds, in the released version too. It goes to the seed of iteration 007.
+- `infra/README.md` now has the steps for upgrading again after going back.
