@@ -150,6 +150,13 @@
 - **Resolution**: All eight forms are fixed. Seven had a test that failed first. The comparison below found the extra read, and its test followed. The [evidence](quality/quality-evidence.md#tenth-review-of-30-december) lists all findings. The wrong statements are corrected, and the missing report goes to the next iteration as `5248c61c`. The owner approved 112 points and an eleventh review under the same rule on 30 December 2026.
 - **Class closure**: The home now records a callback that a rule drops, and keeps the earlier rules with their times. A change of a camera's own rules ends the reread in the same transaction that saves the rules. A new random comparison with `77cf043` changes rules, pairings and account links over time, for a paired and an unpaired camera. It finds 420 silenced presses that came back in the reviewed version and none in the [corrected one](quality/quality-evidence.md#the-four-corrections-after-the-tenth-review). It is not in the repository, because it needs both versions.
 
+### DRIFT-005-17 — A camera that no read had finished was treated as one whose rules never changed
+
+- **Observed**: Codex reported on `2e890d2` that an extra read could tell a silenced press of an unpaired camera whose rule had dropped everything since tracking began. The home skips such a camera, so it has no place in the history, and the check for changed rules looked only at cameras with one. While checking the correction, the Implementer found a second form: after the camera's first finished read, later reads went back to the time when the rule still held.
+- **Requirement citation**: FR-008, FR-013, FR-036, FR-042, SC-002.
+- **Resolution**: Both forms are fixed, each after a test that failed first. The [evidence](quality/quality-evidence.md#eleventh-review-of-31-december) lists all findings. The owner approved 113 points and a twelfth review on 31 December 2026.
+- **Class closure**: Without a finished regular read of a camera, no extra read tells anything of it, and later reads go back no further than that first read. `77cf043` has no such reads, so nothing it tells is lost. The random comparison missed this because its Ring gave the history of a camera that the real adapter skips. A second one now skips it too. It finds 21 silenced presses that came back in the reviewed version and none in the corrected one.
+
 ### Resolution Strategies (Unused)
 
 The following resolution strategies remain available if drift is detected later in execution:

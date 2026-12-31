@@ -192,6 +192,10 @@ Codex reviewed `9b8cf79`. It confirmed `ebb41b03`, `86bc21f8` and `99f4d458`, ke
 
 Codex reviewed `f662ab3`. It confirmed `65b6e1d5`, keeps `8b592c58` and `e5ea7cc4` open and reported four new findings, two of them blocking. The [quality evidence](quality-evidence.md#tenth-review-of-30-december) lists them. `8b592c58`, `d890695c`, `bda3af2c` and `e5ea7cc4` are fixed, each after a test that failed first. The owner moved `5248c61c` and `ddae6faf` to the next iteration. An eleventh review follows under the same rule. The text of K16 is corrected: the home does not report a damaged entry that stays, because the retry no longer needs it.
 
+### Eleventh checkpoint
+
+Codex reviewed `2e890d2`. It confirmed `d890695c`, keeps `8b592c58`, `bda3af2c` and `e5ea7cc4` open and reported six new findings, one of them blocking. The [quality evidence](quality-evidence.md#eleventh-review-of-31-december) lists them. `b78eca44` is fixed, after tests that failed first. The owner accepted what is left of `8b592c58` and `e5ea7cc4`. What is left of `bda3af2c` is the same in `77cf043`. The owner moved the other five to the next iteration and approved a twelfth review, of the known defects and their corrections only.
+
 ## Notes
 
 The computed verdict reflects coverage of the five concerns at planning time only. Codex signed off the design controls and has not approved any code. The three follow-up checks ran outside the Specrew review rounds, so Specrew's own record shows only round 1 with its findings. The owner approved `before-implement` on 28 December 2026.

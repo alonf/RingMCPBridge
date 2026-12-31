@@ -934,3 +934,20 @@ The question was: "Do you accept this rare double announcement as a known limit 
 - **The limit**: the callback of a press at a paired doorbell is lost, and the official history tells the press late. Within about an hour the pairing is removed from the home's settings and the home is restarted. The community history then tells the press again. `77cf043` tells it once.
 - **How often**: once in 8,320 simulated presses.
 - **Why it is accepted**: the owner's rule counts a new duplicate as blocking, so it needed this decision. It takes a change of the settings by the owner. The two histories share no ID, and matching by time could hide a real second press.
+
+## Iteration 005 raised to 113 points, with a twelfth review of the known defects only
+
+Alon, 2026-12-31, in the Claude session:
+
+> 1. yes
+> 2. Yes
+> 3. Yes
+> 4. Yes, but ask the reviewer just to review the known bugs and fixes, not to look for new issues, unless something is totaly broken
+
+The four points were: fix `b78eca44` now, 113 points in total; accept what remains of `8b592c58` and `e5ea7cc4` as known limits; move the other five findings to iteration 006 and correct the two-day statement in the documents now; run one more Codex review on the final commit. The question ended with "still with no deployment".
+
+- **Fixed now**: `b78eca44`.
+- **Accepted limit `8b592c58`**: one press can be told twice when a database write fails just as the home starts without a pairing, the home stops within a minute after it told a press, and the pairing is then restored.
+- **Accepted limit `e5ea7cc4`**: a push that comes more than 15 minutes after its press can find the press already told as a late event.
+- **Next iteration**: `0659312b`, `acff91f5`, `70296b43`, `10b442a3` and `4408593e`.
+- **Scope of the review**: the known defects and their corrections. A new problem counts only if something is completely broken.

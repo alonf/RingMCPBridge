@@ -3,7 +3,7 @@
 **Schema**: v1
 **Spec**: [../../spec.md](../../spec.md)
 **Status**: executing
-**Capacity**: 112/112 story_points
+**Capacity**: 113/113 story_points
 **Started**: 2026-12-27
 **Completed**:
 
@@ -47,7 +47,9 @@ The [16 December test](../004/quality/quality-evidence.md) recovered six LOW row
 
 **Increase to 112** — The tenth review confirmed `65b6e1d5`, found `8b592c58` and `e5ea7cc4` incomplete and reported four new findings. The owner chose to complete these two and to fix the two new findings that bring back a silenced press. RW needs 58 points instead of 54. The other two go to the next iteration. The owner approved 112 points and an eleventh Codex review under the same rule on 30 December 2026.
 
-**Order** — I01 starts only after V03 passes locally. If recovery needs more points, the owner chose on 28 December 2026 to extend iteration 005 and keep the image work in it. The owner approved 57, later 66, then 77, 83, 89, 95, 98, 104, 108 and 112. Report a new total to the owner before going above it. Never cut recovery, resilience or review to make room. Draft PR #2 is an input to I01. It is not merged as is.
+**Increase to 113** — The eleventh review confirmed `d890695c` and reported six new findings, one of them blocking. The owner chose to fix that one, `b78eca44`, accepted what is left of `8b592c58` and `e5ea7cc4`, and moved the other five to the next iteration. RW needs 59 points instead of 58. The owner approved 113 points and a twelfth Codex review, limited to the known defects and their corrections, on 31 December 2026.
+
+**Order** — I01 starts only after V03 passes locally. If recovery needs more points, the owner chose on 28 December 2026 to extend iteration 005 and keep the image work in it. The owner approved 57, later 66, then 77, 83, 89, 95, 98, 104, 108, 112 and 113. Report a new total to the owner before going above it. Never cut recovery, resilience or review to make room. Draft PR #2 is an input to I01. It is not merged as is.
 
 ## Tasks
 
@@ -63,17 +65,17 @@ The [16 December test](../004/quality/quality-evidence.md) recovered six LOW row
 | H01 | Verify lease, timer, audit, alert and mixed-version controls under fault injection | FR-012, FR-035, FR-042, FR-043, FR-044, FR-045, FR-046 | US2, US6 | 5 | Implementer | bridge/test/** | done | Claude | — | — |
 | V02 | Reconcile eligible events, client receipts, processing, email and clock evidence | FR-010, FR-014, FR-042, FR-043, SC-001, SC-003, SC-010 | US2, US6 | 3 | Implementer | specs/001-ring-mcp-bridge/iterations/005/quality/** | done | Claude | — | — |
 | RV | Independently review hardening, fixture sensitivity, still-image boundaries and final evidence | FR-011, FR-013, FR-016, FR-020, FR-034, FR-035, FR-042, SC-002 | US2, US3, US6 | 4 | Reviewer | specs/001-ring-mcp-bridge/iterations/005/quality/** | in-progress | Codex | — | — |
-| RW | Resolve findings and rerun affected cases for fresh review | FR-008, FR-011, FR-013, FR-016, FR-018, FR-020, FR-042, SC-002 | US2, US3 | 58 | Implementer | bridge/src/**, bridge/test/** | done | Claude | — | — |
+| RW | Resolve findings and rerun affected cases for fresh review | FR-008, FR-011, FR-013, FR-016, FR-018, FR-020, FR-042, SC-002 | US2, US3 | 59 | Implementer | bridge/src/**, bridge/test/** | done | Claude | — | — |
 
 ## Effort Model
 
 | Setting | Value | Notes |
 | ------- | ----- | ----- |
 | Effort Unit | story_points | Unit used in task effort, capacity, and retro variance. |
-| Capacity per Iteration | 112 | Maximum planned effort before overcommit guidance applies. |
+| Capacity per Iteration | 113 | Maximum planned effort before overcommit guidance applies. |
 | Iteration Bounding | scope | `scope` keeps requirements fixed; `time` enforces a time ceiling. |
 | Time Limit (hours) | n/a | Only applies when iteration bounding is `time`. |
-| Overcommit Threshold | 1.0 | Warn planners when total estimated effort exceeds 112 story_points (capacity 112 x threshold 1.0). |
+| Overcommit Threshold | 1.0 | Warn planners when total estimated effort exceeds 113 story_points (capacity 113 x threshold 1.0). |
 | Defer Strategy | manual | How planning should choose deferrals when the iteration is over capacity. |
 | Calibration Enabled | true | When true, retrospectives should suggest future capacity adjustments. |
 
@@ -90,8 +92,8 @@ Start with P01 and D01. Preserve both failing controls before changing ingest. R
 | Implementation | 26 | R01, R02, I01 |
 | Verification | 16 | V03, H01, V02 |
 | Review | 4 | RV |
-| Rework | 58 | RW |
-| Total | 112 | 112 available, none spare |
+| Rework | 59 | RW |
+| Total | 113 | 113 available, none spare |
 
 ## Technical design
 
@@ -156,6 +158,7 @@ The constitution is an unfilled template. Preserve the existing authorization, d
 - **104 points and a ninth review.** On 29 December the owner answered "yes" to the question whether to raise the iteration to 104 points for four findings of the eighth review, document the upgrade limit, move `9fab76a6` and the fix for `0baf86ad` to the next iteration, and run one more Codex review on the final pushed commit under the same rule, with no deployment.
 - **108 points and a tenth review.** On 30 December the owner answered "yes" to the question whether to raise the iteration to 108 points for `8b592c58`, `65b6e1d5` and `e5ea7cc4`, move `984ce8b1` and `bd546640` to the next iteration, and run one more Codex review on the final pushed commit under the same rule, with no deployment. The owner approved the reset of the review allowance separately.
 - **112 points and an eleventh review.** On 30 December the owner answered "OK, fix" to the question whether to raise the iteration to 112 points for `8b592c58`, `d890695c`, `bda3af2c` and `e5ea7cc4`, move `5248c61c` and `ddae6faf` to the next iteration, and run one more Codex review on the final pushed commit under the same rule, with no deployment. The reset of the review allowance needs a separate approval.
+- **113 points and a twelfth review.** On 31 December the owner answered yes to the question whether to raise the iteration to 113 points for `b78eca44`, accept what is left of `8b592c58` and `e5ea7cc4`, move the other five findings to the next iteration, and run one more Codex review, with no deployment. The owner limited that review to the known defects and their corrections, unless something is completely broken.
 
 These answers allocate scope. The plan verdict is a separate step. The [design analysis](design-analysis.md) keeps its wording from 27 December, when the six points were still open.
 
