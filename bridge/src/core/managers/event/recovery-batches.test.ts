@@ -389,6 +389,19 @@ describe("a recovery summary's push (K12)", () => {
     expect(test.due).toHaveLength(1);
   });
 
+  it.fails(
+    "is offered at once when a reconnected home has sent its inventory (006, F01)",
+    async () => {
+      const { test, summary } = await withSummary();
+      await test.manager.homeSessionOpened(SESSION, never);
+      await test.events.drain();
+      expect(test.due).toEqual([]);
+      await test.inventory("loc-1");
+      await test.events.drain();
+      expect(test.due).toMatchObject([summary]);
+    },
+  );
+
   it("is given up after a day, and the summary stays readable", async () => {
     const { test } = await withSummary();
     await test.clock.advance(DAY_MS + 1);

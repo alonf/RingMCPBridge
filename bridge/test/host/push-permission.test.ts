@@ -19,12 +19,14 @@ interface Case {
   /** How long ago the home gave a sign of life. */
   readonly silentMs?: number;
   readonly isOwed?: boolean;
+  /** How long the home has been connected. */
+  readonly connectedMs?: number;
 }
 
 function answer(test: Case) {
   const health = {
     home_link_status: "up",
-    home_link_since: NOW - 3_600_000,
+    home_link_since: NOW - (test.connectedMs ?? 10_000),
     as_of: NOW - (test.silentMs ?? 0),
     ...(test.isOwed && { refresh_owed_since: NOW - 60_000 }),
   } as HealthSnapshot;
@@ -102,3 +104,16 @@ it.each<[string, Case, string]>([
 ])("answers for %s", async (_name, test, expected) => {
   expect(await answer(test)).toBe(expected);
 });
+
+it.fails(
+  "stops waiting for an inventory that does not come (006, F01)",
+  async () => {
+    const waiting = {
+      ownership: "owned",
+      isSaved: true,
+      isOwed: true,
+    } as const;
+    expect(await answer({ ...waiting, connectedMs: 299_999 })).toBe("unknown");
+    expect(await answer({ ...waiting, connectedMs: 300_000 })).toBe("allowed");
+  },
+);
