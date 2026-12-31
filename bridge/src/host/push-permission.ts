@@ -14,8 +14,9 @@ import {
 import type { Clock } from "../utilities/clock/index.ts";
 
 /**
- * How long after a home connected a saved push waits for its inventory. The home tries again every
- * 10 seconds. When Ring gives no inventory for longer, the push must not be lost over it.
+ * How long a saved push waits for an inventory that the connected home owes, from the first time
+ * it had to wait for that one. The home tries again every 10 seconds. When Ring gives no inventory
+ * for longer, the push must not be lost over it.
  */
 const INVENTORY_WAIT_MS = 5 * 60_000;
 
@@ -30,6 +31,9 @@ export interface PushPermissionOptions {
 /** Answers Delivery's question from State. */
 export class PushPermissions {
   readonly #options: PushPermissionOptions;
+  // The inventory waited for, named by the time since when it has been owed. The link's own times
+  // do not tell when the wait began: a quick reconnect does not change them.
+  #wait: { readonly owedSince: number; readonly from: number } | undefined;
 
   constructor(options: PushPermissionOptions) {
     this.#options = options;
@@ -54,11 +58,12 @@ export class PushPermissions {
     const { state, clock, homeOfflineAfterMs } = this.#options;
     const stored = await state.health(signal);
     if (stored?.refresh_owed_since === undefined) return false;
+    const owedSince = stored.refresh_owed_since;
     const now = clock.now();
-    const health = asOf(stored, now, { homeOfflineAfterMs });
-    return (
-      health.home_link_status === "up" &&
-      now - (health.home_link_since ?? now) < INVENTORY_WAIT_MS
-    );
+    if (asOf(stored, now, { homeOfflineAfterMs }).home_link_status !== "up")
+      return false;
+    if (this.#wait?.owedSince !== owedSince)
+      this.#wait = { owedSince, from: now };
+    return now - this.#wait.from < INVENTORY_WAIT_MS;
   }
 }
