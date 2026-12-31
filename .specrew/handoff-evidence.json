@@ -231,6 +231,13 @@
       "response_text": "",
       "handoff_present": false,
       "recorded_at": "2026-12-28T02:01:36Z"
+    },
+    {
+      "commit": "3b77fe333b716ec6fc7921136342004fe6d6118e",
+      "boundary": "review-signoff",
+      "response_text": "",
+      "handoff_present": false,
+      "recorded_at": "2026-12-31T13:08:37Z"
     }
   ]
 }

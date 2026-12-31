@@ -1013,3 +1013,23 @@ The four points were: fix `b78eca44` now, 113 points in total; accept what remai
 - **Authorization Fact**: .specrew/authority/item-deferrals/4f15e45dcc16c989.json
 - **Authorization Text**:
 > defer requirement FR-043 to iteration 006
+
+## 2026-12-31T13:07:46Z — Constraint change detected: capacity_per_iteration
+
+- **Change Key**: constraint-a7690b61decb7b76f20f
+- **Boundary Attempt**: review-signoff
+- **Artifact**: .specrew/iteration-config.yml
+- **Previous Value**: 53
+- **Current Value**: 113
+- **Previous Auth Commit**: 1655f674d9a91cd9cc75a1ad782f40f7667c0bfd
+- **Current Auth Commit**: 3b77fe333b716ec6fc7921136342004fe6d6118e
+- **Authority**: This record makes the edit visible; it does not authorize the change.
+
+## 2026-12-31T13:08:36Z — Boundary sync: review-signoff
+
+- **Boundary Type**: review-signoff
+- **Feature Ref**: 001-ring-mcp-bridge
+- **Iteration Number**: 005
+- **Task ID**: (none)
+- **Auth Commit Hash**: 3b77fe333b716ec6fc7921136342004fe6d6118e
+- **Recorded At**: 2026-12-31T13:08:14Z

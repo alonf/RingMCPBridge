@@ -4,8 +4,8 @@
   "iteration": "005",
   "campaign_id": "cmp-001-ring-mcp-bridge-i005",
   "run_id": "run-20261231-000915124-5b9ba655",
-  "decision": "complete-current-findings-human-accepted",
-  "recorded_at": "2026-12-31T02:18:42+00:00",
+  "decision": "records-only-delta-does-not-stale",
+  "recorded_at": "2026-12-31T13:08:13+00:00",
   "items": [
     {
       "kind": "not-covered",
