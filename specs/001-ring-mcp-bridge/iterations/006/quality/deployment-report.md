@@ -1,6 +1,6 @@
 # Deployment Report: Iteration 006
 
-**Status**: draft for the owner, 1 January 2027. **The commit to deploy is `a7e9360`.** Codex reviewed exactly this commit. Its program code is the same as at `b0ecbbf`, where all tests ran. Later commits change only documents.
+**Status**: draft for the owner, 1 January 2027. **The commit to deploy is `a7e9360`.** Codex reviewed exactly this commit. Its program code is the same as at `b0ecbbf`, where all tests ran. Later commits change only documents. All checks of GitHub passed on it in draft pull request 3, on 1 January 2027.
 **Measured on**: `821c30a`, 31 December 2026. After that only six source files changed, for the corrections from the two code reviews. They decide whether a push goes out. Migrations, queries, the audit and the home did not change, so those results stand. The saved push and the mixed versions ran again on `b0ecbbf`.
 **Version in use**: `77cf043`, the release of 2 December 2026. It is also the image to go back to.
 **Nothing has been deployed.** All results come from test data on one PC. Azure was not touched.
@@ -11,6 +11,7 @@
 - **The upgrade itself cannot be undone.** Migrations only go forward. Going back changes the program, not the data.
 - **The new version is about as fast as the released one**, on fast and on slow storage.
 - **The first start can fail once on very slow storage.** In the test it recovered with the second start.
+- **Dependencies**, checked on 1 January 2027: no high or critical report. The program itself has two of low severity, in `hono` and `koa`. The released version has both too. The updates are on the list for iteration 007.
 - **Cost**: about $23 a month as now, at most about $24.20. These figures are derived from list prices, not from a bill.
 
 ## How it was tested
@@ -95,7 +96,7 @@ Migration 28 did not run with an empty cache next to live presses, because of th
 
 Each step needs the owner's approval of the deployment first.
 
-1. The CI passes on `a7e9360`. The workflow deploys the last commit of a branch, so this commit needs a branch of its own.
+1. Done: the CI passed on `a7e9360`. The workflow deploys the last commit of a branch, so the branch `release/iteration-006` ends at this commit and must stay there.
 2. Run the Deploy workflow with **preview** and read the list of changes. Expected are the new image, two write-once containers for the audit copies with a deletion rule, and the changed alert.
 3. Run it with **deploy**. The core changes first. The home stays on the released version.
 4. Check the core, see below.
@@ -158,5 +159,6 @@ One more limit stays by design: a summary of missed events can arrive twice, wit
 
 ## Questions to the owner
 
-1. **Now**: a draft pull request from a new branch at `a7e9360`, because the CI runs only for a pull request or on `main`. It starts the checks and deploys nothing.
-2. **With the deployment**: accept the missed limit of 5 seconds (DRIFT-006-02), and confirm that a second notice about the audit does not block the release (`14113cbd`).
+1. **Done**: the owner approved the draft pull request.
+2. **Now**: the preview and the check of the released image in the registry. Both only read.
+3. **With the deployment**: accept the missed limit of 5 seconds (DRIFT-006-02). The second notice about the audit (`14113cbd`) is settled, the owner moved it to iteration 007.

@@ -45,6 +45,12 @@ The owner had the other two, `0a357d40` and `e1b94c2b`, corrected in 006.
 | Both versions report `0.1.0`, so `get_health` cannot tell which one runs | 1 |
 | The workflow cannot build an image without deploying it | 2 |
 
+## Dependency updates
+
+| What | Points |
+| --- | ---: |
+| `hono` 4.13.28 and a `koa` after 3.3.0, for two reports of low severity. Then the development tools with reports of moderate severity | 1 |
+
 ## For the plan
 
 Add the section `Review budget` to the feature plan before the owner approves the implementation. It names the number of reviews and a second reviewer after Codex. Without it a second failure of Codex stops the review until the owner allows another reviewer, see DRIFT-006-03.
