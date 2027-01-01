@@ -29,14 +29,14 @@
     },
     {
       "host": "copilot",
-      "model": "gpt-5.5-or-claude-4.8",
+      "model": "gemini-4-carbon",
       "adapter_id": "reviewer-host-adapter-copilot-prompt",
-      "allowed": false,
+      "allowed": true,
       "installed": true,
       "review_class_rank": 80,
       "model_source": "human-entered",
       "cost_class": "non-default",
-      "authorization_ref": null,
+      "authorization_ref": "owner-copilot-reviewer-2027-01-01",
       "fallback_allowed": false,
       "timeout_seconds": 0
     },
