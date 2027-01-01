@@ -22,9 +22,9 @@
 
 ## Summary
 
-**Total drift events**: 3
-**Resolution rate**: 67% (2/3 resolved)
-**Specification drift**: None. The first event refines an approved hazard control. The second one misses a limit of another control and waits for the owner. The third one concerns the choice of the reviewer.
+**Total drift events**: 4
+**Resolution rate**: 75% (3/4 resolved)
+**Specification drift**: None. The first event refines an approved hazard control. The second one misses a limit of another control and waits for the owner. The third one concerns the choice of the reviewer. The fourth one is a template that a newer version of the Bicep tool rejects.
 
 ## Events
 
@@ -50,6 +50,14 @@
 - **Correction**: The first text of this entry said that no other reviewer can take the place of Codex in this iteration. The owner corrected that. After a second failure of Codex in a row, the same command opens a stop, and the owner can allow another reviewer there. A failed run uses no review round. This way was not needed and is not tested here.
 - **Resolution**: resolved. On the owner's instruction Codex ran once more. That review is complete, see `run-20270101-105839402-825e3bd2` in the quality evidence.
 - **Class closure**: NONE - a provider can stop a review at any time. The seed of iteration 007 asks for the section `Review budget` with a second reviewer, so that Specrew can go on to that one without a stop.
+
+### DRIFT-006-04 — A newer version of the Bicep tool rejects the template
+
+- **Observed**: The preview of `a7e9360` stopped before it reached Azure. Bicep 0.50.24 reports `use-secure-value-for-secure-inputs` for the setting `eventRules` in `infra/main.bicep`. Older versions accept the same line, which did not change since `77cf043`. The machines of GitHub have different versions now, so the result depended on the machine. Two checks of 31 December 2026 had failed for the same reason, and the Implementer had not followed them up.
+- **Requirement citation**: FR-045, any owner can deploy with the project's infrastructure code. The way back in the deployment report needs it too.
+- **Effect**: A deployment could stop before it changes anything. Going back to the released version could stop in the same way, because it uses the same workflow.
+- **Resolution**: fixed. The default value for an empty setting moved from `main.bicep` to `modules/app-service.bicep`. Bicep 0.41.2 and 0.50.24 both accept the template. The compiled template differs only in the place of that default, so Azure gets the same setting.
+- **Class closure**: NONE - the workflow still uses the version that the machine has. The seed of iteration 007 has the fixed version.
 
 <!--
   Every new ### DRIFT-... event includes:
