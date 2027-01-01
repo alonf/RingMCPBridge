@@ -302,6 +302,8 @@ describe("cameraEntry", () => {
         {
           id: 43,
           name: "Driveway",
+          hasLight: true,
+          data: { led_status: "off" },
           isDoorbot: false,
           hasBattery: false,
           batteryLevel: null,
@@ -317,7 +319,7 @@ describe("cameraEntry", () => {
       type: "camera",
       power_mode: "wired",
       online: false,
-      state: {},
+      state: { light_on: false },
     });
   });
 });

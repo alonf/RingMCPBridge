@@ -18,6 +18,7 @@ import {
   EVENT_RESEND_MAX_MS,
   EVENT_WINDOW,
   OutboxStore,
+  RECOVERY_WINDOW,
 } from "./index.ts";
 import type { OutboxEvent } from "./index.ts";
 
@@ -26,6 +27,8 @@ const SUMMARY = "דלת כניסה נפתחה";
 const signal = new AbortController().signal;
 /** The middle of the jitter's range: a wait is exactly its nominal length. */
 const NO_JITTER = 0.5;
+/** For a test of a hundred writes, each one committed to the disk, beside other tests. */
+const MANY_WRITES_TIMEOUT_MS = 30_000;
 
 let folder: string;
 let clock: FakeClock;
@@ -76,25 +79,70 @@ function idsOf(events: readonly OutboxEvent[]): string[] {
 }
 
 describe("the Outbox Store's events", () => {
-  it("resumes a recovery batch in order across a reconnect and a lost marker acknowledgement", async () => {
+  it("holds a marker until its batch is acknowledged, and never holds a later event for it (K14)", async () => {
     const store = await open();
+    await store.openRecoveryBatch(signal);
     await write(store, "first");
-    await store.finishCatchup(signal);
-    await store.finishCatchup(signal);
+    expect(await store.endRecoveryBatch([], signal)).toBe(true);
+    expect(await store.endRecoveryBatch([], signal)).toBe(false);
     await write(store, "next");
-    expect(idsOf(await store.takeDueEvents(signal))).toEqual(["first"]);
+    expect(idsOf(await store.takeDueEvents(signal))).toEqual(["first", "next"]);
     expect(await store.takeDue(10, signal)).toEqual([]);
     await store.acknowledge("first", signal);
     const [marker] = await store.takeDue(10, signal);
     expect(marker?.kind).toBe("catchup_done");
-    expect(await store.takeDueEvents(signal)).toEqual([]);
+    // The marker's ack is lost.
+    await write(store, "press");
+    expect(idsOf(await store.takeDueEvents(signal))).toEqual(["press"]);
     await store.close();
     const restarted = await open();
     await clock.advance(EVENT_RESEND_MAX_MS);
     expect(await restarted.takeDue(10, signal)).toEqual([marker]);
-    if (!marker) throw new Error("The batch marker was never sent.");
-    await restarted.acknowledge(marker.messageId, signal);
-    expect(idsOf(await restarted.takeDueEvents(signal))).toEqual(["next"]);
+  });
+
+  it(
+    "keeps ten places for live events while a hundred recovered ones wait (K14)",
+    async () => {
+      const store = await open();
+      const body = { from_history: true };
+      for (let n = 0; n < 100; n += 1)
+        await store.appendEvent(`old-${String(n)}`, () => body, signal);
+      expect(await store.takeDueEvents(signal)).toHaveLength(RECOVERY_WINDOW);
+      expect(await store.takeDueEvents(signal)).toEqual([]);
+      await store.acknowledge("old-0", signal);
+      await write(store, "press");
+      expect(idsOf(await store.takeDueEvents(signal))).toEqual([
+        "press",
+        "old-40",
+      ]);
+    },
+    MANY_WRITES_TIMEOUT_MS,
+  );
+
+  it.each([
+    ["a delayed callback", { data: { recovery: { delayed: true } } }, 0],
+    ["an event that waited over 2 minutes", {}, 120_001],
+  ])("counts %s as recovered", async (_title, body, waited) => {
+    const store = await open();
+    for (let n = 0; n <= RECOVERY_WINDOW; n += 1)
+      await store.appendEvent(`old-${String(n)}`, () => body, signal);
+    await clock.advance(waited);
+    await write(store, "press");
+    const sent = idsOf(await store.takeDueEvents(signal));
+    expect(sent).toHaveLength(RECOVERY_WINDOW + 1);
+    expect(sent[0]).toBe("press");
+  });
+
+  it("knows when the next resend is due", async () => {
+    const store = await open();
+    await write(store, "evt-1");
+    expect(await store.nextResendAt(signal)).toBeUndefined();
+    await store.takeDueEvents(signal);
+    await clock.advance(300);
+    await store.markWritten("evt-1", signal);
+    expect(await store.nextResendAt(signal)).toBe(
+      START + 300 + EVENT_RESEND_FIRST_MS,
+    );
   });
 
   it("holds an event until the ack for its event id, sending it with its body as written", async () => {
@@ -363,5 +411,34 @@ describe("the catch-up mark", () => {
         ["43", START],
       ]),
     );
+  });
+
+  it("keeps how far back a camera may be read again, and Ring's IDs for 48 hours, across a restart", async () => {
+    const store = await open();
+    const ringKeys = ["listed"];
+    const read = { settings: "one", since: START - 5_000, ringKeys };
+    await store.checkpointCamera("42", START, signal, read);
+    await store.checkpointCamera("43", START, signal);
+    const live = { recovered: false, ringKey: "queued" };
+    await store.appendCameraEvent("queued-p", {}, live, signal);
+    await store.close();
+    opened.pop();
+
+    const again = await open();
+    expect(await again.cameraRereads(signal)).toEqual(
+      new Map([
+        ["42", { settings: "one", since: START - 5_000, readTo: START }],
+      ]),
+    );
+    const seen = () =>
+      Promise.all(
+        ["listed", "queued", "other"].map((id) =>
+          again.hasSeenRingEvent(id, signal),
+        ),
+      );
+    expect(await seen()).toEqual([true, true, false]);
+    await clock.advance(48 * 3_600_000);
+    await again.forgetExpiredObservations(signal);
+    expect(await seen()).toEqual([false, false, false]);
   });
 });

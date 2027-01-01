@@ -71,13 +71,17 @@ async function transfer(reply: Media) {
   }
 }
 
-it("accepts a complete clip and eight key frames at exactly 32 MiB on both ends", async () => {
-  const clip = clipAtLimit("live");
-  const bytes = Buffer.from(JSON.stringify(clip));
-  expect(bytes.length).toBe(transferLimit);
-  expect(directResult.safeParse(clip).success).toBe(true);
-  expect((await transfer(clip)).equals(bytes)).toBe(true);
-}, 30_000);
+it.each(["live", "event"] as const)(
+  "accepts a %s clip and eight key frames at exactly 32 MiB on both ends",
+  async (source) => {
+    const clip = clipAtLimit(source);
+    const bytes = Buffer.from(JSON.stringify(clip));
+    expect(bytes.length).toBe(transferLimit);
+    expect(directResult.safeParse(clip).success).toBe(true);
+    expect((await transfer(clip)).equals(bytes)).toBe(true);
+  },
+  30_000,
+);
 
 it("rejects a direct clip one wire byte above the limit in the core schema", () => {
   const clip = { ...clipAtLimit("live"), capturedAt: 10 };

@@ -2,6 +2,19 @@
 
 ## Active Decisions
 
+### 2026-12-20 — Iteration 004 field deferrals
+
+- **Decision ID**: rmb-i004-field-deferrals
+- **Type**: defer
+- **Affected Requirement**: FR-008, FR-009, FR-011, FR-013, FR-042, FR-043, SC-001, SC-002, SC-003, SC-010, SC-011
+- **Affected Iteration**: specs\001-ring-mcp-bridge\iterations\004
+- **Approving Human**: Alon Fliess (maintainer)
+- **Recorded At**: 2026-12-20T15:24:34Z
+- **Next Action**: Codex owns the [005 backlog items](../specs/001-ring-mcp-bridge/iteration-005-seed.md). Claude reviews independently. Prioritize DRIFT-004-11. Preserve original V02 thresholds and unknown historical observations.
+- **Disposition**: The [004 decision packet](../specs/001-ring-mcp-bridge/iterations/004/closeout-proposal.md) records missing field evidence and failed recovery. No acceptance criteria were relaxed.
+
+> Defer V02 and V03 to the 005 backlog on the terms in closeout-proposal.md: V02's missing timing, email and clock evidence moves to 005; V03 stays failed and unaccepted, with DRIFT-004-11 as 005's first priority. This does not approve review, close 004 or start 005.
+
 ### 2026-12-02 — Verdict: iteration 003 gap ledger deferrals
 
 - **Decision ID**: rmb-i003-field-and-review-deferred
@@ -544,3 +557,553 @@ Alon, 2026-11-30T21:27:22.086Z
 - **Task ID**: (none)
 - **Auth Commit Hash**: 05dbccced5d14d0e362a17ee2eda85aea74a1eff
 - **Recorded At**: 2026-12-02T15:46:02Z
+
+## 2026-12-03T23:07:01Z — Boundary sync warning: specify
+
+- **Boundary Type**: specify
+- **Latest Recorded Boundary**: iteration-closeout
+- **Recorded At**: 2026-12-03T23:07:01Z
+- **Warning**: Expected next boundary 'feature-closeout' but received 'specify'.
+
+## 2026-12-03T23:07:02Z — Boundary sync: specify
+
+- **Boundary Type**: specify
+- **Feature Ref**: 001-ring-mcp-bridge
+- **Iteration Number**: 004
+- **Task ID**: (none)
+- **Auth Commit Hash**: c4ccf1ae67e7263786c312bf4b338286cf2e66d0
+- **Recorded At**: 2026-12-03T23:07:01Z
+
+## 2026-12-06T17:24:26Z — Boundary sync warning: plan
+
+- **Boundary Type**: plan
+- **Latest Recorded Boundary**: specify
+- **Recorded At**: 2026-12-06T17:24:26Z
+- **Warning**: Expected next boundary 'clarify' but received 'plan'.
+
+## 2026-12-06T17:24:45Z — Boundary sync: plan
+
+- **Boundary Type**: plan
+- **Feature Ref**: 001-ring-mcp-bridge
+- **Iteration Number**: 004
+- **Task ID**: (none)
+- **Auth Commit Hash**: db58f5a82efd5e34660a39343471667547bd329d
+- **Recorded At**: 2026-12-06T17:24:26Z
+
+## 2026-12-06T22:00:46Z — Boundary sync: tasks
+
+- **Boundary Type**: tasks
+- **Feature Ref**: 001-ring-mcp-bridge
+- **Iteration Number**: 004
+- **Task ID**: (none)
+- **Auth Commit Hash**: 98fd5349aa89d5ed9834d2f26de5ffb3df3ff8bd
+- **Recorded At**: 2026-12-06T22:00:26Z
+
+## 2026-12-07T15:34:29Z — Boundary sync: before-implement
+
+- **Boundary Type**: before-implement
+- **Feature Ref**: 001-ring-mcp-bridge
+- **Iteration Number**: 004
+- **Task ID**: (none)
+- **Auth Commit Hash**: f17dc5926c146e1d6d54b9b0660854832177b72a
+- **Recorded At**: 2026-12-07T15:34:09Z
+
+## 2026-12-22T01:12:07Z — Boundary sync: review-signoff
+
+- **Boundary Type**: review-signoff
+- **Feature Ref**: 001-ring-mcp-bridge
+- **Iteration Number**: 004
+- **Task ID**: (none)
+- **Auth Commit Hash**: 088e1df9d871f2a96b1827578d01a602af9335bc
+- **Recorded At**: 2026-12-22T01:11:47Z
+
+## 2026-12-26T00:27:45Z — Boundary sync: retro
+
+- **Boundary Type**: retro
+- **Feature Ref**: 001-ring-mcp-bridge
+- **Iteration Number**: 004
+- **Task ID**: (none)
+- **Auth Commit Hash**: 23c3f2fbbae9d59b3c237e71acae98a8832b389c
+- **Recorded At**: 2026-12-26T00:27:25Z
+
+## 2026-12-26T00:34:59Z — Boundary sync: iteration-closeout
+
+- **Boundary Type**: iteration-closeout
+- **Feature Ref**: 001-ring-mcp-bridge
+- **Iteration Number**: 004
+- **Task ID**: (none)
+- **Auth Commit Hash**: 51db0bd112a5916354b8ba3eea5c741b8c05638e
+- **Recorded At**: 2026-12-26T00:34:58Z
+
+## 2026-12-26T11:58:36Z — Deferred hardening operational-resilience-concerns to iteration 005 (typed by the human)
+
+- **Decision ID**: defer-hardening-operational-resilience-concerns-6002fd90
+- **Type**: defer
+- **Affected Requirement**: (none)
+- **Affected Iteration**: specs\001-ring-mcp-bridge\iterations\004
+- **Approving Human**: the human, by typed line
+- **Recorded At**: 2026-12-26T11:58:36Z
+- **Next Action**: deferred to iteration 005
+- **Rationale**: the human typed this deferral; Specrew wrote this entry from the captured line.
+- **Deferred Item**: hardening operational-resilience-concerns
+- **Destination**: iteration 005
+- **Authorization Ref**: typed-item-deferral:6002fd909e29e6eb170b2caead9eabe9
+- **Authorization Fact**: .specrew/authority/item-deferrals/6002fd909e29e6eb.json
+- **Authorization Text**:
+> defer hardening operational-resilience-concerns to iteration 005
+
+## 2026-12-26T12:23:15Z — Boundary sync warning: iteration-closeout
+
+- **Boundary Type**: iteration-closeout
+- **Latest Recorded Boundary**: iteration-closeout
+- **Recorded At**: 2026-12-26T12:23:15Z
+- **Warning**: Expected next boundary 'feature-closeout' but received 'iteration-closeout'.
+
+## 2026-12-26T12:23:37Z — Boundary sync: iteration-closeout
+
+- **Boundary Type**: iteration-closeout
+- **Feature Ref**: 001-ring-mcp-bridge
+- **Iteration Number**: 004
+- **Task ID**: (none)
+- **Auth Commit Hash**: 37237bf595429b716ff4a52899aa9ac3ef4499e7
+- **Recorded At**: 2026-12-26T12:23:15Z
+
+## 2026-12-26T20:02:00Z — Boundary sync warning: iteration-closeout
+
+- **Boundary Type**: iteration-closeout
+- **Latest Recorded Boundary**: iteration-closeout
+- **Recorded At**: 2026-12-26T20:02:00Z
+- **Warning**: Expected next boundary 'feature-closeout' but received 'iteration-closeout'.
+
+## 2026-12-26T20:02:20Z — Boundary sync: iteration-closeout
+
+- **Boundary Type**: iteration-closeout
+- **Feature Ref**: 001-ring-mcp-bridge
+- **Iteration Number**: 004
+- **Task ID**: (none)
+- **Auth Commit Hash**: 94fdd13721243bec0da6d133a267213435f1f6da
+- **Recorded At**: 2026-12-26T20:02:00Z
+
+## 2026-12-26T20:20:11Z — Boundary enforcement: feature-closeout
+
+- **Feature**: 001-ring-mcp-bridge
+- **Boundary Type**: feature-closeout
+- **Current Boundary**: iteration-closeout
+- **Requested Boundary**: feature-closeout
+- **Enforcement Action**: blocked
+- **Launch Mode**: (none)
+- **Agent Response Snippet**: (none)
+- **Reason**: No persisted authorization matched iteration-closeout -> feature-closeout.
+
+## Iteration 005 roles and scope decision
+
+Alon, 2026-12-28, in the Claude session. The questions were numbered 1 to 5 and the owner answered each one.
+
+1. Push `001-ring-mcp-bridge`, without a PR, merge or deployment: "yes".
+2. Move the 15 uncommitted specification files to the owner's local backup folder: "yes".
+3. Claude implements iteration 005 and Codex reviews it: "yes".
+4. Add the paired-camera case to the 005 plan: "yes".
+5. The six image-quality points, proposed only if recovery passes first:
+
+> I'd like to have it, since it will solve the KnownFaces issue, so if we can; I ratther have it done
+
+The answers approve no lifecycle boundary.
+
+## 2026-12-27T23:55:20Z — Boundary enforcement: plan
+
+- **Feature**: 001-ring-mcp-bridge
+- **Boundary Type**: plan
+- **Current Boundary**: clarify
+- **Requested Boundary**: plan
+- **Enforcement Action**: blocked
+- **Launch Mode**: (none)
+- **Agent Response Snippet**: (none)
+- **Reason**: No persisted authorization matched clarify -> plan.
+
+## 2026-12-27T23:55:20Z — Boundary enforcement: plan
+
+- **Feature**: 001-ring-mcp-bridge
+- **Boundary Type**: plan
+- **Current Boundary**: iteration-closeout
+- **Requested Boundary**: plan
+- **Enforcement Action**: blocked
+- **Launch Mode**: (none)
+- **Agent Response Snippet**: (none)
+- **Reason**: No persisted authorization matched iteration-closeout -> plan.
+
+## 2026-12-27T23:56:25Z — Boundary sync warning: plan
+
+- **Boundary Type**: plan
+- **Latest Recorded Boundary**: iteration-closeout
+- **Recorded At**: 2026-12-27T23:56:25Z
+- **Warning**: Expected next boundary 'feature-closeout' but received 'plan'.
+
+## 2026-12-27T23:56:49Z — Boundary sync: plan
+
+- **Boundary Type**: plan
+- **Feature Ref**: 001-ring-mcp-bridge
+- **Iteration Number**: 005
+- **Task ID**: (none)
+- **Auth Commit Hash**: e95d2eca41aa261d4b302dc2bff3c6cce837f540
+- **Recorded At**: 2026-12-27T23:56:25Z
+
+## Iteration 005 growth decision
+
+Alon, 2026-12-28, in the Claude session, answering whether to move the image work to iteration 006 or extend 005 if recovery needs more than its 22 points:
+
+> extend iteration 005
+
+The new point total goes to the owner before the iteration exceeds 42.
+
+## 2026-12-28T00:11:56Z — Boundary sync: tasks
+
+- **Boundary Type**: tasks
+- **Feature Ref**: 001-ring-mcp-bridge
+- **Iteration Number**: 005
+- **Task ID**: (none)
+- **Auth Commit Hash**: 42ac98012b62807e44c1553dd91e17b2ab0618a2
+- **Recorded At**: 2026-12-28T00:11:34Z
+
+## Iteration 005 scope and capacity decision
+
+Alon, 2026-12-28, in the Claude session, choosing between A (reduced scope, 53 points) and B (full scope, 65 points):
+
+> A
+
+A leaves out two parts: sending an exact press time after a press was recovered with an estimated one, and live alerts and saved reader positions in all-in-one mode. The project limit changes from 42 to 53 points. The six existing defects from Codex run `run-20261228-005145139-fd4c28e4` go to the next iteration.
+
+## 2026-12-28T02:01:10Z — Constraint change detected: capacity_per_iteration
+
+- **Change Key**: constraint-fafe2fc4c3634315821e
+- **Boundary Attempt**: before-implement
+- **Artifact**: .specrew/iteration-config.yml
+- **Previous Value**: 42
+- **Current Value**: 53
+- **Previous Auth Commit**: 42ac98012b62807e44c1553dd91e17b2ab0618a2
+- **Current Auth Commit**: 1655f674d9a91cd9cc75a1ad782f40f7667c0bfd
+- **Authority**: This record makes the edit visible; it does not authorize the change.
+
+## 2026-12-28T02:01:35Z — Boundary sync: before-implement
+
+- **Boundary Type**: before-implement
+- **Feature Ref**: 001-ring-mcp-bridge
+- **Iteration Number**: 005
+- **Task ID**: (none)
+- **Auth Commit Hash**: 1655f674d9a91cd9cc75a1ad782f40f7667c0bfd
+- **Recorded At**: 2026-12-28T02:01:12Z
+
+## 2026-12-28T11:28:16Z — Boundary enforcement: before-implement
+
+- **Feature**: 001-ring-mcp-bridge
+- **Boundary Type**: before-implement
+- **Current Boundary**: tasks
+- **Requested Boundary**: before-implement
+- **Enforcement Action**: authorized
+- **Launch Mode**: (none)
+- **Agent Response Snippet**: (none)
+- **Reason**: Persisted authorization matched the requested boundary.
+
+## Iteration 005 capacity raised to 57
+
+Alon, 2026-12-28, in the Claude session:
+
+> approved for before-implement
+
+The packet stated that this approval also raises the total from 53 to 57 points. The extra 4 points are all in R02, from the estimate by Codex. The scope is unchanged.
+
+## Iteration 005 raised to 66 points, with a third review
+
+Alon, 2026-12-28, in the Claude session, sending a prepared answer:
+
+> Approved: 66 points and one additional independent Codex review on the exact final pushed commit.
+
+The answer allows reading the bridge's Azure logs and stored event history to match the receipt rows, without changes or new charges. It treats the rows as evidence of delay, not of complete delivery. It asks for findings before any deployment and authorizes no production change.
+
+## Iteration 005 raised to 77 points, with a fourth review
+
+Alon, 2026-12-28, in the Claude session:
+
+> OK, fix all
+
+The question was: "Do you approve raising iteration 005 to 77 points to fix all 13 open items, followed by one more independent Codex review on the final pushed commit, still with no deployment?" The 13 items are the 10 new findings of the third review and its three incomplete corrections. The five deferred defects stay in the next iteration.
+
+## Iteration 005 raised to 83 points, with a fifth review
+
+Alon, 2026-12-28, in the Claude session:
+
+> OK, fix them
+
+The question was: "Do you approve raising iteration 005 to 83 points to fix the seven problems in the table, moving the other four to the next iteration, accepting the two history limits, and then running one more Codex review on the final pushed commit under that stopping rule, still with no deployment?"
+
+- **Fixed now**: `c1e4b50b`, `632de64b`, `ad0cb43f`, `34957115`, `b5de4b7a`, `af674cdb` and `9bd56a78`.
+- **Next iteration**: `fe5e7be2`, `6e29a6ab`, `73c5df88` and `809c0789`, beside the older deferred defects.
+- **Accepted limits**: `27d82355` and `460be75e`.
+- **Stopping rule**: after this review, only a problem that loses or duplicates an alert, or exposes private data, blocks sign-off. The rest goes to the next iteration.
+
+## Iteration 005 raised to 89 points, with a sixth review
+
+Alon, 2026-12-29, in the Claude session:
+
+> Yes, fix
+
+The question was: "Do you approve raising iteration 005 to 89 points to fix problems 1 to 6, moving problem 7 to the next iteration, and then running one more Codex review on the final pushed commit under the same stopping rule, still with no deployment?"
+
+- **Fixed now**: `af87ac36`, `2ecbe1a6`, `59a5b8cf`, `8ab0299b`, `cf614525` and `6b5f8541`.
+- **Next iteration**: `de275657`, beside the other deferred defects.
+
+## Iteration 005 raised to 95 points, with a seventh review and a narrower stopping rule
+
+Alon, 2026-12-29, in the Claude session:
+
+> yes
+
+The question was: "Do you approve raising iteration 005 to 95 points to fix problems 1 to 6, moving problem 7 to the next iteration, and running one more Codex review on the final pushed commit under this narrower rule, still with no deployment?"
+
+- **Fixed now**: `d5123b45`, `9603ceb0`, `72b4bd2b`, `b9eb07c4`, `28ccc1c5` and `79c53491`.
+- **Next iteration**: `9eb04040`, beside the other deferred defects.
+- **Stopping rule**: after this review, a new problem blocks sign-off only if it makes things worse than the version in use: it exposes private data, duplicates an alert, or loses one that the version in use would deliver. The rest goes to the next iteration.
+
+## Iteration 005 raised to 98 points, with an eighth review under the same rule
+
+Alon, 2026-12-29, in the Claude session:
+
+> yes
+
+The question was: "Do you approve raising iteration 005 to 98 points to fix problems 1 to 3, moving the other seven to the next iteration, and running one more Codex review on the final pushed commit under the same narrower rule, still with no deployment?"
+
+- **Fixed now**: `0d9f74ca`, `383d31ec` and `b13938b0`.
+- **Next iteration**: `60284823`, `bbe80d39`, `a4b778bf`, `564273a4`, `37ff66b6`, `b77d7459` and `35d4cb71`, beside the other deferred defects.
+- **Still needed**: both rounds of the review allowance are used, so the eighth review waits for the owner's typed reset.
+
+## A rare loss after an outage and a change of settings is accepted
+
+Alon, 2026-12-29, in the Claude session:
+
+> 1. Yes, no warrty about this rare case
+
+The question was: "Do you accept that the new version can miss an event in this rare case, as a known limit of iteration 005?"
+
+- **The case**: after an outage or an incomplete read, the pairing or the rules of an unpaired camera change before the home has picked up an event. The version in use can still find that event, and the new one does not go back for it.
+- **Measured**: 9 of 1200 simulated events, with far more outages and changes than in normal use. The new version found 68 events that the version in use missed. Without a change of settings it lost none.
+- **Still needed**: the owner's typed reset for the eighth review.
+
+## Iteration 005 raised to 104 points, with a ninth review under the same rule
+
+Alon, 2026-12-29, in the Claude session:
+
+> yes
+
+The question was: "Do you approve raising iteration 005 to 104 points to fix these four problems and document the upgrade limit, moving `9fab76a6` and the `0baf86ad` fix to iteration 006, and running one more Codex review on the final pushed commit under the same rule, still with no deployment?"
+
+- **Fixed now**: `ebb41b03`, `86bc21f8`, `8b592c58` and `99f4d458`.
+- **Documented now**: after going back to the version in use, do not upgrade again with this build (`0baf86ad`). Its fix goes to the next iteration, and so does `9fab76a6`.
+- **The accepted rare loss**: the figure of 9 in 1200 came from a simulation that was too narrow. A harder one found 43 losses in 573 events with the version that was reviewed. The corrected version lost none of 958, so it no longer needs that acceptance.
+
+## Iteration 005 raised to 108 points, with a tenth review under the same rule
+
+Alon, 2026-12-30, in the Claude session:
+
+> yes
+
+The question was: "Do you approve raising iteration 005 to 108 points to fix `8b592c58`, `65b6e1d5` and `e5ea7cc4`, moving `984ce8b1` and `bd546640` to iteration 006, and running one more Codex review on the final pushed commit under the same rule, still with no deployment?"
+
+- **Fixed now**: `8b592c58`, `65b6e1d5` and `e5ea7cc4`.
+- **Next iteration**: `984ce8b1`, two summaries instead of one after outages close together, and `bd546640`, a gap between Ring's two histories that the version in use has as well.
+- **Separate approval for the review**: the owner then wrote "approved for allowance reset". Specrew needs it, because its two review rounds were used.
+
+## Iteration 005 raised to 112 points, with an eleventh review under the same rule
+
+Alon, 2026-12-30, in the Claude session:
+
+> OK, fix
+
+The question was: "Do you approve raising iteration 005 to 112 points to fix `8b592c58`, `d890695c`, `bda3af2c` and `e5ea7cc4`, moving `5248c61c` and `ddae6faf` to iteration 006, and running one more Codex review on the final pushed commit under the same rule, still with no deployment?"
+
+- **Fixed now**: `8b592c58`, `d890695c`, `bda3af2c` and `e5ea7cc4`. The question counted a silenced press that comes back as blocking, although the rule does not name it.
+- **Next iteration**: `5248c61c`, no report for a damaged history entry, and `ddae6faf`, an outage test that checks less than the evidence claimed. The documents that claimed more are corrected now.
+- **Still needed for the review**: the owner's separate approval to reset the review allowance.
+
+## A rare double announcement is accepted for iteration 005
+
+Alon, 2026-12-31, in the Claude session:
+
+> yes
+
+The question was: "Do you accept this rare double announcement as a known limit for iteration 005?"
+
+- **The limit**: the callback of a press at a paired doorbell is lost, and the official history tells the press late. Within about an hour the pairing is removed from the home's settings and the home is restarted. The community history then tells the press again. `77cf043` tells it once.
+- **How often**: once in 8,320 simulated presses.
+- **Why it is accepted**: the owner's rule counts a new duplicate as blocking, so it needed this decision. It takes a change of the settings by the owner. The two histories share no ID, and matching by time could hide a real second press.
+
+## Iteration 005 raised to 113 points, with a twelfth review of the known defects only
+
+Alon, 2026-12-31, in the Claude session:
+
+> 1. yes
+> 2. Yes
+> 3. Yes
+> 4. Yes, but ask the reviewer just to review the known bugs and fixes, not to look for new issues, unless something is totaly broken
+
+The four points were: fix `b78eca44` now, 113 points in total; accept what remains of `8b592c58` and `e5ea7cc4` as known limits; move the other five findings to iteration 006 and correct the two-day statement in the documents now; run one more Codex review on the final commit. The question ended with "still with no deployment".
+
+- **Fixed now**: `b78eca44`.
+- **Accepted limit `8b592c58`**: one press can be told twice when a database write fails just as the home starts without a pairing, the home stops within a minute after it told a press, and the pairing is then restored.
+- **Accepted limit `e5ea7cc4`**: a push that comes more than 15 minutes after its press can find the press already told as a late event.
+- **Next iteration**: `0659312b`, `acff91f5`, `70296b43`, `10b442a3` and `4408593e`.
+- **Scope of the review**: the known defects and their corrections. A new problem counts only if something is completely broken.
+
+## 2026-12-31T12:54:27Z — Deferred requirement SC-002 to iteration 006 (typed by the human)
+
+- **Decision ID**: defer-requirement-sc-002-aac626ab
+- **Type**: defer
+- **Affected Requirement**: SC-002
+- **Affected Iteration**: specs\001-ring-mcp-bridge\iterations\005
+- **Approving Human**: the human, by typed line
+- **Recorded At**: 2026-12-31T12:54:27Z
+- **Next Action**: deferred to iteration 006
+- **Rationale**: the human typed this deferral; Specrew wrote this entry from the captured line.
+- **Deferred Item**: requirement SC-002
+- **Destination**: iteration 006
+- **Authorization Ref**: typed-item-deferral:aac626abe8c119d72d08b0fcbb0a7473
+- **Authorization Fact**: .specrew/authority/item-deferrals/aac626abe8c119d7.json
+- **Authorization Text**:
+> defer requirement SC-002 to iteration 006
+
+## 2026-12-31T12:57:26Z — Deferred requirement SC-001 to iteration 006 (typed by the human)
+
+- **Decision ID**: defer-requirement-sc-001-d39f0b75
+- **Type**: defer
+- **Affected Requirement**: SC-001
+- **Affected Iteration**: specs\001-ring-mcp-bridge\iterations\005
+- **Approving Human**: the human, by typed line
+- **Recorded At**: 2026-12-31T12:57:26Z
+- **Next Action**: deferred to iteration 006
+- **Rationale**: the human typed this deferral when every task that traces SC-001 was done, so what is deferred is a gap in the requirement and not open work; Specrew wrote this entry from the captured line.
+- **Deferred Item**: requirement SC-001
+- **Destination**: iteration 006
+- **Authorization Ref**: typed-item-deferral:d39f0b75ecc752e6bfb402e1ca40f6cc
+- **Authorization Fact**: .specrew/authority/item-deferrals/d39f0b75ecc752e6.json
+- **Authorization Text**:
+> defer requirement SC-001 to iteration 006
+
+## 2026-12-31T13:01:13Z — Boundary enforcement: review-signoff
+
+- **Feature**: 001-ring-mcp-bridge
+- **Boundary Type**: review-signoff
+- **Current Boundary**: before-implement
+- **Requested Boundary**: review-signoff
+- **Enforcement Action**: blocked
+- **Launch Mode**: (none)
+- **Agent Response Snippet**: (none)
+- **Reason**: No persisted authorization matched before-implement -> review-signoff.
+
+## 2026-12-31T13:02:57Z — Deferred requirement FR-043 to iteration 006 (typed by the human)
+
+- **Decision ID**: defer-requirement-fr-043-4f15e45d
+- **Type**: defer
+- **Affected Requirement**: FR-043
+- **Affected Iteration**: specs\001-ring-mcp-bridge\iterations\005
+- **Approving Human**: the human, by typed line
+- **Recorded At**: 2026-12-31T13:02:57Z
+- **Next Action**: deferred to iteration 006
+- **Rationale**: the human typed this deferral when every task that traces FR-043 was done, so what is deferred is a gap in the requirement and not open work; Specrew wrote this entry from the captured line.
+- **Deferred Item**: requirement FR-043
+- **Destination**: iteration 006
+- **Authorization Ref**: typed-item-deferral:4f15e45dcc16c98999aaa22b19f07fb7
+- **Authorization Fact**: .specrew/authority/item-deferrals/4f15e45dcc16c989.json
+- **Authorization Text**:
+> defer requirement FR-043 to iteration 006
+
+## 2026-12-31T13:07:46Z — Constraint change detected: capacity_per_iteration
+
+- **Change Key**: constraint-a7690b61decb7b76f20f
+- **Boundary Attempt**: review-signoff
+- **Artifact**: .specrew/iteration-config.yml
+- **Previous Value**: 53
+- **Current Value**: 113
+- **Previous Auth Commit**: 1655f674d9a91cd9cc75a1ad782f40f7667c0bfd
+- **Current Auth Commit**: 3b77fe333b716ec6fc7921136342004fe6d6118e
+- **Authority**: This record makes the edit visible; it does not authorize the change.
+
+## 2026-12-31T13:08:36Z — Boundary sync: review-signoff
+
+- **Boundary Type**: review-signoff
+- **Feature Ref**: 001-ring-mcp-bridge
+- **Iteration Number**: 005
+- **Task ID**: (none)
+- **Auth Commit Hash**: 3b77fe333b716ec6fc7921136342004fe6d6118e
+- **Recorded At**: 2026-12-31T13:08:14Z
+
+## 2026-12-31T13:31:20Z — Boundary sync: retro
+
+- **Boundary Type**: retro
+- **Feature Ref**: 001-ring-mcp-bridge
+- **Iteration Number**: 005
+- **Task ID**: (none)
+- **Auth Commit Hash**: 1bea22ed8945eae449c226300afd6b6a2bea08b7
+- **Recorded At**: 2026-12-31T13:30:57Z
+
+## 2026-12-31T15:11:19Z — Boundary sync: iteration-closeout
+
+- **Boundary Type**: iteration-closeout
+- **Feature Ref**: 001-ring-mcp-bridge
+- **Iteration Number**: 005
+- **Task ID**: (none)
+- **Auth Commit Hash**: 0aca2cd013bd70e9bd8e91bb48551a5dd7280ae4
+- **Recorded At**: 2026-12-31T15:10:57Z
+
+## 2026-12-31T16:35:51Z — Constraint change detected: capacity_per_iteration
+
+- **Change Key**: constraint-db959998e271e56c9290
+- **Boundary Attempt**: plan
+- **Artifact**: .specrew/iteration-config.yml
+- **Previous Value**: 113
+- **Current Value**: 42
+- **Previous Auth Commit**: 0aca2cd013bd70e9bd8e91bb48551a5dd7280ae4
+- **Current Auth Commit**: 61dd08c341f8826d2fa0a5cd49e18fb5bd1d1723
+- **Authority**: This record makes the edit visible; it does not authorize the change.
+
+## 2026-12-31T16:35:52Z — Boundary sync warning: plan
+
+- **Boundary Type**: plan
+- **Latest Recorded Boundary**: iteration-closeout
+- **Recorded At**: 2026-12-31T16:35:52Z
+- **Warning**: Expected next boundary 'feature-closeout' but received 'plan'.
+
+## 2026-12-31T16:36:15Z — Boundary sync: plan
+
+- **Boundary Type**: plan
+- **Feature Ref**: 001-ring-mcp-bridge
+- **Iteration Number**: 006
+- **Task ID**: (none)
+- **Auth Commit Hash**: 61dd08c341f8826d2fa0a5cd49e18fb5bd1d1723
+- **Recorded At**: 2026-12-31T16:35:52Z
+
+## 2026-12-31T17:21:57Z — Boundary sync: tasks
+
+- **Boundary Type**: tasks
+- **Feature Ref**: 001-ring-mcp-bridge
+- **Iteration Number**: 006
+- **Task ID**: (none)
+- **Auth Commit Hash**: f0430f665215bdbc68d3672fd65656c04bff78f9
+- **Recorded At**: 2026-12-31T17:21:24Z
+
+## 2026-12-31T18:49:52Z — Constraint change detected: capacity_per_iteration
+
+- **Change Key**: constraint-187c62f14f62c7d0fa88
+- **Boundary Attempt**: before-implement
+- **Artifact**: .specrew/iteration-config.yml
+- **Previous Value**: 42
+- **Current Value**: 46
+- **Previous Auth Commit**: f0430f665215bdbc68d3672fd65656c04bff78f9
+- **Current Auth Commit**: c2c440460f9a6e2d62efc606dc2e6c31042f58ed
+- **Authority**: This record makes the edit visible; it does not authorize the change.
+
+## 2026-12-31T18:50:18Z — Boundary sync: before-implement
+
+- **Boundary Type**: before-implement
+- **Feature Ref**: 001-ring-mcp-bridge
+- **Iteration Number**: 006
+- **Task ID**: (none)
+- **Auth Commit Hash**: c2c440460f9a6e2d62efc606dc2e6c31042f58ed
+- **Recorded At**: 2026-12-31T18:49:53Z

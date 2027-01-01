@@ -26,6 +26,8 @@ import type {
   RingChange,
   RingDevice,
   RingHistoryEntry,
+  CameraHousehold,
+  HistoryStart,
   RingHistoryPort,
   RingLocation,
   RingPort,
@@ -43,7 +45,7 @@ import {
 } from "../../../../test/scenarios/index.ts";
 import { driveFakeClock } from "../../../../test/support/fake-ring-client.ts";
 import { Ingest } from "./index.ts";
-import type { InventoryOutcome } from "./index.ts";
+import type { IngestOptions, InventoryOutcome } from "./index.ts";
 
 const START = Date.UTC(2026, 10, 6, 9, 0, 0);
 const DEVICE_COUNT = 100;
@@ -1563,10 +1565,13 @@ describe("Ingest: the catch-up", () => {
     entries: readonly RingHistoryEntry[] = [];
     truncated = false;
     fails = false;
+    /** The cameras whose own history cannot be read. */
+    unread: readonly string[] = [];
     readonly asked: number[] = [];
+    household: CameraHousehold = { location_id: "loc-1" };
 
     cameraHistory(
-      sinceMs: number | ((id: string) => number),
+      sinceMs: number | HistoryStart,
     ): ReturnType<RingHistoryPort["cameraHistory"]> {
       const cameras = new Set([
         "42",
@@ -1574,7 +1579,10 @@ describe("Ingest: the catch-up", () => {
       ]);
       const marks = new Map<string, number>();
       for (const camera of cameras) {
-        const mark = typeof sinceMs === "number" ? sinceMs : sinceMs(camera);
+        const mark =
+          typeof sinceMs === "number"
+            ? sinceMs
+            : sinceMs(camera, this.household).from;
         this.asked.push(mark);
         marks.set(camera, mark);
       }
@@ -1583,12 +1591,16 @@ describe("Ingest: the catch-up", () => {
           new RingAdapterError("ring_unavailable", "Ring is down."),
         );
       }
+      const isRead = (id: string) => !this.unread.includes(id);
       return Promise.resolve({
         entries: this.entries.filter(
-          (found) => found.occurred_at > (marks.get(found.device_id) ?? 0),
+          (found) =>
+            isRead(found.device_id) &&
+            found.occurred_at > (marks.get(found.device_id) ?? 0),
         ),
-        truncated: this.truncated,
-        completeCameras: this.truncated ? [] : [...cameras],
+        truncated: this.truncated || this.unread.length > 0,
+        completeCameras: this.truncated ? [] : [...cameras].filter(isRead),
+        incompleteCameras: this.unread,
       });
     }
   }
@@ -1597,23 +1609,14 @@ describe("Ingest: the catch-up", () => {
     store: OutboxStore,
     history: RingHistoryPort,
     paired = false,
+    link = new LinkSlot(),
+    changes: Partial<IngestOptions> = {},
   ): Ingest {
     const ingest = new Ingest({
-      ...(paired && {
-        pairedCameras: [
-          {
-            activeFrom: new Date(0).toISOString(),
-            accountId: "owner",
-            ringDeviceId: "provider",
-            ringHouseholdId: "home",
-            locationId: "loc-1",
-            deviceId: "42",
-          },
-        ],
-      }),
+      ...(paired && pairedSince(0)),
       ring: new ScenarioEngine(clock),
       outbox: store,
-      link: new LinkSlot(),
+      link,
       clock,
       logger: new Logger({
         sink: (line) => lines.push(line),
@@ -1622,10 +1625,116 @@ describe("Ingest: the catch-up", () => {
       }),
       pushOn: true,
       history,
+      ...changes,
     });
     ingests.push(ingest);
     return ingest;
   }
+
+  function pairedSince(activeFrom: number): Partial<IngestOptions> {
+    return {
+      pairedCameras: [
+        {
+          activeFrom: new Date(activeFrom).toISOString(),
+          accountId: "owner",
+          ringDeviceId: "provider",
+          ringHouseholdId: "home",
+          locationId: "loc-1",
+          deviceId: "42",
+        },
+      ],
+    };
+  }
+
+  /** One run over a shared outbox and history, as after a restart with these settings. */
+  async function runWith(
+    changes: Partial<IngestOptions>,
+    { store, history }: { store: OutboxStore; history: FakeHistory },
+  ): Promise<string[]> {
+    const ingest = catchUpIngest(store, history, false, undefined, changes);
+    await ingest.catchUp(signal);
+    await ingest.stop();
+    const events = await store.takeDueEvents(signal);
+    for (const { eventId } of events) await store.acknowledge(eventId, signal);
+    return events.map(({ eventId }) => eventId);
+  }
+
+  /** A home that read its camera for the first time an hour ago, under these settings. */
+  async function homeReadBefore(
+    changes: Partial<IngestOptions> = {},
+    household: CameraHousehold = { location_id: "loc-1" },
+  ) {
+    clock = new FakeClock(START - hour);
+    const home = { store: await openStore(), history: new FakeHistory() };
+    home.history.household = household;
+    await home.store.startCatchup(START - 3 * hour, signal);
+    expect(await runWith(changes, home)).toEqual([]);
+    await clock.advance(hour);
+    return home;
+  }
+
+  it("counts a signed callback it cannot keep: refused until it knows the camera, dropped by a rule (K8)", async () => {
+    const store = await openStore();
+    const ingest = catchUpIngest(store, new FakeHistory(), true);
+    const [device] = standardHome().devices.filter(
+      (d) => d.type === "doorbell",
+    );
+    if (!device) throw new Error("The standard home has a doorbell.");
+    const intake = (deviceId: string) => ({
+      pair: {
+        activeFrom: new Date(0).toISOString(),
+        accountId: "owner",
+        ringDeviceId: "provider",
+        ringHouseholdId: "home",
+        locationId: device.location_id,
+        deviceId,
+      },
+      receipt: {
+        account: "owner",
+        deviceId: "provider",
+        eventId: "press",
+        kind: "ding" as const,
+        time: START,
+        components: [],
+      },
+      linkedAt: 0,
+      eventId: "ring-recording-press",
+      remember: () => undefined,
+    });
+    await expect(ingest.pairedRecording(intake("42"))).rejects.toThrow();
+    ingest.start();
+    await ingest.inventoryRequested(signal);
+    await expect(ingest.pairedRecording(intake("no-such"))).rejects.toThrow();
+    ingest.applyEventRules([
+      {
+        location_id: device.location_id,
+        camera_id: device.device_id,
+        action: "drop",
+      },
+    ]);
+    await ingest.pairedRecording(intake(device.device_id));
+    expect((await store.eventBacklog(signal)).count).toBe(0);
+    const codes = lines.filter((l) => l.includes("ingest_callback_discarded"));
+    expect(codes).toHaveLength(3);
+    expect(codes[1]).toContain("camera_unknown");
+    expect(codes[2]).toContain("dropped_by_rule");
+  });
+
+  it("finds a press from an outage that began before the first catch-up", async () => {
+    const store = await openStore();
+    const history = new FakeHistory();
+    const first = catchUpIngest(store, history);
+    first.start();
+    await clock.advance(30_000);
+    await first.stop();
+    history.entries = [entry("9000001", START + 2 * 60_000)];
+    await clock.advance(5 * 60_000);
+    const second = catchUpIngest(store, history);
+    second.start();
+    await second.catchUp(signal);
+    expect((await store.eventBacklog(signal)).count).toBe(1);
+    await second.stop();
+  });
 
   it("starts tracking at its first run, and recovers nothing then", async () => {
     const store = await openStore();
@@ -1663,6 +1772,7 @@ describe("Ingest: the catch-up", () => {
       recovered: 3,
       duplicates: 0,
       limited: false,
+      incompleteCameras: [],
     });
     const events = await store.takeDueEvents(signal);
     expect(events.map((event) => event.eventId)).toEqual([
@@ -1688,6 +1798,59 @@ describe("Ingest: the catch-up", () => {
     expect(lines.join("\n")).not.toContain("Front Door");
   });
 
+  it("tries again when one camera could not be read, keeps the batch open, and repeats no other camera's event", async () => {
+    const store = await openStore();
+    const history = new FakeHistory();
+    const slot = new LinkSlot();
+    const ingest = catchUpIngest(store, history, false, slot);
+    await store.startCatchup(START - hour, signal);
+    const quiet = { sink: () => undefined, now: () => 0 };
+    slot.put(
+      createLinkPair(new Logger({ ...quiet, minLevel: "debug" })).dialer,
+    );
+    await ingest.sessionOpened("session-one", signal);
+    history.entries = [
+      entry("read", START - 2),
+      entry("missed", START - 1, { device_id: "other-camera", kind: "ding" }),
+    ];
+    history.unread = ["other-camera"];
+    const written: string[] = [];
+    const markers: string[] = [];
+    const collect = async () => {
+      await store.markAllUnsent(signal);
+      for (const { eventId } of await store.takeDueEvents(signal)) {
+        written.push(eventId);
+        await store.acknowledge(eventId, signal);
+      }
+      for (const { kind, messageId } of await store.takeDue(100, signal)) {
+        if (kind === "catchup_done") markers.push(kind);
+        await store.acknowledge(messageId, signal);
+      }
+    };
+
+    await ingest.catchUpIfDue(signal);
+    await collect();
+    expect(written).toEqual(["read-m"]);
+    expect(markers).toEqual([]);
+    expect([...(await store.cameraCheckpoints(signal)).keys()]).toEqual(["42"]);
+
+    history.unread = [];
+    await clock.advance(5 * 60_000);
+    await ingest.catchUpIfDue(signal);
+    await collect();
+    expect(markers).toEqual(["catchup_done"]);
+    // No regular read of this camera ever finished, so only the next regular one tells its press.
+    expect(written).toEqual(["read-m"]);
+    await clock.advance(54 * 60_000);
+    await ingest.catchUpIfDue(signal);
+    await collect();
+    expect(written).toEqual(["read-m"]);
+    await clock.advance(60_000);
+    await ingest.catchUpIfDue(signal);
+    await collect();
+    expect(written).toEqual(["read-m", "missed-d"]);
+  });
+
   it("keeps community catch-up for the unpaired camera only", async () => {
     const store = await openStore(),
       history = new FakeHistory();
@@ -1701,6 +1864,359 @@ describe("Ingest: the catch-up", () => {
     expect((await store.takeDueEvents(signal)).map((e) => e.eventId)).toEqual([
       "unpaired-m",
     ]);
+  });
+
+  describe("after a camera's pairing or its rules changed", () => {
+    const minute = 60_000;
+    const press = (id: string, minutesAgo: number) =>
+      entry(id, START - minutesAgo * minute, { kind: "ding" });
+    const unpaired: Partial<IngestOptions> = {};
+    const later = pairedSince(START + 5 * hour);
+    let home: { store: OutboxStore; history: FakeHistory };
+    beforeEach(async () => {
+      home = { store: await openStore(), history: new FakeHistory() };
+      await home.store.startCatchup(START - 3 * hour, signal);
+    });
+
+    it.each([
+      ["removed", unpaired],
+      ["set to start later", later],
+    ])(
+      "does not tell a press again that its callback told, when the pairing was %s",
+      async (_change, next) => {
+        home = await homeReadBefore(pairedSince(0));
+        home.history.entries = [press("told", 10)];
+        expect(await runWith(pairedSince(0), home)).toEqual([]);
+        await clock.advance(minute);
+        // Ring lists this one only now. Its callback came while the pairing held.
+        home.history.entries = [press("told", 10), press("listed-late", 40)];
+        expect(await runWith(next, home)).toEqual([]);
+        await clock.advance(minute);
+        home.history.entries = [
+          entry("new", START + minute + 1, { kind: "ding" }),
+        ];
+        expect(await runWith(next, home)).toEqual(["new-d"]);
+      },
+    );
+
+    it("still finds a press from before a pairing that Ring lists late, while nothing changes", async () => {
+      const pairing = pairedSince(START - 5 * minute);
+      home = await homeReadBefore(pairing);
+      expect(await runWith(pairing, home)).toEqual([]);
+      await clock.advance(minute);
+      home.history.entries = [press("before", 10), press("during", 4)];
+      expect(await runWith(pairing, home)).toEqual(["before-d"]);
+    });
+
+    it("still tells a press when the camera's history could not be read while it was paired", async () => {
+      home.history.truncated = true;
+      home.history.entries = [press("unsure", 10)];
+      expect(await runWith(pairedSince(0), home)).toEqual([]);
+      home.history.truncated = false;
+      expect(await runWith(unpaired, home)).toEqual(["unsure-d"]);
+    });
+
+    it("keeps silent about what a rule dropped, also after the rule is gone", async () => {
+      const eventRules = [
+        {
+          location_id: "loc-1",
+          camera_id: "42",
+          kind: "doorbell.ding",
+          action: "drop",
+        },
+      ] satisfies IngestOptions["eventRules"];
+      home = await homeReadBefore({ eventRules });
+      home.history.entries = [press("dropped", 10)];
+      expect(await runWith({ eventRules }, home)).toEqual([]);
+      await clock.advance(minute);
+      // Ring lists this one only now. The rule held when the hour was read.
+      home.history.entries = [press("dropped", 10), press("listed-late", 40)];
+      expect(await runWith({}, home)).toEqual([]);
+      await clock.advance(minute);
+      expect(await runWith({}, home)).toEqual([]);
+    });
+  });
+
+  it.each<[string, CameraHousehold, CameraHousehold, string[]]>([
+    ["moved", { location_id: "loc-1" }, { location_id: "loc-2" }, ["known-d"]],
+    [
+      "was shared before",
+      { location_id: "loc-1", ownership: "shared" },
+      { location_id: "loc-1" },
+      [],
+    ],
+  ])(
+    "does not tell a household about the time before it had a camera that %s",
+    async (_change, before, after, told) => {
+      const home = await homeReadBefore({}, before);
+      const press = (id: string, at: number, household: CameraHousehold) =>
+        entry(id, at, { kind: "ding", ...household });
+      const known = START - 10 * 60_000;
+      home.history.entries = [press("known", known, before)];
+      expect(await runWith({}, home)).toEqual(told);
+      home.history.household = after;
+      home.history.entries = [
+        press("known", known, after),
+        press("listed-late", START - 40 * 60_000, after),
+      ];
+      for (let read = 0; read < 2; read += 1) {
+        await clock.advance(60_000);
+        expect(await runWith({}, home)).toEqual([]);
+      }
+      home.history.entries = [press("new", clock.now() + 1, after)];
+      await clock.advance(60_000);
+      expect(await runWith({}, home)).toEqual(["new-d"]);
+    },
+  );
+
+  // DRIFT-002-17: Ring keeps one ID for a doorbell's whole visit.
+  it.each(["live", "history"])(
+    "tells a press that Ring lists late under the ID of a person told from %s",
+    async (source) => {
+      const home = await homeReadBefore();
+      const person = entry("visit", START - 10 * 60_000, { person: true });
+      if (source === "live") {
+        const ingest = catchUpIngest(home.store, home.history);
+        ingest.pushReceived({
+          device_id: "42",
+          location_id: "loc-1",
+          device_type: "doorbell",
+          payload: {
+            android_config: { category: "com.ring.pn.live-event.motion" },
+            analytics: { triggered_at: person.occurred_at },
+            data: { event: { ding: { id: "visit", subtype: "human" } } },
+          },
+        });
+        await ingest.flush();
+        await ingest.stop();
+      } else home.history.entries = [person];
+      expect(await runWith({}, home)).toEqual(["visit-p"]);
+      await clock.advance(60_000);
+      const press = entry("visit", START - 9 * 60_000, { kind: "ding" });
+      home.history.entries = [person, press];
+      expect(await runWith({}, home)).toEqual(["visit-d"]);
+    },
+  );
+
+  describe("the reads between two regular ones", () => {
+    const minute = 60_000;
+    const eventRules = [
+      {
+        location_id: "loc-1",
+        camera_id: "42",
+        kind: "motion",
+        action: "store_only",
+      },
+    ] satisfies IngestOptions["eventRules"];
+    let store: OutboxStore;
+    let history: FakeHistory;
+    beforeEach(async () => {
+      store = await openStore();
+      history = new FakeHistory();
+      await store.startCatchup(START - hour, signal);
+    });
+    async function openHome(changes: Partial<IngestOptions> = {}) {
+      const slot = new LinkSlot();
+      const logger = new Logger({
+        sink: () => undefined,
+        now: () => 0,
+        minLevel: "debug",
+      });
+      slot.put(createLinkPair(logger).dialer);
+      const ingest = catchUpIngest(store, history, false, slot, changes);
+      await ingest.sessionOpened("session", signal);
+      return ingest;
+    }
+    /** Runs the scheduler's check each minute and gives the events it sent. */
+    async function ticks(ingest: Ingest, minutes: number): Promise<string[]> {
+      const told: string[] = [];
+      for (let n = 0; n < minutes; n += 1) {
+        await ingest.catchUpIfDue(signal);
+        await store.markAllUnsent(signal);
+        for (const { eventId } of await store.takeDueEvents(signal)) {
+          told.push(eventId);
+          await store.acknowledge(eventId, signal);
+        }
+        for (const { messageId } of await store.takeDue(100, signal))
+          await store.acknowledge(messageId, signal);
+        await clock.advance(minute);
+      }
+      return told;
+    }
+
+    it("lose no press that Ring lists after them, when a rule then changes", async () => {
+      // The camera's history fails at first, so it is read again within minutes.
+      history.unread = ["42"];
+      let ingest = await openHome();
+      expect(await ticks(ingest, 1)).toEqual([]);
+      history.unread = [];
+      expect(await ticks(ingest, 5)).toEqual([]);
+      await ingest.stop();
+      history.entries = [entry("late", START + 5_000, { kind: "ding" })];
+      ingest = await openHome({ eventRules });
+      expect(await ticks(ingest, 1)).toEqual(["late-d"]);
+    });
+
+    it("do not move the regular ones", async () => {
+      const ingest = await openHome();
+      const minutes: number[] = [];
+      for (let n = 0; n <= 70; n += 1) {
+        const before = history.asked.length;
+        await ticks(ingest, 1);
+        if (history.asked.length > before) minutes.push(n);
+      }
+      // The batch ends after 15 minutes without an inventory; the session is then no longer new.
+      expect(minutes).toContain(60);
+      expect(minutes.filter((n) => n > 0 && n < 60).length).toBeGreaterThan(0);
+      expect(await store.cameraCheckpoints(signal)).toEqual(
+        new Map([["42", START + 60 * minute]]),
+      );
+    });
+
+    it.each([
+      ["half a minute", 0.5],
+      ["3 minutes", 3],
+      ["14 minutes", 14],
+    ])("leave a press to its push for %s", async (_title, minutes) => {
+      const ingest = await openHome();
+      await ticks(ingest, 1);
+      const pressAt = (id: string, at: number) =>
+        entry(id, at, { kind: "ding" });
+      const pushed = pressAt("pushed", clock.now());
+      await clock.advance(minutes * minute);
+      history.entries = [pushed];
+      await ingest.catchUp(signal, false);
+      ingest.pushReceived({
+        device_id: "42",
+        location_id: "loc-1",
+        device_type: "doorbell",
+        payload: {
+          android_config: { category: "com.ring.pn.live-event.ding" },
+          analytics: { triggered_at: pushed.occurred_at },
+          data: { event: { ding: { id: "pushed", subtype: "ding" } } },
+        },
+      });
+      await ingest.flush();
+      await store.markAllUnsent(signal);
+      const events = await store.takeDueEvents(signal);
+      expect(events.map(({ eventId }) => eventId)).toEqual(["pushed-d"]);
+      expect(events[0]?.body.from_history).not.toBe(true);
+    });
+
+    it("find a press whose push was lost, as soon as no push is expected", async () => {
+      const ingest = await openHome();
+      expect(await ticks(ingest, 8)).toEqual([]);
+      history.entries = [entry("not-pushed", clock.now(), { kind: "ding" })];
+      // The session is no longer new when the wait ends.
+      expect(await ticks(ingest, 15)).toEqual([]);
+      expect(await ticks(ingest, 1)).toEqual(["not-pushed-d"]);
+      expect(await ticks(ingest, 60)).toEqual([]);
+    });
+
+    it("leave a press that a rule dropped to the regular read, when the rule is gone", async () => {
+      const ingest = await openHome();
+      await ticks(ingest, 1);
+      const rules = [
+        {
+          location_id: "loc-1",
+          camera_id: "42",
+          kind: "doorbell.ding",
+          action: "drop" as const,
+        },
+      ];
+      await ingest.updateEventRules(rules);
+      history.entries = [entry("dropped", clock.now(), { kind: "ding" })];
+      await clock.advance(minute);
+      await ingest.updateEventRules([]);
+      await clock.advance(20 * minute);
+      await ingest.catchUp(signal, false);
+      expect(await store.takeDueEvents(signal)).toEqual([]);
+      // The release before reads only then, and by the rules of that time.
+      await ingest.updateEventRules(rules);
+      expect(await ticks(ingest, 60)).toEqual([]);
+    });
+
+    it("find a press, and leave a motion to the regular read, when its label is final", async () => {
+      ({ store, history } = await homeReadBefore());
+      const ingest = await openHome();
+      await ticks(ingest, 1);
+      const press = entry("press", START - minute, { kind: "ding" });
+      const motion = (person: boolean) =>
+        entry("motion", START - 2 * minute, { person });
+      history.entries = [press, motion(false)];
+      expect(await ticks(ingest, 15)).toEqual(["press-d"]);
+      history.entries = [press, motion(true)];
+      expect(await ticks(ingest, 60)).toEqual(["motion-p"]);
+    });
+  });
+
+  describe("when Ring changes whether a motion shows a person", () => {
+    const motion = (person: boolean) =>
+      entry("one", START - 10 * 60_000, { person });
+    const labels = [
+      ["a person, then plain", true, "one-p"],
+      ["plain, then a person", false, "one-m"],
+    ] as const;
+
+    it.each(labels)(
+      "tells it once from two reads: %s",
+      async (_order, first, told) => {
+        const home = await homeReadBefore();
+        home.history.entries = [motion(first)];
+        expect(await runWith({}, home)).toEqual([told]);
+        await clock.advance(60_000);
+        home.history.entries = [motion(!first)];
+        expect(await runWith({}, home)).toEqual([]);
+      },
+    );
+
+    it.each(labels)(
+      "tells it once from a read of the last release and one of this: %s",
+      async (_order, first) => {
+        const home = { store: await openStore(), history: new FakeHistory() };
+        await home.store.startCatchup(START - 3 * hour, signal);
+        // The release before kept only the place it had read to.
+        await home.store.checkpointCamera("42", START, signal);
+        home.history.entries = [motion(!first)];
+        await clock.advance(60_000);
+        expect(await runWith({}, home)).toEqual([]);
+        await clock.advance(60_000);
+        expect(await runWith({}, home)).toEqual([]);
+      },
+    );
+
+    it("does not add a row that Ring lists late to the live event", async () => {
+      const store = await openStore();
+      const history = new FakeHistory();
+      await store.startCatchup(START - 3 * hour, signal);
+      const ingest = catchUpIngest(store, history);
+      ingest.pushReceived({
+        device_id: "42",
+        location_id: "loc-1",
+        device_type: "doorbell",
+        payload: {
+          android_config: { category: "com.ring.pn.live-event.motion" },
+          analytics: { triggered_at: START - 10 * 60_000 },
+          data: { event: { ding: { id: "one", subtype: "human" } } },
+        },
+      });
+      await ingest.flush();
+      await ingest.catchUp(signal);
+      await clock.advance(60_000);
+      history.entries = [motion(false)];
+      await ingest.catchUp(signal);
+      const events = await store.takeDueEvents(signal);
+      expect(events.map(({ eventId }) => eventId)).toEqual(["one-p"]);
+    });
+  });
+
+  it("finds a press that Ring lists almost an hour late", async () => {
+    const { store, history } = await homeReadBefore();
+    const ingest = catchUpIngest(store, history);
+    await ingest.catchUp(signal);
+    history.entries = [entry("late", START - 59 * 60_000, { kind: "ding" })];
+    await clock.advance(60_000);
+    expect(await ingest.catchUp(signal)).toMatchObject({ recovered: 1 });
   });
 
   it("stores an event seen both by push and by catch-up once, even when the mark did not move with the push", async () => {
@@ -1728,6 +2244,46 @@ describe("Ingest: the catch-up", () => {
       "9000005-m",
     ]);
   });
+
+  it.each([
+    ["regular reads", [true, true]],
+    ["the reads between them", [false, false]],
+    ["a regular read and one after it", [true, false]],
+  ])(
+    "reports a camera's gap of more than 24 hours once: %s",
+    async (_title, reads) => {
+      const store = await openStore();
+      const history = new FakeHistory();
+      const ingest = catchUpIngest(store, history);
+      const camera = standardHome().devices.find(
+        ({ type }) => type === "camera",
+      );
+      if (!camera) throw new Error("The simulated home has no camera.");
+      history.entries = [entry("1", 0, { device_id: camera.device_id })];
+      const reports = async () =>
+        (await store.takeDueEvents(signal)).filter(
+          ({ body }) => body.kind === "health.history_incomplete",
+        );
+      await store.startCatchup(START - 90 * hour, signal);
+      await ingest.catchUp(signal);
+      // A camera that was never read has no gap that this home knows of.
+      expect(await reports()).toEqual([]);
+      await clock.advance(30 * hour);
+      // Before the inventory, nobody knows whom to tell. The gap must not be forgotten.
+      await ingest.catchUp(signal);
+      expect(await reports()).toEqual([]);
+      await ingest.inventoryRequested(signal);
+      for (const isRegular of reads) {
+        await ingest.catchUp(signal, isRegular);
+        await store.endRecoveryBatch([], signal);
+      }
+      const places = await store.cameraCheckpoints(signal);
+      expect(places.get(camera.device_id)).toBe(clock.now());
+      expect(await reports()).toMatchObject([
+        { body: { location_id: camera.location_id } },
+      ]);
+    },
+  );
 
   it("recovers only 24 hours of a 30-hour gap and says so", async () => {
     const store = await openStore();

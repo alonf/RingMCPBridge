@@ -169,18 +169,18 @@ Types:
 | `seq` | integer | per location, from `log_meta.next_seq`; never reused | IA D7, DS5 |
 | `kind` | string, open list | ERD `type`; unknown Ring kinds become `ring.other` | IA D7, CD4 |
 | `priority` | enum `HIGH`, `MEDIUM`, `LOW` | set by Classify from policy data | IA D7, FR-009 |
-| `occurred_at` | timestamp | Ring's time (`ring_ts`); ERD `ts` | IA D7, OR §journey |
+| `occurred_at` | timestamp | Ring's time (`ring_ts`); ERD `ts`. From 005 it is the start of the recording when only Ring's official history shows the event, and the contract marks it with `time_estimated` | IA D7, OR §journey |
 | `received_at` | timestamp | the connector's receive time, stamped by Ingest; the late rule measures from it | IA D7, CD-A4, PT-25 |
 | `stored_at` | timestamp | the core's commit time; internal, not in the contract | OR §journey |
 | `device_id` | string, optional | foreign key to Device; health and bridge events have none | DS ERD |
 | `summary` | string, untrusted-derived | one line; built from Ring names | IA D7, FR-033 |
 | `media_id` | string, optional | foreign key to Media item; becomes the `frame` link; 003 | DS ERD, FR-014 |
 | `late` | boolean | default false; set by the core's Classify engine | IA §Amendments (OR, CD-A4), PT-25 |
-| `data` | json | kind-specific detail: Ring's own kind name for `ring.other` (untrusted), the recovery-summary fields for `bridge.events_recovered` | DS ERD, CD4, CD-A4 |
+| `data` | json | kind-specific detail: Ring's own kind name for `ring.other` (untrusted), the recovery-summary fields for `bridge.events_recovered`; from 005 `recovery` (batch ID, delayed) and `recording` (interval), as in `contracts/connector-link.md` | DS ERD, CD4, CD-A4 |
 
 `log_meta` (one row per location): `location_id`, `epoch`, `next_seq` (DS ERD).
 
-Contract-only fields derived at the edge: `occurred_at_local` and `received_at_local` [P names] (IA D7 "UTC, plus local"), `device` `{id, name, room}` (IA D7), `frame` (IA D7) and `recovered` [P name] (CD-A4). See `contracts/events.schema.json`.
+Contract-only fields derived at the edge: `occurred_at_local` and `received_at_local` [P names] (IA D7 "UTC, plus local"), `device` `{id, name, room}` (IA D7), `frame` (IA D7), `recovered` [P name] (CD-A4), and from 005 `time_estimated` and `recording`. See `contracts/events.schema.json`.
 
 - **Relationships:** an Event belongs to one Location and at most one Device. It may point to one Media item (DS ERD).
 - **Validation:**
@@ -209,6 +209,8 @@ Contract-only fields derived at the edge: `occurred_at_local` and `received_at_l
    +-- arrives more than 2 min after received_at ------> late = true (held at home)
    +-- from_history = true (read from Ring history ----> late = true, keeps Ring's time
        after a gap of up to 24 h)                        (from_history: see Readings 1)
+   +-- a signed callback reached home more than ------> late = true (005)
+       3 min after the press or motion
                                                           |
  late = true: stored, readable by cursor, keeps its priority, NOT pushed one by one
                                                           |
@@ -217,6 +219,8 @@ Contract-only fields derived at the edge: `occurred_at_local` and `received_at_l
    its priority = the highest among the late events; it is pushed to every agent
    even when that priority is LOW. Nothing late: no summary.
 ```
+
+From 005 the marker ends one recovery batch. It closes the late events of that batch and those without a batch, never another batch's. If Ring's history stays unreadable, a `health.history_incomplete` event says so (`contracts/connector-link.md`).
 
 The 2 minutes is policy data, tuned in the pilot. The home VM and Azure clocks are assumed NTP-synced (CD-A4).
 
@@ -298,7 +302,7 @@ A push filter holds, per client, which sensors and priorities are pushed beyond 
 `age_s` is computed at read time (FR-016).
 
 - **Validation:**
-  - frames are JPEG and at most 1280 px (FR-016, IA §Rules 4);
+  - frames are JPEG and at most 1280 px on the longest edge (FR-016, IA §Rules 4). From 005 an event photo can also have a larger `service` variant, for external services only. The two variants have separate cache keys, and the standard variant keeps the key it had. A cached photo above the limit counts as a service variant, whatever its key;
   - no public or pre-signed links: the requesting agent reads with its own token. An approved service reads with its own identity and a short-lived grant for the selected photo or clip (FR-018, FR-020);
   - nothing is returned for a camera whose media switch is off (FR-020);
   - battery cameras are capped per hour, with no unprompted live view (FR-019, AC B9);
@@ -307,14 +311,15 @@ A push filter holds, per client, which sensors and priorities are pushed beyond 
 
 ### Action plan and confirmation
 
-**Iteration**: 003 (tier a: arm, lights); 004 (tier b: disarm). **Owner**: Command (stored parts); Safety engine (builds and checks the plan; no storage).
+**Iteration**: 004 (tier-a Arm and built-in lights carried from 003, plus tier-b Disarm). **Owner**: Command (stored parts); Safety engine (builds and checks the plan; no storage).
 
-There is no plan table. The Safety engine builds the plan from live state. A one-time token, signed with the plan-token key, binds it to the user, the client and the exact plan. Only used token ids are stored (IA D8 arm table, IA §Rules surfaced 2, SC4, DS ERD).
+There is no plan table. The Safety engine builds the plan from live state. A one-time token, signed with the plan-token key, binds it to the user, the client and the exact plan. For Away to Home, Command also retains a short-lived, server-side record of the owner decision. For other tier-a actions only used token ids are stored (IA D8 arm table, IA §Rules surfaced 2, SC4, DS ERD).
 
 | Field (in the plan and token) | Type | Notes | Source |
 |---|---|---|---|
 | `action` | enum `arm_home`, `arm_away`, `light_on`, `light_off`, `disarm` | `disarm`: 004 | IA D7, FR-022 |
 | `location_id` / `device_id` | string | the target; `device_id` for lights (`device` reference in the reply) | FR-022 |
+| `source_mode` | enum `disarmed`, `home`, `away` | Required for Arm Home. The signed plan binds this observed mode, the household and the destination encoded by `action`. An unknown or stale mode cannot authorize dispatch. | FR-023 |
 | `summary` | string | plain words: what will happen | FR-023 |
 | `consequence` | string | for arming: the exit-delay rule (any contact opened after the delay sounds the alarm) and the monitoring state | FR-023, IA §Rules surfaced 3 |
 | `bypass` | list | open contacts the arm bypasses: device references in the reply, device ids in the token and the link `cmd`; [P] name for D8's "bypass list" | IA D8 steps 3 and 7 |
@@ -328,11 +333,14 @@ There is no plan table. The Safety engine builds the plan from live state. A one
 Stored rows (Command):
 
 - `used_token`: `jti` (primary key) and an expiry for the purge [P] (DS ERD, DS4).
+- For Away to Home, bind the protected owner decision to `jti`, `sub`, `client_id`, `location_id`, `source_mode`, `action` and `expires_at`. Only a verified owner response may set it to approved. Page links and MCP tokens identify the request. Neither is proof of approval. Consume approval and claim the command once, atomically. Decline, expiry or changed mode invalidates the request.
 - `pending_disarm`: `request_id` (primary key), `command_id`, `sub`, `client_id`, `expires_at` (2 min) and `status` [P]. The sealed (AEAD) `requestState` points to it (IA D8 disarm step 3, DS ERD).
+- Iteration 004 cancels pending Disarm on restart and persists failed PIN count and lock expiry independently. A fifth wrong entry raises HIGH and starts a 15-minute lock. Expiry grants five fresh attempts; a correct entry clears the count. Store only a slow one-way PIN hash in Secrets. Keep the submitted PIN out of command rows, MCP payloads, audit and logs.
 
 **Validation:**
 
 - valid for 2 minutes, one use, and only from the client and user it was issued to (FR-023, FR-025);
+- for any Arm Home, verify the source mode at confirm and again on the home connector immediately before calling Ring. If the mode is stale, unknown or different, send nothing and require a new prepare. On Away to Home also require the bound owner decision, including for read-only and media-only callers;
 - if the plan changed between prepare and confirm, the confirm fails with `CONFIRMATION_INVALID` (IA §Rules surfaced 2);
 - disarm is off by default, offered only to MRTR clients that declare URL elicitation, and never in mode A (FR-027, IA D8 b, FR-045).
 
@@ -344,6 +352,7 @@ Stored rows (Command):
    v
  [issued] --2 min pass------------------------------> [expired] (confirm: CONFIRMATION_INVALID)
    | confirm_action: same client, same sub, unused, not expired
+   | Away to Home also requires a verified, matching owner decision
    v
  [used]  (jti stored in used_token at once)
    | state read again
@@ -381,6 +390,8 @@ Stored rows (Command):
 | `outcome` | enum `done`, `not_done`, `unknown` | | FR-024, IA §Reply, error and event shapes |
 | `error_code` | string, optional | for example `RING_REJECTED`, `TIMEOUT` | IA §Error codes |
 | `result` | json | for example `alarm_mode`, `as_of`, `auto_off_at` | IA D8 step 10 |
+
+Iteration 004 records automatic or interactive execution, and correlates the advance notice, command outcome and outcome notice by command ID. Store a timestamp and send result for each notice attempt. Append a matching late execution reply after a timeout. A subsequent mode observation carries its own timestamp and cannot establish the earlier command's outcome. Preserve unique claims at the core and the home connector across concurrent requests and restarts.
 
 Only the primary key is in the ERD. The other columns are [P].
 
@@ -428,6 +439,37 @@ Only the primary key is in the ERD. The other columns are [P].
 
 `audit_anchor`: one row per chain, holding the oldest kept `seq` and its hash, so each chain still verifies after its own purge (DS5, PT-33). A purge only ever removes the oldest entries of one chain, so retention classes never interleave.
 
+**Restart of the event chain (006).** The core released on 2 December 2026 (`77cf043`) can run on the newer schema after the owner goes back to it. It writes `events-30d` entries without check values, and its purge deletes expired entries without moving the anchor. It never writes to the other two chains. A newer core handles this in two steps. The first is short, so that no event has to wait for the second. For this, the chain row gets a new column, `head_seq`: the number of the last protected entry. The newer core writes it together with the head value, and the released core never touches it.
+
+*Signs.* After each time the core takes the lease (FR-044), and before that lease term accepts a link or starts its maintenance, two short reads look for the signs. Without a sign, or without an anchor, nothing else happens.
+
+1. The last entry of the chain comes after the anchor and has no check values.
+2. The first entry after the anchor is not the next number, or no entry is left although the counter says that there were some.
+
+*Step 1: restart.* One transaction under the lock of the chain row does this, with a fixed number of reads and writes:
+
+- It saves the old section in the new table `audit_section`: the old anchor and its hash, the old head value with its number and its day, the last number before the counter, the state `unchecked`, and the time of the restart with the number of its `audit-1y` entry for the notice.
+- It moves the anchor to that last number and empties the anchor hash, the head value and its number. This is the state after the first upgrade, so the next event starts a new protected part.
+- It writes one `security` entry to `audit-1y`: action `event_audit_restarted`, and as reference the first and last number of the old section.
+
+A second start finds no sign and does nothing. Going back again and upgrading again makes another section. If the database fails, the transaction rolls back. The core then tries again before it accepts a link, as it does for every other start step that needs the database.
+
+*Step 2: check of the old section.* The audit monitor does this in the background for every unchecked section, also when the current lease term found no sign. It starts again after a failure. The section is `checked` only if all of these are true. Otherwise it is a `mismatch`, with the same alert as every other mismatch.
+
+- Every entry up to the number of the head is protected. Every later entry is unprotected and has exactly the form that the released core writes: every column that the newer core added is empty. Anything else is a mismatch, for example a protected entry whose check values were emptied.
+- The numbers have no hole after the first remaining entry, and the last one is the last number of the section. No entry at all can be left, if the next rules allow it.
+- The remaining protected entries pass the check of their own values and of their links. If the first one has the next number after the old anchor, it must also link to that anchor.
+- The section had protected entries if the number of the head is higher than the old anchor. Then the entry with that number carries the head value. If that entry is gone, its recorded day must be at least the retention time ago, and no entry up to that number may be left.
+- If the section had no protected entries, any number of missing entries is normal.
+
+The result is one more `security` entry in `audit-1y`: action `event_audit_checked` with the result and the count of entries. The new state of the section and this entry are written in one transaction, so a repeated check adds no second entry. The purge deletes no entry of a section before it is `checked`. A mismatch stops the purge as before, but never the sending of saved recovery pushes. The query for those pushes has its own limit of 24 hours, so none is sent later when the purge fails.
+
+*Notice.* For 24 hours after a restart, the health sample names the number of its entry in `audit-1y`. If there were several restarts in that time, the sample names each of them, for example `audit_restarts: seq_12_15`. A log value has a limited length, so it names the five newest at most. The core reads it from the database, so a restart or an outage of the core does not lose it. The alert rule makes one alert for each number, by email and SMS: "The event audit started again after an older version ran. If you did not go back to an older version, check the security audit on the admin page."
+
+*Limits.* Two unusual cases give a mismatch that the owner must look at, although nobody changed anything. The released purge deletes by time and not by number, so a clock that was set back can leave a hole. And a transaction of the released core that starts before the change of the lease and ends after the restart can add an unprotected entry to the new part. When the owner upgrades again after going back, the released core is therefore stopped first, and the restart begins only after its longest transaction time. Neither case loses an alert.
+
+Entries that disappear at the very start of the chain look the same as the purge of the released core. Only the notice shows them. The event chain has no secret key and no write-once copy. Somebody who can write to the database could therefore already calculate the whole chain again without any sign. The restart adds no new way to hide a change from such a person.
+
 - **WORM (H):** two containers, `audit-90d/` (control, media access) and `audit-1y/` (security, config), one append blob per day. The core may only append. Unlocked during the pilot (SC5).
 - **Validation:**
   - every control action, confirmation, media access, security event and configuration change is audited (FR-035). FR-035's list is the minimum set (PT-23);
@@ -455,6 +497,7 @@ Only the primary key is in the ERD. The other columns are [P].
 | `elicitation_only` | boolean, default false | [P] name for the per-agent switch | SC6 |
 | `revoked_at` | timestamp, optional | [P] | FR-031 |
 | `last_seen_at` | timestamp | [P] | UX layout (Agents) |
+| `external_service_at` | timestamp, optional | [P] name; when the owner marked this receiver as an external service. Absent means agent. Only the owner sets it. Revoking the client or removing its media scope clears it. 005 | FR-016, FR-020 |
 
 `oidc_item` (Grants; node-oidc-provider's adapter): one generic table, `model` and `id` (the primary key), `grant_id`, `uid`, `data` (json), `expires`. It holds clients (CIMD or DCR), grants and refresh tokens, stored hashed (DS ERD, SC4, CD X1, PT-11).
 
@@ -530,6 +573,8 @@ Field names are [P]. The content is CD-A2's.
  [locked] --15 min pass--> [open] (whether tries reset then is not recorded)
  restart, deploy, auto-heal: the row survives; the count and the lock hold
 ```
+
+**Pending lockout notices (FR-028, FR-035).** Each lockout writes a `control.disarm.lockout.<event ID>` setting in the lock transaction. Its value identifies the household and its original timestamp starts the 30-day window. Shared ownership ends retries. Missing inventory keeps the notice pending until the deadline. Retirement records the reason, household and event ID in the one-year security chain and deletes the pending setting in the same transaction.
 
 ### Configuration
 

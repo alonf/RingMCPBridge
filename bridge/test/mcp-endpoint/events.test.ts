@@ -159,6 +159,7 @@ async function start(
     answer: Harness["answer"];
   } = { answer: echo };
   const delivery = new Delivery({
+    leaseTerm: () => undefined,
     subscriptions: new SubscriptionsStore({
       store: layer,
       key: new DeliveryKeySource({ secrets }),
@@ -170,7 +171,7 @@ async function start(
     },
     allowedHosts: [HOST],
     deviceLabel: () => Promise.resolve(undefined),
-    pushedFrom: () => Promise.resolve(true),
+    pushedFrom: () => Promise.resolve("allowed"),
     ...(options.clientWants && { clientWants: options.clientWants }),
     clientAllowed: () => Promise.resolve(true),
     clock,
@@ -354,6 +355,43 @@ async function openStream(url: URL, era: ProtocolEra, token = "good") {
       : {}),
   });
 }
+
+it("shares 64 stream slots across protocol eras and reuses a disconnected slot", async () => {
+  const harness = await start({
+    checkToken: async (token) => {
+      const checked = await tokenCheck(token);
+      return checked.kind === "valid"
+        ? { ...checked, clientId: token }
+        : checked;
+    },
+  });
+  const streams: Response[] = [];
+  for (let client = 0; client < 4; client++) {
+    const era = client % 2 === 0 ? "legacy" : "modern";
+    for (let slot = 0; slot < 16; slot++) {
+      const stream = await openStream(
+        harness.url,
+        era,
+        `reader-${String(client)}`,
+      );
+      expect(stream.status).toBe(200);
+      streams.push(stream);
+    }
+  }
+  expect((await openStream(harness.url, "legacy", "fifth-reader")).status).toBe(
+    429,
+  );
+  const disconnected = streams[0]?.body;
+  if (!disconnected) throw new Error("Expected a live stream");
+  await disconnected.cancel();
+  await expect
+    .poll(async () => {
+      const next = await openStream(harness.url, "modern", "fifth-reader");
+      await next.body?.cancel();
+      return next.status;
+    })
+    .toBe(200);
+}, 30_000);
 
 describe.each(ERAS)("the %s listen stream", (era) => {
   it("delivers eligible events and keeps the cursor readable after disconnect", async () => {

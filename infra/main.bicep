@@ -177,6 +177,8 @@ module appService 'modules/app-service.bicep' = {
     entraTenantId: entraTenantId
     entraClientId: entraClientId
     ownerObjectId: ownerObjectId
+    // The fixed '[]' is no secret. It stays here: inside the module Azure cannot read it (DRIFT-006-04).
+    #disable-next-line use-secure-value-for-secure-inputs
     eventRules: empty(eventRules) ? '[]' : eventRules
     agents: agents
     registrationsPerHour: registrationsPerHour

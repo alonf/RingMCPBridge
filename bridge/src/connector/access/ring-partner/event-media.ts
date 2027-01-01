@@ -1,33 +1,20 @@
 import { mediaLocation } from "./media-location.ts";
 import { z } from "zod";
-import { capabilities, readJpeg } from "./snapshot.ts";
+import {
+  capabilities,
+  describedVideo,
+  HTTP_BAD_REQUEST,
+  readJpeg,
+} from "./snapshot.ts";
+import { stillSizes } from "./still-size.ts";
+import type { StillSize, StillVariant } from "./still-size.ts";
 import { clipDurationMs } from "./clip-timing.ts";
+import { historyRow } from "./recording-history.ts";
 import { recordingEventId } from "../../engines/normalize/index.ts";
 
 export class EventProbeError extends Error {}
 
-const stamp = z
-  .union([z.number(), z.string().regex(/^\d+$/)])
-  .transform(Number)
-  .pipe(z.number().int().nonnegative());
-const history = z.object({
-  data: z.array(
-    z.object({
-      type: z.literal("history-events"),
-      id: z.string().min(1),
-      attributes: z.object({
-        event_type: z.string(),
-        start: stamp,
-        end: stamp.nullish(),
-      }),
-      relationships: z.object({
-        source: z.object({
-          data: z.object({ type: z.literal("devices"), id: z.string() }),
-        }),
-      }),
-    }),
-  ),
-});
+const history = z.object({ data: z.array(historyRow) });
 
 type Request = (url: string, init: RequestInit) => Promise<Response>;
 type Result =
@@ -82,6 +69,8 @@ function mediaStatus(
 export interface MediaSelection {
   kind: "frame" | "clip";
   hasSound: boolean;
+  /** For a still: who it is for. An agent by default. */
+  variant?: StillVariant;
   signal: AbortSignal;
 }
 interface EventWindow {
@@ -89,6 +78,8 @@ interface EventWindow {
   deviceUrl: string;
   headers: Record<string, string>;
   components: { component_id: string }[] | undefined;
+  /** The sizes still to ask for. The first is dropped when Ring refuses it. */
+  stills: readonly StillSize[];
   start: number;
   end: number;
   clipDurationMs: number;
@@ -103,14 +94,17 @@ async function fetchItem(
 ): Promise<Result> {
   const { deviceUrl, headers, components, start, end } = window;
   const photo = kind === "image";
+  // A recording can begin and end in the same millisecond: one moment for a photo, and no clip.
+  if (!photo && end <= start) return { status: "missing" };
+  const lastMoment = Math.max(start, end - 1);
   const body = photo
     ? {
         type: "latest_in_range",
         start_timestamp: start,
-        end_timestamp: end - 1,
+        end_timestamp: lastMoment,
         image_options: {
           format: "jpeg",
-          resolution: { width: 1280, height: 720 },
+          resolution: window.stills[0],
         },
       }
     : {
@@ -125,6 +119,14 @@ async function fetchItem(
       headers,
       body: JSON.stringify({ ...body, components }),
     });
+    if (
+      photo &&
+      response.status === HTTP_BAD_REQUEST &&
+      window.stills.length > 1
+    ) {
+      window.stills = window.stills.slice(1);
+      return await fetchItem("image", window, request, send);
+    }
     if (response.status === 303 || response.status === 301) {
       const target = mediaLocation(response.headers.get("location"));
       if (!target)
@@ -147,7 +149,12 @@ async function fetchItem(
       return mediaStatus(response, window.recordingMayBeProcessing);
     const raw = response.headers.get("x-media-timestamp");
     const time = Number(raw);
-    if (!raw || !Number.isSafeInteger(time) || time < start || time >= end)
+    if (
+      !raw ||
+      !Number.isSafeInteger(time) ||
+      time < start ||
+      time > lastMoment
+    )
       return { status: "unmatched" };
     if (response.status === 206) {
       const length = Number(response.headers.get("x-media-length"));
@@ -268,7 +275,8 @@ export async function downloadEventWindow(
     throw new EventProbeError(
       "Ring capabilities returned HTTP " + String(info.status) + ".",
     );
-  const { components } = capabilities.parse(await info.json()).data.attributes;
+  const camera = capabilities.parse(await info.json()).data.attributes;
+  const { components } = camera;
   const lenses = components?.items.filter(
     (c) =>
       c.component_type === "lens" &&
@@ -288,6 +296,11 @@ export async function downloadEventWindow(
     deviceUrl,
     headers,
     components: selected,
+    stills: stillSizes(
+      describedVideo(camera),
+      selected?.[0]?.component_id,
+      selection?.variant ?? "agent",
+    ),
     start,
     end,
     clipDurationMs: end - start,

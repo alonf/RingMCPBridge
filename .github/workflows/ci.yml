@@ -32,6 +32,8 @@ jobs:
         run: npx eslint --max-warnings 0 .
       - name: Prettier
         run: npx prettier --check .
+      - name: Effort gate (a finished task has its actual effort)
+        run: node scripts/effort-gate.mjs
       - name: Dependency rules (dependency-cruiser)
         run: npx depcruise bridge shim --config .dependency-cruiser.cjs
       - name: Public Contract schema snapshot

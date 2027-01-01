@@ -15,9 +15,19 @@ import type { DirectRead } from "../../../connector/clients/core-link/messages/i
 // acts on are Core Link's (`LINK_CLOSE_REASONS`); a key is reported revoked only when Settings
 // says so, because a revoked key stops the home for good. The core's other reasons are its own,
 // and the home dials again after them (SC2).
+import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import { directResult } from "./messages/index.ts";
 import { MediaTransfer } from "./media-transfer.ts";
+import {
+  armResult,
+  RESULT_ACK_CAPABILITY,
+} from "../../../connector/clients/core-link/messages/index.ts";
+import { ArmCalls } from "./arm-calls.ts";
+import type {
+  ControlCommand,
+  ArmOutcome,
+} from "../../../connector/clients/core-link/messages/index.ts";
 import { PartnerCalls } from "./partner-calls.ts";
 import type { PartnerOperation } from "../../../connector/clients/core-link/messages/index.ts";
 import type { PartnerResult } from "./messages/index.ts";
@@ -133,6 +143,7 @@ type Challenged = Extract<SessionState, { phase: "challenged" }>;
 const NOT_COMMITTED = Symbol("not committed");
 type Open = Extract<SessionState, { phase: "open" }>;
 
+const durableResult = armResult.extend({ message_id: z.string().max(64) });
 const FIRST: SessionState = { phase: "first" };
 
 /** What one session is wired with; Connector Link keeps the registry of sessions. */
@@ -169,9 +180,12 @@ export class CoreSession {
   #inventoryAsked = false;
   readonly #media: MediaTransfer;
   readonly #partner: PartnerCalls;
+  readonly #arm: ArmCalls;
+  #armActions: readonly string[] = [];
 
   constructor(context: CoreSessionContext) {
     this.#context = context;
+    this.#arm = new ArmCalls(context.link);
     this.#partner = new PartnerCalls(context.link);
     this.#media = new MediaTransfer(context.link);
     this.#logger = context.logger;
@@ -200,6 +214,34 @@ export class CoreSession {
     return this.#ruleWrites;
   }
 
+  supportsControl(action: ControlCommand["action"]) {
+    return this.isOpen && this.#armActions.includes(action);
+  }
+  async sendControl(
+    cmd: ControlCommand,
+    authorized: () => Promise<boolean>,
+    current: () => boolean,
+    signal: AbortSignal,
+  ): Promise<ArmOutcome> {
+    if (!this.supportsControl(cmd.action)) return "not_done";
+    // Key lookup failures are already logged by #checkKey. No command has left the core.
+    if (!(await this.#activeKey().catch(() => false))) return "not_done";
+    try {
+      if (!(await authorized()) || !current()) return "not_done";
+    } catch (error) {
+      this.#logger.error(
+        "connector_link_control_check_failed",
+        undefined,
+        error,
+      );
+      return "not_done";
+    }
+    // Keep the send outside the catch. A failed send may have reached the home.
+    const command = this.#armActions.includes(RESULT_ACK_CAPABILITY)
+      ? { ...cmd, ack_result: true as const }
+      : cmd;
+    return this.#arm.send(command, AbortSignal.any([signal, this.#signal]));
+  }
   get directCapable() {
     return this.isOpen && this.#media.directCapable;
   }
@@ -246,6 +288,9 @@ export class CoreSession {
   get mediaCapable() {
     return this.isOpen && this.#media.capable;
   }
+  get serviceStillCapable() {
+    return this.mediaCapable && this.#media.serviceStillCapable;
+  }
   async #activeKey() {
     const keyId = this.keyId;
     if (!this.isOpen || !keyId) return false;
@@ -267,6 +312,8 @@ export class CoreSession {
   }
   readonly mediaSource: EventMediaSource = async (key, signal) => {
     if (!(await this.#activeKey())) return { status: "missing" };
+    // The home was replaced by an older one since the caller chose. The next try chooses again.
+    if (key.variant && !this.serviceStillCapable) return { status: "pending" };
     const result = await this.#media.request(
       key,
       AbortSignal.any([signal, this.#signal]),
@@ -389,8 +436,38 @@ export class CoreSession {
   }
 
   async #received(frame: LinkFrame, receivedAt: number): Promise<void> {
-    const message = readHomeMessage(frame);
     const state = this.#state;
+    if (
+      state.phase === "open" &&
+      frame.kind === "message" &&
+      (frame.type === "control_receipt" || frame.type === "result")
+    ) {
+      const durable = frame.type === "control_receipt";
+      const parsed = durable
+        ? durableResult.safeParse(frame.body)
+        : armResult.safeParse(frame.body);
+      if (!parsed.success || !(await this.#activeKey())) return;
+      const result = parsed.data;
+      const messageId = "result-" + result.command_id;
+      if (
+        durable &&
+        (!("message_id" in result) || result.message_id !== messageId)
+      )
+        return;
+      const accepted = await this.#toEvent("control_result", (signal) =>
+        this.#context.intake.controlResult(
+          result,
+          receivedAt,
+          state.session,
+          signal,
+        ),
+      );
+      if (accepted === NOT_COMMITTED) return;
+      if (accepted) this.#arm.complete(result.command_id, result.outcome);
+      if (durable) this.#ack(messageId);
+      return;
+    }
+    const message = readHomeMessage(frame);
     if (message === undefined) {
       this.#refuse(frame.type);
       return;
@@ -447,6 +524,7 @@ export class CoreSession {
       this.#close(closeReasonFor(key));
       return;
     }
+    this.#armActions = hello.control_actions ?? [];
     const nonce = this.#context.newNonce();
     this.#state = {
       phase: "challenged",

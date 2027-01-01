@@ -81,10 +81,117 @@ function Write-ContinuousCoReviewSignoffGateDecisionEvidence {
     }
 }
 
+function Write-ReviewCampaignSignoffListing {
+    <#
+    .SYNOPSIS
+        The ONE writer of the sign-off listing (feature 203 T008, correction 3, maintainer 2026-11-09; FR-013): at the
+        review-signoff crossing, what the review leaves behind - not covered, follow-ups, demoted - each with id, title,
+        location and severity, into one file in the iteration folder. The retro reads that file; nothing else writes it.
+    .DESCRIPTION
+        Called only when the crossing releases. An empty listing is still written, so a reader can tell "the review left
+        nothing behind" from "nothing was recorded". Emits nothing (the boundary-sync result pipeline stays one object).
+    #>
+    param(
+        [Parameter(Mandatory = $true)][string]$ProjectRoot,
+        [Parameter(Mandatory = $true)]$Decision
+    )
+    foreach ($required in @('finding_items', 'feature_id', 'iteration_number')) {
+        if ($null -eq $Decision.PSObject.Properties[$required]) { return }
+    }
+    $featureId = [string]$Decision.feature_id
+    $iteration = [string]$Decision.iteration_number
+    if ([string]::IsNullOrWhiteSpace($featureId) -or [string]::IsNullOrWhiteSpace($iteration)) { return }
+    $iterationDirectory = Join-Path $ProjectRoot ('specs/{0}/iterations/{1}' -f $featureId, $iteration)
+    if (-not (Test-Path -LiteralPath $iterationDirectory -PathType Container)) {
+        throw ("[continuous-co-review-gate] review-signoff could not store what the review leaves behind: the iteration folder specs/{0}/iterations/{1} does not exist." -f $featureId, $iteration)
+    }
+    $items = @($Decision.finding_items | Where-Object { $null -ne $_ } | ForEach-Object {
+            [pscustomobject][ordered]@{
+                kind = [string]$_.kind; finding_id = [string]$_.finding_id; title = [string]$_.title
+                location = [string]$_.location; severity = [string]$_.severity; demoted_from = [string]$_.demoted_from
+            }
+        })
+    $listing = [pscustomobject][ordered]@{
+        schema_version = '1.0'
+        feature_id     = $featureId
+        iteration      = $iteration
+        campaign_id    = $(if ($Decision.PSObject.Properties['campaign_id']) { [string]$Decision.campaign_id } else { '' })
+        run_id         = $(if ($Decision.PSObject.Properties['matched_run_id']) { [string]$Decision.matched_run_id } else { '' })
+        decision       = [string]$Decision.reason
+        recorded_at    = [DateTimeOffset]::UtcNow.ToString('yyyy-MM-ddTHH:mm:sszzz', [Globalization.CultureInfo]::InvariantCulture)
+        items          = $items
+    }
+    $json = ConvertTo-Json -InputObject $listing -Depth 8
+    $path = Join-Path $iterationDirectory 'review-signoff-listing.json'
+    if (Get-Command -Name 'Write-SpecrewFileAtomic' -ErrorAction SilentlyContinue) {
+        Write-SpecrewFileAtomic -Path $path -Content $json | Out-Null
+    }
+    else {
+        [System.IO.File]::WriteAllText($path, $json, [System.Text.UTF8Encoding]::new($false))
+    }
+}
+
 # Get-ContinuousCoReviewTrunkName retired 2026-07-13: the shared co-review-trunk-resolver.ps1 now owns trunk
 # resolution end-to-end. The config `co_review_trunk` is precedence level 1 there (Get-ContinuousCoReviewConfiguredTrunk),
 # and the gate auto-detects the rest (origin/HEAD, upstream, conventional refs, single pre-feature branch) instead
 # of defaulting to 'main'. The wiring below no longer pre-reads a trunk; it lets the gate resolve.
+
+function Invoke-ContinuousCoReviewSignoffTypedLines {
+    <#
+    .SYNOPSIS
+        Feature 207 iteration 002 T028 (FR-078): the review sign-off sync applies the human's stored typed stop lines
+        before the sign-off gate decides.
+    .DESCRIPTION
+        Until this change only a review launch applied the lines a human typed at a review stop. A human who answered
+        the stop and was then asked for the sign-off, with no launch in between, was refused as if they had typed
+        nothing. The sync now calls the one landing the review command calls (Invoke-ReviewCampaignStopAnswerLanding:
+        the same store reader, sender check, plan, facts and stamp) and says of each line what the review command says.
+        A line that ends the review, or an answer in the human's own words at a stop that waits for one, is relayed the
+        same way.
+
+        -PreflightOnly applies nothing and writes nothing: it names each line the sync will apply and returns them, so
+        the caller can say that the sync's answer can differ from the one given as things stand.
+
+        Never a refusal: when the lines cannot be read, that is said in one line and the gate decides on the finding
+        ledger as it is. Returns { applied; waiting }.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$ProjectRoot,
+        [switch]$PreflightOnly
+    )
+    $outcome = [pscustomobject]@{ applied = @(); waiting = @() }
+    try {
+        $authority = Get-ContinuousCoReviewAuthorityDecision
+        if (-not [bool]$authority.valid -or -not [bool]$authority.campaign_authority_enabled) { return $outcome }
+        $identity = Resolve-ReviewCampaignPublicIdentity -RepoRoot $ProjectRoot -FeatureId '' -IterationNumber '' -RunId 'run-stop-answer-landing'
+        $campaignId = [string]$identity.campaign_id
+        if ([string]::IsNullOrWhiteSpace($campaignId)) { return $outcome }
+        $storeRoot = Join-Path $ProjectRoot '.specrew/review/authority'
+        if ($PreflightOnly) {
+            $outcome.waiting = @(Get-ReviewCampaignStopAnswerWaitingLines -ProjectRoot $ProjectRoot -StoreRoot $storeRoot -CampaignId $campaignId)
+            foreach ($line in $outcome.waiting) { [Console]::Error.WriteLine(('The sign-off sync will first apply your line "{0}".' -f [string]$line)) }
+            return $outcome
+        }
+        $landing = Invoke-ReviewCampaignStopAnswerLanding -ProjectRoot $ProjectRoot -StoreRoot $storeRoot -CampaignId $campaignId
+        $outcome.applied = @($landing.landed | ForEach-Object { [string]$_.verdict_text })
+        foreach ($line in $outcome.applied) { [Console]::Error.WriteLine(('Your answer to the review stop was recorded: {0}' -f [string]$line)) }
+        foreach ($skippedAnswer in @($landing.skipped)) {
+            if ([string]$skippedAnswer.reason -ceq 'already-applied') {
+                [Console]::Error.WriteLine(('Your answer was already applied: {0}' -f [string]$skippedAnswer.answer.verdict_text))
+                continue
+            }
+            [Console]::Error.WriteLine(('[continuous-co-review-gate] WARN STOP_ANSWER_NOT_LANDED {0}: {1}' -f [string]$skippedAnswer.reason, [string]$skippedAnswer.answer.verdict_text))
+        }
+    }
+    catch {
+        [Console]::Error.WriteLine('[continuous-co-review-gate] WARN STOP_ANSWER_LANDING_FAILED ' + $_.Exception.Message)
+        if (-not $PreflightOnly) {
+            [Console]::Error.WriteLine('Specrew could not read the lines you typed at the review stop, so none of them was applied this time. They are kept for the next review launch or sign-off.')
+        }
+    }
+    return $outcome
+}
 
 function Invoke-ContinuousCoReviewSignoffGateIfEnabled {
     <#
@@ -99,7 +206,11 @@ function Invoke-ContinuousCoReviewSignoffGateIfEnabled {
     #>
     param(
         [Parameter(Mandatory = $true)][string]$ProjectRoot,
-        [Parameter(Mandatory = $true)][string]$BoundaryType
+        [Parameter(Mandatory = $true)][string]$BoundaryType,
+        # Feature 207 iteration 002 T006 (FR-064, E216): the preflight-only sync reaches this gate, so that it says what
+        # the sync will. It reads the same decision, with a typed partial sign-off already on record counted as the sync
+        # counts it, and writes nothing (FR-050): no request, no decision record, no listing, no finalization.
+        [switch]$PreflightOnly
     )
 
     if ($BoundaryType -ne 'review-signoff') {
@@ -118,7 +229,10 @@ function Invoke-ContinuousCoReviewSignoffGateIfEnabled {
             throw "continuous-co-review gate loader not found at '$gateLoaderPath'."
         }
         . $gateLoaderPath
-        $humanAuthorityPath = Join-Path (Split-Path $PSScriptRoot -Parent) 'bootstrap/HumanAuthorityStore.ps1'
+        # Feature 207 E86: the store comes from the root the entry point set (or beside this engine only when the engine
+        # lies outside the project), never from the project tree; a deployed engine with no root throws
+        # authority-store-unavailable, reported below as the infrastructure failure it is.
+        $humanAuthorityPath = Join-Path (Resolve-ContinuousCoReviewHumanAuthorityStoreDirectory -ProjectRoot $ProjectRoot) 'HumanAuthorityStore.ps1'
         if (-not (Test-Path -LiteralPath $humanAuthorityPath -PathType Leaf)) {
             throw "human authority store not found at '$humanAuthorityPath'."
         }
@@ -133,7 +247,10 @@ function Invoke-ContinuousCoReviewSignoffGateIfEnabled {
     # pre-feature branch, else fail-closed with a config instruction), so a non-`main`-trunk repo no longer fails
     # closed and there is no 'main' default to pre-read here. The decision is persisted before either throw/allow
     # so a failed signoff leaves inspectable evidence.
-    $decision = Get-ContinuousCoReviewSignoffGateDecision -RepoRoot $ProjectRoot
+    # Feature 207 iteration 002 T028 (FR-078): the human's stored typed stop lines are applied first, so the gate decides
+    # on the finding ledger as their lines left it. The preflight-only run applies none and names them.
+    $typedLines = Invoke-ContinuousCoReviewSignoffTypedLines -ProjectRoot $ProjectRoot -PreflightOnly:$PreflightOnly
+    $decision = Get-ContinuousCoReviewSignoffGateDecision -RepoRoot $ProjectRoot -NoPublish:$PreflightOnly
     if ($decision.decision -eq 'block') {
         $treeId = [string]$decision.current_tree_id
         $campaignId = if ($decision.PSObject.Properties['campaign_id']) { [string]$decision.campaign_id } else { '' }
@@ -157,9 +274,28 @@ function Invoke-ContinuousCoReviewSignoffGateIfEnabled {
                 catch { $capturedOverride = $null }
             }
             if ($null -ne $capturedOverride) {
-                $decision = Get-ContinuousCoReviewSignoffGateDecision -RepoRoot $ProjectRoot -OverrideAuthorization $capturedOverride
+                $refused = $decision
+                $decision = Get-ContinuousCoReviewSignoffGateDecision -RepoRoot $ProjectRoot -OverrideAuthorization $capturedOverride -NoPublish:$PreflightOnly
+                # Correction 3: the human accepted the gap the refusal named, so the listing stored at this crossing is the
+                # refusal's own: what stays uncovered is exactly what partial coverage leaves behind.
+                foreach ($carried in @('finding_items', 'feature_id', 'iteration_number', 'campaign_id')) {
+                    if ($null -ne $refused.PSObject.Properties[$carried] -and $null -eq $decision.PSObject.Properties[$carried]) {
+                        $decision | Add-Member -NotePropertyName $carried -NotePropertyValue $refused.$carried -Force
+                    }
+                }
             }
         }
+    }
+    if ($PreflightOnly) {
+        if ($decision.decision -eq 'block') {
+            $waitingCount = @($typedLines.waiting).Count
+            if ($waitingCount -gt 0) {
+                $waitingWords = if ($waitingCount -eq 1) { 'the line' } else { ('the {0} lines' -f $waitingCount) }
+                throw "[continuous-co-review-gate] review-signoff would be refused ($($decision.reason)): $($decision.message) This was the preflight-only run: nothing was written. The sign-off sync first applies $waitingWords you typed at the review stop, which this run did not do because it writes nothing, so the sync's answer can differ: run the sync."
+            }
+            throw "[continuous-co-review-gate] review-signoff would be refused ($($decision.reason)): $($decision.message) This was the preflight-only run: nothing was written. The sign-off sync itself will refuse the same way, and it is the run that says what you can do next."
+        }
+        return
     }
     if ($decision.decision -eq 'block') {
         $treeId = [string]$decision.current_tree_id
@@ -192,6 +328,21 @@ function Invoke-ContinuousCoReviewSignoffGateIfEnabled {
         }
     }
     Write-ContinuousCoReviewSignoffGateDecisionEvidence -ProjectRoot $ProjectRoot -BoundaryType $BoundaryType -Decision $decision
+    # Feature 207 iteration 002 T006 follow-up: the sentence that counts what the human deferred or dropped, kept for the
+    # writer of the sign-off stop's packet file in this same run (Sync-SpecrewPendingVerdictStopArtifact). A display line: a
+    # count that cannot be read leaves the line out and refuses nothing.
+    $script:ContinuousCoReviewSignoffTypedClosureLine = ''
+    if ($decision.decision -ne 'block') {
+        Write-ReviewCampaignSignoffListing -ProjectRoot $ProjectRoot -Decision $decision
+        try {
+            $closureCampaign = if ($decision.PSObject.Properties['campaign_id']) { [string]$decision.campaign_id } else { '' }
+            if (-not [string]::IsNullOrWhiteSpace($closureCampaign)) {
+                $script:ContinuousCoReviewSignoffTypedClosureLine = [string](Get-ReviewCampaignTypedClosureLine `
+                        -StoreRoot (Join-Path $ProjectRoot '.specrew/review/authority') -CampaignId $closureCampaign)
+            }
+        }
+        catch { $script:ContinuousCoReviewSignoffTypedClosureLine = '' }
+    }
     if ($decision.decision -eq 'block') {
         throw "[continuous-co-review-gate] review-signoff refused ($($decision.reason)): $($decision.message)"
     }

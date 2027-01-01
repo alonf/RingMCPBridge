@@ -24,7 +24,8 @@ import {
   ScenarioEngine,
   standardHome,
 } from "../scenarios/index.ts";
-import { eventually, startTestCore } from "./core-fixture.ts";
+import { linkAgent } from "./link-agent.ts";
+import { eventually, startTestCore, OTHER_AGENT } from "./core-fixture.ts";
 import type { Cleanups, StartedCore } from "./core-fixture.ts";
 
 const FIRST_CODE = "7Q4K-29XM";
@@ -170,6 +171,89 @@ async function connectorOn(
 }
 
 describe("the admin page end to end", () => {
+  it("saves the receiver selections from a valid camera form larger than 4 KiB", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "camera-matrix-"));
+    cleanups.push(() => rm(directory, { recursive: true, force: true }));
+    const receivers = Array.from(
+      { length: 32 },
+      (_, index) =>
+        "https://agent.example.test/registered/" +
+        "a".repeat(96) +
+        "/" +
+        String(index),
+    );
+    const core = await startTestCore(cleanups, {
+      mediaObjects: new FileMediaObjects(directory),
+      agents: receivers.map((clientId) => ({
+        client_id: clientId,
+        scopes: ["media"],
+        redirect_uris: ["https://agent.example.test/callback"],
+      })),
+    });
+    const now = Date.now();
+    await core.running.core.state.applyInventory(
+      {
+        snapshot_version: 0,
+        locations: [
+          {
+            location_id: "home",
+            name: "Home",
+            ownership: "owned",
+            time_zone: "UTC",
+            as_of: now,
+            state_version: 1,
+          },
+        ],
+        devices: [
+          {
+            device_id: "camera",
+            location_id: "home",
+            name: "Camera",
+            type: "doorbell",
+            power_mode: "wired",
+            online: true,
+            state: {},
+            as_of: now,
+            state_version: 2,
+          },
+        ],
+      },
+      never(),
+    );
+    const owner = await signIn(core);
+    const shown = await page(core, owner);
+    const body = new URLSearchParams({
+      camera_form: "matrix",
+      location_id: "home",
+      device_id: "camera",
+      enabled: "on",
+      form_token: field(shown, "form_token"),
+      expected_generation: field(shown, "expected_generation"),
+      expected_approval_revision: field(shown, "expected_approval_revision"),
+      expected_person_action: field(shown, "expected_person_action"),
+    });
+    for (const receiver of receivers) body.append("receiver[]", receiver);
+    expect(Buffer.byteLength(body.toString())).toBeGreaterThan(4096);
+    const response = await fetch(core.url + "/admin/cameras", {
+      method: "POST",
+      redirect: "manual",
+      headers: { cookie: owner, origin: core.url },
+      body,
+    });
+    expect(response.status).toBe(303);
+    const saved = await page(core, owner);
+    expect(saved.match(/Allowed · Photos and clips/g)).toHaveLength(
+      receivers.length,
+    );
+    body.append("receiver[]", "a".repeat(256 * 1024));
+    const oversized = await fetch(core.url + "/admin/cameras", {
+      method: "POST",
+      redirect: "manual",
+      headers: { cookie: owner, origin: core.url },
+      body,
+    });
+    expect(oversized.status).toBe(413);
+  });
   it("enforces the deployment policy on shared camera forms and explains an unconfirmed save", async () => {
     const directory = await mkdtemp(join(tmpdir(), "shared-camera-policy-"));
     cleanups.push(() => rm(directory, { recursive: true, force: true }));
@@ -468,3 +552,127 @@ describe("the admin page end to end", () => {
     END_TO_END_TIMEOUT_MS,
   );
 });
+
+it("lets the owner mark a media receiver as an external service, with a typed confirmation (K17)", async () => {
+  const receiver = { ...OTHER_AGENT, scopes: ["read", "media"] };
+  const core = await startTestCore(cleanups, { agents: [receiver] });
+  const cookie = await signIn(core);
+  const save = async (fields: Record<string, string>) => {
+    const answer = await fetch(core.url + "/admin/connections", {
+      method: "POST",
+      headers: { cookie, origin: core.url },
+      body: new URLSearchParams({
+        operation: "service",
+        client: receiver.client_id,
+        form_token: field(await page(core, cookie), "form_token"),
+        ...fields,
+      }),
+      redirect: "manual",
+    });
+    return answer.status;
+  };
+  const isService = async () =>
+    (await core.running.core.settings.agent(receiver.client_id, never()))
+      ?.externalService === true;
+
+  expect(await page(core, cookie)).toContain("Agent: up to 1280 pixels");
+  expect(await save({ enabled: "yes", confirmation: "yes" })).toBe(403);
+  expect(await isService()).toBe(false);
+  expect(await save({ enabled: "yes", confirmation: "SAVE" })).toBe(303);
+  expect(await isService()).toBe(true);
+  expect(await page(core, cookie)).toContain("External service: larger photos");
+  expect(await save({ confirmation: "SAVE" })).toBe(303);
+  expect(await isService()).toBe(false);
+}, 30000);
+
+it("rechecks listed access on an existing grant and requires fresh typed confirmation for revoke one or all", async () => {
+  const core = await startTestCore(cleanups, {
+    agents: [
+      { ...OTHER_AGENT, scopes: ["read", "control"] },
+      {
+        client_id: "observer",
+        scopes: ["read"],
+        redirect_uris: ["https://observer.example.test/callback"],
+      },
+    ],
+  });
+  const token = await linkAgent(
+    new URL("/mcp", core.url),
+    undefined,
+    "read control",
+  );
+  const cookie = await signIn(core);
+  const html = await page(core, cookie);
+  const form = field(html, "form_token");
+  const post = (
+    operation: string,
+    confirmation: string,
+    client = OTHER_AGENT.client_id,
+    csrf = form,
+    origin = core.url,
+  ) =>
+    fetch(core.url + "/admin/connections", {
+      method: "POST",
+      headers: { cookie, origin },
+      body: new URLSearchParams({
+        operation,
+        confirmation,
+        client,
+        form_token: csrf,
+      }),
+      redirect: "manual",
+    });
+  const access = () => core.running.core.settings.agents(never());
+  const read = () =>
+    fetch(core.url + "/mcp", {
+      method: "POST",
+      headers: {
+        authorization: "Bearer " + token,
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/list",
+        params: {},
+      }),
+    });
+  expect(html).toContain("Change control permission");
+  expect(
+    (await post("revoke", "REVOKE", OTHER_AGENT.client_id, "wrong")).status,
+  ).toBe(403);
+  expect(
+    (
+      await post(
+        "revoke",
+        "REVOKE",
+        OTHER_AGENT.client_id,
+        form,
+        "https://other.test",
+      )
+    ).status,
+  ).toBe(403);
+  expect((await post("all", "REVOKE", "")).status).toBe(403);
+  const stale = vi
+    .spyOn(SystemClock.prototype, "now")
+    .mockReturnValue(Date.now() + 300001);
+  try {
+    expect((await post("all", "REVOKE ALL", "")).status).toBe(403);
+  } finally {
+    stale.mockRestore();
+  }
+  expect((await access()).every((a) => a.revoked_at === undefined)).toBe(true);
+  expect((await post("control", "SAVE")).status).toBe(303);
+  expect(
+    (await access()).find((a) => a.client_id === OTHER_AGENT.client_id)?.scopes,
+  ).toEqual(["read"]);
+  expect((await read()).status).toBe(200);
+  expect((await post("revoke", "REVOKE")).status).toBe(303);
+  expect((await read()).status).toBe(401);
+  expect(
+    (await access()).filter((a) => a.revoked_at === undefined),
+  ).toHaveLength(1);
+  expect((await post("all", "REVOKE ALL", "")).status).toBe(303);
+  expect((await access()).every((a) => a.revoked_at !== undefined)).toBe(true);
+}, 30000);

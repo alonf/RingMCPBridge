@@ -17,7 +17,7 @@ import { recordingEventId } from "../../src/connector/engines/normalize/index.ts
 import { MediaPermissions } from "../../src/core/access/settings/index.ts";
 import { SystemClock } from "../../src/utilities/clock/index.ts";
 import { openSqliteQueryLayer } from "../../src/utilities/query-layer/index.ts";
-import { connectOverHttp } from "../support/index.ts";
+import { connectOverHttp, photoOfSize } from "../support/index.ts";
 import { startTestCore } from "../host/core-fixture.ts";
 import type { Cleanups } from "../host/core-fixture.ts";
 import { linkAgent } from "../host/link-agent.ts";
@@ -51,7 +51,7 @@ async function sample(directory?: string) {
       device: "sample-camera",
       event: "sample-event",
       kind: "motion",
-      frame: Buffer.alloc(700_000, 0x41),
+      frame: photoOfSize(1280, 720, 700_000),
       clip: Buffer.from("sample clip"),
       photoAt: now,
       eventAt: now,
@@ -584,14 +584,26 @@ export async function verifyEventHandoff(
   });
   if (!directory) {
     await withShareDeadline(async (expire) => {
-      const run = store.run.bind(store);
+      const transaction = store.transaction.bind(store);
       const onAudit = vi.fn(expire);
       const write = vi
-        .spyOn(store, "run")
-        .mockImplementation((query, signal) => {
-          if (query.sql.startsWith("INSERT INTO media_access_log")) onAudit();
-          return run(query, signal);
-        });
+        .spyOn(store, "transaction")
+        .mockImplementation((work, signal) =>
+          transaction(
+            (tx) =>
+              work({
+                dialect: tx.dialect,
+                get: tx.get.bind(tx),
+                all: tx.all.bind(tx),
+                run(query, abort) {
+                  if (query.sql.startsWith("INSERT INTO media_access_log"))
+                    onAudit();
+                  return tx.run(query, abort);
+                },
+              }),
+            signal,
+          ),
+        );
       try {
         expect((await share("photo")).structuredContent).toMatchObject({
           error: { code: "ACTION_DISABLED" },

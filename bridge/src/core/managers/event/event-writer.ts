@@ -30,6 +30,7 @@ import {
   householdRules,
 } from "../../access/settings/index.ts";
 import type { Audit } from "../../access/audit/index.ts";
+import { estimatedRecordingOf } from "../../access/event-log/index.ts";
 import type {
   EventLog,
   EventRecord,
@@ -44,6 +45,7 @@ import {
 import type { PriorityPolicy } from "../../engines/classify/index.ts";
 import type { SqlSession } from "../../../utilities/query-layer/index.ts";
 import type { IncomingEvent } from "./event-intake.ts";
+import { recoveryFactsOf } from "./recovery-facts.ts";
 
 /** The longest id the log's columns hold. */
 export const MAX_EVENT_ID_LENGTH = 128;
@@ -110,7 +112,13 @@ export class EventWriter {
     applyState: boolean,
     signal: AbortSignal,
   ): Promise<EventWritten> {
-    if (!fits(event) || event.kind === "bridge.events_recovered") {
+    if (
+      !fits(event) ||
+      event.kind === "bridge.events_recovered" ||
+      event.kind === "control.result" ||
+      event.kind === "control.arm_advance" ||
+      event.kind === "control.arm_outcome"
+    ) {
       return { kind: "refused" };
     }
     return this.#options.store.transaction(
@@ -147,7 +155,6 @@ export class EventWriter {
     };
     let action = eventAction(rules, location?.ownership ?? "owned", source);
     if (
-      location &&
       event.device_id &&
       event.person &&
       (deviceType === "camera" || deviceType === "doorbell") &&
@@ -163,11 +170,14 @@ export class EventWriter {
       const configured = eventAction(rules, "owned", source);
       if (
         preference !== "inherit" &&
+        // Before the inventory names the household, the owner's choice can only hold back.
+        (location || preference !== "push") &&
         configured !== "drop" &&
         !(configured === "store_only" && preference === "push")
       )
         action = preference;
     }
+    action = await this.#withoutSubtype(session, event, action, signal);
     if (action === "drop") return { kind: "withheld" };
     if (
       location?.ownership === "shared" &&
@@ -184,11 +194,17 @@ export class EventWriter {
     if (appended.kind === "duplicate") {
       return { kind: "duplicate" };
     }
-    if (record.late && location && action !== "store_only")
+    if (record.late && action !== "store_only")
       await this.#options.eventLog.markForRecovery(
         session,
         record.event_id,
-        location.ownership,
+        {
+          ownership: location?.ownership,
+          unplaced: this.#countsWhenShared(rules, source)
+            ? "any"
+            : "owned_only",
+          batchId: recoveryFactsOf(event.data).batchId,
+        },
         signal,
       );
     const entry = event.device_state;
@@ -215,6 +231,45 @@ export class EventWriter {
     };
   }
 
+  // Whether a late event would also be pushed from a shared household. The core learns whose
+  // household it is only with the inventory, when the event's own details are no longer at hand.
+  #countsWhenShared(
+    rules: readonly EventRule[],
+    event: IncomingEvent,
+  ): boolean {
+    const action = eventAction(rules, "shared", event);
+    return (
+      action !== "drop" &&
+      action !== "store_only" &&
+      keptFromSharedLocation(this.#options.priorityPolicy, event.kind)
+    );
+  }
+
+  // An official motion whose subtype Ring did not give may show a person. A camera whose owner
+  // hides or only stores people gets the same here, so the missing subtype bypasses nothing (K11).
+  async #withoutSubtype(
+    session: SqlSession,
+    event: IncomingEvent,
+    action: EventAction,
+    signal: AbortSignal,
+  ): Promise<EventAction> {
+    if (
+      event.kind !== "motion" ||
+      event.person !== undefined ||
+      !event.device_id ||
+      !(estimatedRecordingOf(event) || event.data?.person_unknown === true) ||
+      action === "drop"
+    )
+      return action;
+    const person = await cameraPersonActionIn(
+      session,
+      event.location_id,
+      event.device_id,
+      signal,
+    );
+    return person === "drop" || person === "store_only" ? person : action;
+  }
+
   // The event as the log holds it, with its priority and late flag from the policy.
   #classified(
     event: IncomingEvent,
@@ -232,6 +287,7 @@ export class EventWriter {
       receivedAtMs: event.received_at,
       arrivedAtMs: event.arrived_at,
       fromHistory: event.from_history,
+      delayed: recoveryFactsOf(event.data).delayed,
     });
     return {
       event_id: event.event_id,

@@ -36,10 +36,27 @@ describe("upsertStatement", () => {
       "MERGE INTO [device] WITH (HOLDLOCK) AS [target] " +
         "USING (VALUES (@device_id, @name, @state_version)) AS [source] ([device_id], [name], [state_version]) " +
         "ON [target].[device_id] = [source].[device_id] " +
-        "WHEN MATCHED AND [target].[state_version] < [source].[state_version] " +
+        "WHEN MATCHED AND [source].[state_version] > [target].[state_version] " +
         "THEN UPDATE SET [name] = [source].[name], [state_version] = [source].[state_version] " +
         "WHEN NOT MATCHED THEN INSERT ([device_id], [name], [state_version]) " +
         "VALUES ([source].[device_id], [source].[name], [source].[state_version]);",
+    );
+  });
+
+  it("lets the first column that differs decide when the guard has two", () => {
+    const mark: UpsertSpec = {
+      table: "mark",
+      key: ["id"],
+      values: { id: "m", epoch: 1, seq: 2 },
+      onConflict: "update",
+      onlyIfNewer: ["epoch", "seq"],
+    };
+
+    expect(upsertStatement("sqlite", mark).sql).toMatch(
+      /WHERE \(excluded\."epoch" > "mark"\."epoch" OR \(excluded\."epoch" = "mark"\."epoch" AND excluded\."seq" > "mark"\."seq"\)\)$/,
+    );
+    expect(upsertStatement("tsql", mark).sql).toContain(
+      "WHEN MATCHED AND ([source].[epoch] > [target].[epoch] OR ([source].[epoch] = [target].[epoch] AND [source].[seq] > [target].[seq])) THEN UPDATE",
     );
   });
 
@@ -107,6 +124,10 @@ describe("upsertStatement", () => {
       { ...DEVICE, onlyIfNewer: "version" },
     ],
     ["a guard on a key column", { ...DEVICE, onlyIfNewer: "device_id" }],
+    [
+      "a second guard on a column that is not written",
+      { ...DEVICE, onlyIfNewer: ["state_version", "version"] },
+    ],
   ] as const)("refuses %s", (_label, spec) => {
     expect(() => upsertStatement("sqlite", spec as UpsertSpec)).toThrow(
       expect.objectContaining({ kind: "statement_failed" }),

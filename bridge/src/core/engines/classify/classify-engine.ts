@@ -109,6 +109,8 @@ export interface LatenessFacts {
   readonly arrivedAtMs: number;
   /** Whether the home read it from Ring's history after a gap. */
   readonly fromHistory: boolean;
+  /** Whether Ring's signed callback reached the home too late to be live (iteration 005). */
+  readonly delayed?: boolean;
 }
 
 /** The policy file cannot be used. The message says where and why, for the start-up log. */
@@ -220,6 +222,7 @@ export function priorityOf(
 export function isLate(policy: PriorityPolicy, facts: LatenessFacts): boolean {
   return (
     facts.fromHistory ||
+    facts.delayed === true ||
     facts.arrivedAtMs - facts.receivedAtMs > policy.lateAfterMs
   );
 }

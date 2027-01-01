@@ -158,7 +158,11 @@ class GrantsAdapter implements Adapter {
 class RegisteredClients extends GrantsAdapter {
   // oidc-provider gives a new client no lifetime; this one is set here.
   override async upsert(id: string, payload: AdapterPayload): Promise<void> {
-    if (!(await this.#listed(payload))) {
+    const agent = await this.context.agents.registrationTarget(
+      payload.redirect_uris,
+      this.signal(),
+    );
+    if (!agent) {
       throw new errors.InvalidClientMetadata(
         "only a listed agent may register: every redirect URI must be listed for it",
       );
@@ -166,25 +170,20 @@ class RegisteredClients extends GrantsAdapter {
     if (!this.context.admitRegistration()) {
       throw new RegistrationsLimited();
     }
-    await super.upsert(id, payload, UNUSED_REGISTRATION_TTL_S);
+    // This private field is always assigned by the issuer, never by registration metadata.
+    const stored = { ...payload, bridge_agent_id: agent.client_id };
+    await super.upsert(id, stored, UNUSED_REGISTRATION_TTL_S);
   }
 
   override async find(id: string): Promise<AdapterPayload | undefined> {
     const payload = await super.find(id);
-    return payload !== undefined && (await this.#listed(payload))
-      ? payload
-      : undefined;
-  }
-
-  async #listed(payload: AdapterPayload): Promise<boolean> {
-    const uris = payload.redirect_uris;
-    if (
-      !Array.isArray(uris) ||
-      !uris.every((uri): uri is string => typeof uri === "string")
-    ) {
-      return false;
-    }
-    const agent = await this.context.agents.byRedirectUris(uris, this.signal());
-    return agent !== undefined;
+    if (!payload) return undefined;
+    const { bridge_agent_id, ...metadata } = payload;
+    const agent = await this.context.agents.forRegistration(
+      metadata.redirect_uris,
+      bridge_agent_id,
+      this.signal(),
+    );
+    return agent ? metadata : undefined;
   }
 }

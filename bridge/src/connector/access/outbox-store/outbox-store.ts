@@ -11,6 +11,7 @@
 // Bodies hold Ring names: untrusted text that is stored as written, and never logged or quoted in
 // an error (FR-033, FR-034).
 import {
+  camerasWithOtherRules,
   eventRulesSetting,
   type EventRule,
 } from "../../../utilities/config/index.ts";
@@ -28,8 +29,22 @@ import type {
   SqlSession,
   SqlStatement,
 } from "../../../utilities/query-layer/index.ts";
+import {
+  currentBatch,
+  insertEvent,
+  insertReport,
+  isWaiting,
+  openBatch,
+  type BatchReport,
+  type OutboxBody,
+} from "./event-rows.ts";
 import { OUTBOX_MIGRATIONS } from "./outbox-migrations.ts";
 import { OutboxStoreError } from "./outbox-store-error.ts";
+import { notePairings } from "./pairings-in-force.ts";
+import type { NamedPairing } from "./pairings-in-force.ts";
+import { RecordingJournal } from "./recording-journal.ts";
+
+export type { BatchReport, OutboxBody } from "./event-rows.ts";
 
 /** The outbox's file in the home's data folder. */
 export const OUTBOX_FILE_NAME = "outbox.db";
@@ -39,6 +54,10 @@ export const RESEND_AFTER_MS = 10_000;
 
 /** The most events sent and not yet acked at one time: the send window (T043) [P]. */
 export const EVENT_WINDOW = 50;
+/** How many of them may be recovery events, so that a live press always finds room (K14) [P]. */
+export const RECOVERY_WINDOW = 40;
+/** After this the core stores an event as late, so it is no longer live (PT-25). */
+const LIVE_FOR_MS = 120_000;
 /** An event's first wait for its ack before it is sent again. */
 export const EVENT_RESEND_FIRST_MS = 10_000;
 /** The longest an event waits between two sends: the wait doubles up to this. */
@@ -47,7 +66,8 @@ export const EVENT_RESEND_MAX_MS = 300_000;
 export const EVENT_RESEND_JITTER = 0.2;
 
 /** The state messages that go through the outbox; `takeDue` hands these out. */
-export type OutboxKind = "inventory" | "device_state" | "catchup_done";
+export type OutboxKind =
+  "inventory" | "device_state" | "catchup_done" | "control_receipt";
 
 /** An event waiting for its ack. Its `eventId` is the link's `message_id` for it. */
 export interface OutboxEvent {
@@ -61,9 +81,6 @@ export interface EventBacklog {
   /** How long the oldest of them has waited since it was written; `null` when none waits. */
   readonly oldestAgeMs: number | null;
 }
-
-/** A message body: JSON-ready data in the link contract's field names. */
-export type OutboxBody = Readonly<Record<string, unknown>>;
 
 /** A message to write. */
 export interface OutboxDraft {
@@ -98,6 +115,33 @@ export interface OutboxStoreOptions {
   readonly random?: () => number;
 }
 
+/** How long a camera event is remembered: longer than the 24 hours history is read back. */
+const CAMERA_EVENT_SEEN_MS = 48 * 3_600_000;
+
+/** Household rules that held before the current ones. */
+export interface EarlierRules {
+  readonly until: number;
+  readonly rules: readonly EventRule[];
+}
+
+/** Longer than any history is read back, which is 25 hours and one recording. */
+const EARLIER_RULES_KEPT_MS = 2 * 86_400_000;
+
+/** How far back a camera's community history may be read again. */
+export interface CameraReread {
+  /** The hash of the household, pairing and rules for which `since` holds. */
+  readonly settings: string;
+  readonly since: number;
+  /** The end of the last complete read by a release that keeps this. */
+  readonly readTo: number;
+}
+
+/** What a complete read of one camera's community history leaves for the next. */
+export interface CameraRead extends Omit<CameraReread, "readTo"> {
+  /** What Ring calls every event it listed. */
+  readonly ringKeys: readonly string[];
+}
+
 /** SQLite's primary result codes for a lock another connection holds: SQLITE_BUSY, SQLITE_LOCKED. */
 const LOCK_HELD_CODES: ReadonlySet<number> = new Set([5, 6]);
 const PRIMARY_CODE_MASK = 0xff;
@@ -106,16 +150,15 @@ const KNOWN_KINDS: ReadonlySet<string> = new Set<OutboxKind>([
   "inventory",
   "device_state",
   "catchup_done",
+  "control_receipt",
 ]);
 
 // A row of a kind this release does not know (a newer release wrote it, then was rolled back) stays
 // in place: it is counted in the depth but never sent by this code (code N-1 on schema N, DS5).
-// A marker closes only the events before it. It waits for their acks; following events wait
-// for its own ack. Inventory may still pass either barrier, including during a reconnect.
-const IS_KNOWN_KIND = `(kind IN ('inventory','device_state') OR (kind = 'catchup_done' AND NOT EXISTS
+// A marker waits for the acks of the events before it. Nothing waits for a marker: the core closes
+// a batch by its ID, so a live press may overtake a marker whose ack was lost (K14).
+const IS_KNOWN_KIND = `(kind IN ('inventory','device_state','control_receipt') OR (kind = 'catchup_done' AND NOT EXISTS
   (SELECT 1 FROM outbox AS older WHERE older.seq < outbox.seq AND older.kind IN ('event','catchup_done'))))`;
-const BEFORE_MARKER =
-  "NOT EXISTS (SELECT 1 FROM outbox AS marker WHERE marker.kind='catchup_done' AND marker.seq < outbox.seq)";
 const IS_DUE = "(sent_at IS NULL OR sent_at <= @cutoff)";
 
 const READ_LAST_VERSION =
@@ -130,16 +173,23 @@ const DELETE_MESSAGE = "DELETE FROM outbox WHERE message_id = @message_id";
 const MARK_ALL_UNSENT =
   "UPDATE outbox SET sent_at = NULL WHERE sent_at IS NOT NULL";
 const COUNT_MESSAGES = "SELECT COUNT(*) AS depth FROM outbox";
+const NOTE_CAMERA_EVENT =
+  "INSERT INTO camera_event_seen (event_id, expires_at) VALUES (@eventId, @expiresAt) ON CONFLICT (event_id) DO NOTHING";
+const SAVE_CAMERA_REREAD = `INSERT INTO camera_reread (camera_id, settings, since, read_to)
+  VALUES (@cameraId, @settings, @since, @at)
+  ON CONFLICT (camera_id) DO UPDATE SET settings = excluded.settings, since = excluded.since, read_to = excluded.read_to`;
 
-const SELECT_MESSAGE_ID =
-  "SELECT message_id FROM outbox WHERE message_id = @message_id";
-const INSERT_EVENT =
-  "INSERT INTO outbox (message_id, kind, body, created_at) VALUES (@message_id, 'event', @body, @created_at)";
 const SELECT_EVENTS_TO_RESEND =
   "SELECT seq, message_id, body, attempts FROM outbox WHERE kind = 'event' AND sent_at IS NOT NULL AND due_at <= @now ORDER BY seq";
-const COUNT_EVENTS_IN_FLIGHT =
-  "SELECT COUNT(*) AS in_flight FROM outbox WHERE kind = 'event' AND sent_at IS NOT NULL";
-const SELECT_NEW_EVENTS = `SELECT seq, message_id, body, attempts FROM outbox WHERE kind = 'event' AND sent_at IS NULL AND ${BEFORE_MARKER} ORDER BY seq LIMIT @limit`;
+// What the core stores without a push. The batch ID does not count: a live press has one as well.
+const IS_RECOVERY = `(created_at < @liveSince OR json_extract(body, '$.from_history') IS TRUE
+  OR json_extract(body, '$.data.recovery.delayed') IS TRUE)`;
+const COUNT_EVENTS_IN_FLIGHT = `SELECT COUNT(*) AS in_flight, COALESCE(SUM(${IS_RECOVERY}), 0) AS recovering
+  FROM outbox WHERE kind = 'event' AND sent_at IS NOT NULL`;
+const SELECT_NEW_EVENTS = `SELECT seq, message_id, body, attempts FROM outbox
+  WHERE kind = 'event' AND sent_at IS NULL AND ${IS_RECOVERY} = @recovery ORDER BY seq LIMIT @limit`;
+const SELECT_NEXT_RESEND = `SELECT MIN(CASE kind WHEN 'event' THEN due_at ELSE sent_at + @wait END) AS at
+  FROM outbox WHERE sent_at IS NOT NULL AND kind IN ('event','inventory','device_state','control_receipt','catchup_done')`;
 const MARK_EVENT_SENT =
   "UPDATE outbox SET sent_at = @now, attempts = @attempts, due_at = @due_at WHERE seq = @seq";
 const MARK_EVENT_WRITTEN =
@@ -156,6 +206,186 @@ export class OutboxStore {
   readonly #layer: QueryLayer;
   readonly #clock: Clock;
   readonly #random: () => number;
+  /** What the home already used of Ring's callbacks and official history (iteration 005). */
+  readonly recordings: RecordingJournal;
+
+  async claimArm(commandId: string, signal: AbortSignal) {
+    return this.#layer.transaction(async (tx) => {
+      const params = { id: commandId };
+      const inserted = await tx.run(
+        {
+          sql: "INSERT INTO executed_arm(command_id,outcome) VALUES(@id,'unknown') ON CONFLICT(command_id) DO NOTHING",
+          params,
+        },
+        signal,
+      );
+      if (inserted) return undefined;
+      const row = await tx.get(
+        {
+          sql: "SELECT outcome FROM executed_arm WHERE command_id=@id",
+          params,
+        },
+        signal,
+      );
+      return row?.outcome === "done" || row?.outcome === "not_done"
+        ? row.outcome
+        : "unknown";
+    }, signal);
+  }
+  async finishArm(
+    id: string,
+    outcome: string,
+    signal: AbortSignal,
+    ackResult = false,
+    lightOff = false,
+  ) {
+    await this.#layer.transaction(async (tx) => {
+      await tx.run(
+        {
+          sql: "UPDATE executed_arm SET outcome=@outcome WHERE command_id=@id",
+          params: { id, outcome },
+        },
+        signal,
+      );
+      if (lightOff) {
+        // Only an explicit refusal proves the old timer still owns this activation.
+        await tx.run(
+          statement(
+            outcome === "not_done"
+              ? "UPDATE light_auto_off SET cancelling_id=NULL WHERE cancelling_id=@id"
+              : "DELETE FROM light_auto_off WHERE cancelling_id=@id",
+            { id },
+          ),
+          signal,
+        );
+      }
+      if (ackResult) {
+        const now = this.#clock.now();
+        await tx.run(
+          statement(INSERT_MESSAGE + " ON CONFLICT(message_id) DO NOTHING", {
+            message_id: "result-" + id,
+            kind: "control_receipt",
+            created_at: now,
+            body: JSON.stringify({
+              command_id: id,
+              outcome,
+              as_of: new Date(now).toISOString(),
+            }),
+          }),
+          signal,
+        );
+      }
+    }, signal);
+  }
+
+  // Suppress the old timer durably before a physical off. A lost reply or interrupted
+  // receipt write must never let that timer operate on a later manual activation.
+  async beginLightOff(
+    home: string,
+    device: string,
+    id: string,
+    signal: AbortSignal,
+  ) {
+    await this.#layer.run(
+      statement(
+        "UPDATE light_auto_off SET cancelling_id=@id WHERE location_id=@home AND device_id=@device AND cancelling_id IS NULL",
+        { home, device, id },
+      ),
+      signal,
+    );
+  }
+
+  async setLightDeadline(
+    home: string,
+    device: string,
+    timer: { due: number; commandId: string } | undefined,
+    signal: AbortSignal,
+  ) {
+    if (!timer) {
+      await this.#layer.run(
+        statement(
+          "DELETE FROM light_auto_off WHERE location_id=@home AND device_id=@device",
+          { home, device },
+        ),
+        signal,
+      );
+    } else {
+      await this.#layer.run(
+        statement(
+          "INSERT INTO light_auto_off(location_id,device_id,due_at,command_id) VALUES(@home,@device,@due,@commandId) ON CONFLICT(location_id,device_id) DO UPDATE SET due_at=excluded.due_at,command_id=excluded.command_id,cancelling_id=NULL",
+          { home, device, ...timer },
+        ),
+        signal,
+      );
+    }
+  }
+  async dueLights(signal: AbortSignal) {
+    const rows = await this.#layer.all(
+      statement(
+        "SELECT location_id,device_id,command_id FROM light_auto_off WHERE due_at<=@now AND cancelling_id IS NULL ORDER BY due_at",
+        { now: this.#clock.now() },
+      ),
+      signal,
+    );
+    return rows.map((row) => ({
+      home: String(row.location_id),
+      device: String(row.device_id),
+      commandId: String(row.command_id),
+    }));
+  }
+
+  async finishLightTimer(
+    home: string,
+    device: string,
+    commandId: string,
+    result: "done" | "already_off" | "unknown" | "not_done",
+    signal: AbortSignal,
+  ) {
+    const now = this.#clock.now();
+    const at = new Date(now).toISOString();
+    const id = commandId + "-auto-off";
+    await this.#layer.transaction(async (tx) => {
+      const removed = await tx.run(
+        statement(
+          "DELETE FROM light_auto_off WHERE location_id=@home AND device_id=@device AND command_id=@commandId",
+          { home, device, commandId },
+        ),
+        signal,
+      );
+      if (!removed) return;
+      await insertEvent(
+        tx,
+        {
+          eventId: id,
+          createdAt: now,
+          body: {
+            event_id: id,
+            location_id: home,
+            device_id: device,
+            kind: "light.auto_off",
+            occurred_at: at,
+            received_at: at,
+            summary: {
+              done: "The home connector turned off the camera light.",
+              already_off:
+                "The camera light was already off when its timer was checked.",
+              unknown:
+                "The timer expired. The camera light change could not be confirmed.",
+              not_done:
+                "The timer expired. The camera light was not turned off.",
+            }[result],
+            from_history: false,
+            data: {
+              command_id: commandId,
+              outcome: result,
+              ...(result !== "unknown" && { switched: result === "done" }),
+            },
+          },
+        },
+        signal,
+      );
+    }, signal);
+  }
 
   async savedEventRules(signal: AbortSignal) {
     const row = await this.#layer.get(
@@ -164,19 +394,62 @@ export class OutboxStore {
     );
     return eventRulesSetting.parse(row ? String(row.rules) : undefined) ?? [];
   }
+  /**
+   * Saves the household's rules. A camera whose own rules change is not read again before its last
+   * read, also when they change back before the next one: a press dropped meanwhile stays dropped.
+   * For the official history, the rules that held until now are kept as well.
+   */
   async saveEventRules(rules: readonly EventRule[], signal: AbortSignal) {
-    await this.#layer.run(
-      statement(
-        "INSERT INTO home_event_rules(id,rules) VALUES(1,@rules) ON CONFLICT(id) DO UPDATE SET rules=excluded.rules",
-        { rules: JSON.stringify(rules) },
-      ),
-      signal,
-    );
+    const before = await this.savedEventRules(signal);
+    const changed = camerasWithOtherRules(before, rules);
+    await this.#layer.transaction(async (session) => {
+      if (changed.length > 0)
+        await keepEarlierRules(session, before, this.#clock.now(), signal);
+      for (const cameraId of changed)
+        await session.run(
+          statement("DELETE FROM camera_reread WHERE camera_id = @cameraId", {
+            cameraId,
+          }),
+          signal,
+        );
+      await session.run(
+        statement(
+          "INSERT INTO home_event_rules(id,rules) VALUES(1,@rules) ON CONFLICT(id) DO UPDATE SET rules=excluded.rules",
+          { rules: JSON.stringify(rules) },
+        ),
+        signal,
+      );
+    }, signal);
   }
+
+  /** The rules that held before the current ones, for as long as Ring's history is read back. */
+  async earlierEventRules(
+    signal: AbortSignal,
+  ): Promise<readonly EarlierRules[]> {
+    const rows = await this.#guard(
+      signal,
+      "The outbox could not be read.",
+      () =>
+        this.#layer.all(
+          statement("SELECT until, rules FROM earlier_event_rules"),
+          signal,
+        ),
+    );
+    return rows.map((row) => ({
+      until: Number(row.until),
+      rules: eventRulesSetting.parse(String(row.rules)) ?? [],
+    }));
+  }
+
   private constructor(layer: QueryLayer, clock: Clock, random: () => number) {
     this.#layer = layer;
     this.#clock = clock;
     this.#random = random;
+    this.recordings = new RecordingJournal(
+      layer,
+      () => clock.now(),
+      (signal, message, work) => this.#guard(signal, message, work),
+    );
   }
 
   /** Opens the outbox file, creating it and bringing its schema up to date. */
@@ -292,11 +565,7 @@ export class OutboxStore {
   ): Promise<"written" | "duplicate"> {
     return this.#guard(signal, "The event could not be written.", () =>
       this.#layer.transaction(async (session) => {
-        const held = await session.get(
-          statement(SELECT_MESSAGE_ID, { message_id: eventId }),
-          signal,
-        );
-        if (held !== undefined) {
+        if (await isWaiting(session, eventId, signal)) {
           return "duplicate";
         }
         const first = await readLastVersion(session, signal);
@@ -313,12 +582,9 @@ export class OutboxStore {
             signal,
           );
         }
-        await session.run(
-          statement(INSERT_EVENT, {
-            message_id: eventId,
-            body: JSON.stringify(body),
-            created_at: this.#clock.now(),
-          }),
+        await insertEvent(
+          session,
+          { eventId, body, createdAt: this.#clock.now() },
           signal,
         );
         return "written";
@@ -327,10 +593,117 @@ export class OutboxStore {
   }
 
   /**
+   * Writes a camera's event from Ring's push or community history once, also when its row was
+   * already acked and cleared: Ring's history is read again over an overlap (K5, K16). A
+   * recovered event opens a recovery batch.
+   */
+  async appendCameraEvent(
+    eventId: string,
+    body: OutboxBody,
+    options: { readonly recovered: boolean; readonly ringKey: string },
+    signal: AbortSignal,
+  ): Promise<"written" | "duplicate"> {
+    return this.#guard(signal, "The event could not be written.", () =>
+      this.#layer.transaction(async (session) => {
+        const now = this.#clock.now();
+        const added = await noteSeen(session, { id: eventId, now }, signal);
+        const id = seenKey(options.ringKey);
+        await noteSeen(session, { id, now }, signal);
+        if (added === 0 || (await isWaiting(session, eventId, signal))) {
+          return "duplicate";
+        }
+        if (options.recovered) await openBatch(session, signal);
+        await insertEvent(session, { eventId, body, createdAt: now }, signal);
+        return "written";
+      }, signal),
+    );
+  }
+
+  /** Opens a recovery batch, unless one is open: the events written until it ends carry its ID. */
+  async openRecoveryBatch(signal: AbortSignal): Promise<void> {
+    await this.#guard(signal, "The recovery batch could not be opened.", () =>
+      this.#layer.transaction(async (session) => {
+        await openBatch(session, signal);
+      }, signal),
+    );
+  }
+
+  /** Notes the pairings in force now, and gives since when each has been, in their order. */
+  async pairingsInForce(
+    pairings: readonly NamedPairing[],
+    startedAt: number,
+    signal: AbortSignal,
+  ): Promise<readonly number[]> {
+    return this.#guard(signal, "The pairings could not be noted.", () =>
+      this.#layer.transaction(
+        (session) => notePairings(session, pairings, startedAt, signal),
+        signal,
+      ),
+    );
+  }
+
+  /** Writes a report at once, in the open recovery batch or in a new one. */
+  async reportInBatch(report: BatchReport, signal: AbortSignal): Promise<void> {
+    await this.#guard(signal, "The report could not be written.", () =>
+      this.#layer.transaction(
+        (session) => insertReport(session, report, this.#clock.now(), signal),
+        signal,
+      ),
+    );
+  }
+
+  /**
+   * Ends the open recovery batch with its marker, and first writes what must be reported with it,
+   * in one transaction. Without an open batch, it does nothing.
+   */
+  async endRecoveryBatch(
+    reports: readonly BatchReport[],
+    signal: AbortSignal,
+  ): Promise<boolean> {
+    return this.#guard(
+      signal,
+      "The recovery marker could not be written.",
+      () =>
+        this.#layer.transaction(async (session) => {
+          const batchId = await currentBatch(session, signal);
+          if (batchId === undefined) return false;
+          const createdAt = this.#clock.now();
+          for (const report of reports)
+            await insertReport(session, report, createdAt, signal);
+          await session.run(
+            statement(INSERT_MESSAGE, {
+              message_id: batchId,
+              kind: "catchup_done",
+              body: "{}",
+              created_at: createdAt,
+            }),
+            signal,
+          );
+          await session.run(statement("DELETE FROM recovery_batch"), signal);
+          return true;
+        }, signal),
+    );
+  }
+
+  /** Forgets what recovery no longer needs. */
+  async forgetExpiredObservations(signal: AbortSignal): Promise<void> {
+    await this.#guard(signal, "The outbox could not be updated.", async () => {
+      await this.recordings.forgetExpired(signal);
+      await this.#layer.run(
+        statement("DELETE FROM camera_event_seen WHERE expires_at <= @now", {
+          now: this.#clock.now(),
+        }),
+        signal,
+      );
+    });
+  }
+
+  /**
    * The events to send now, oldest first:
    * - those sent before whose wait for an ack has passed: 10 s after the first send, doubling to
    *   5 minutes, each wait moved by the jitter;
-   * - then new ones, as many as keep the events sent and not yet acked within `EVENT_WINDOW`.
+   * - then new ones, live before recovered, as many as keep the events sent and not yet acked
+   *   within `EVENT_WINDOW`, and the recovered ones among them within `RECOVERY_WINDOW`.
    *
    * Each is marked sent now.
    */
@@ -342,29 +715,50 @@ export class OutboxStore {
           statement(SELECT_EVENTS_TO_RESEND, { now }),
           signal,
         );
+        const liveSince = now - LIVE_FOR_MS;
         const flying = await session.get(
-          statement(COUNT_EVENTS_IN_FLIGHT),
+          statement(COUNT_EVENTS_IN_FLIGHT, { liveSince }),
           signal,
         );
         const inFlight = flying?.in_flight;
-        if (typeof inFlight !== "number") {
+        const recovering = flying?.recovering;
+        if (typeof inFlight !== "number" || typeof recovering !== "number") {
           throw unreadableRow();
         }
-        const room = Math.max(0, EVENT_WINDOW - inFlight);
-        const fresh =
-          room === 0
-            ? []
-            : await session.all(
-                statement(SELECT_NEW_EVENTS, { limit: room }),
-                signal,
-              );
-        const rows = [...again, ...fresh];
+        const fresh = (recovery: 0 | 1, limit: number) =>
+          session.all(
+            statement(SELECT_NEW_EVENTS, {
+              liveSince,
+              recovery,
+              // SQLite reads a negative limit as no limit.
+              limit: Math.max(0, limit),
+            }),
+            signal,
+          );
+        const room = EVENT_WINDOW - inFlight;
+        const live = await fresh(0, room);
+        const recovered = await fresh(
+          1,
+          Math.min(room - live.length, RECOVERY_WINDOW - recovering),
+        );
+        const rows = [...again, ...live, ...recovered];
         for (const row of rows) {
           await this.#markEventSent(session, row, now, signal);
         }
         return rows.map(eventOf);
       }, signal),
     );
+  }
+
+  /** When the first message sent without an ack is due again, or undefined when none waits. */
+  async nextResendAt(signal: AbortSignal): Promise<number | undefined> {
+    const row = await this.#guard(signal, "The outbox could not be read.", () =>
+      this.#layer.get(
+        statement(SELECT_NEXT_RESEND, { wait: RESEND_AFTER_MS }),
+        signal,
+      ),
+    );
+    return typeof row?.at === "number" ? row.at : undefined;
   }
 
   /** Installation baseline for cameras without a checkpoint, or undefined before tracking begins. */
@@ -387,21 +781,6 @@ export class OutboxStore {
           `INSERT INTO catchup_mark (mark_id, last_event_at) VALUES (1, @at)
            ON CONFLICT (mark_id) DO NOTHING`,
           { at },
-        ),
-        signal,
-      ),
-    );
-  }
-
-  /** Coalesce repeated checks while a marker already covers the tail of the event queue. */
-  async finishCatchup(signal: AbortSignal): Promise<void> {
-    await this.#guard(signal, "The recovery marker could not be written.", () =>
-      this.#layer.run(
-        statement(
-          `INSERT INTO outbox (message_id,kind,body,created_at)
-         SELECT @id,'catchup_done','{}',@now WHERE COALESCE(
-          (SELECT kind FROM outbox WHERE kind IN ('event','catchup_done') ORDER BY seq DESC LIMIT 1),'') <> 'catchup_done'`,
-          { id: randomUUID(), now: this.#clock.now() },
         ),
         signal,
       ),
@@ -435,21 +814,71 @@ export class OutboxStore {
     return checkpoints;
   }
 
+  /** Moves a camera's checkpoint and, in one transaction, keeps what the next read must know. */
   async checkpointCamera(
     cameraId: string,
     at: number,
     signal: AbortSignal,
+    read?: CameraRead,
   ): Promise<void> {
     await this.#guard(signal, "The outbox could not be written.", () =>
-      this.#layer.run(
+      this.#layer.transaction(async (session) => {
+        if (read) {
+          const { settings, since, ringKeys } = read;
+          await session.run(
+            statement(SAVE_CAMERA_REREAD, { cameraId, settings, since, at }),
+            signal,
+          );
+          for (const key of ringKeys)
+            await noteSeen(session, { id: seenKey(key), now: at }, signal);
+        }
+        await session.run(
+          statement(
+            `INSERT INTO camera_history_checkpoint(camera_id, scanned_at) VALUES (@cameraId, @at)
+           ON CONFLICT(camera_id) DO UPDATE SET scanned_at = MAX(scanned_at, excluded.scanned_at)`,
+            { cameraId, at },
+          ),
+          signal,
+        );
+      }, signal),
+    );
+  }
+
+  /** How far back each camera's community history may be read again. */
+  async cameraRereads(
+    signal: AbortSignal,
+  ): Promise<ReadonlyMap<string, CameraReread>> {
+    const rows = await this.#guard(
+      signal,
+      "The outbox could not be read.",
+      () =>
+        this.#layer.all(
+          statement(
+            "SELECT camera_id, settings, since, read_to FROM camera_reread",
+          ),
+          signal,
+        ),
+    );
+    return new Map(rows.map(rereadIn));
+  }
+
+  /** Whether Ring's event was listed by a regular read or queued before, under any label. */
+  async hasSeenRingEvent(
+    ringKey: string,
+    signal: AbortSignal,
+  ): Promise<boolean> {
+    const row = await this.#guard(signal, "The outbox could not be read.", () =>
+      this.#layer.get(
         statement(
-          `INSERT INTO camera_history_checkpoint(camera_id, scanned_at) VALUES (@cameraId, @at)
-         ON CONFLICT(camera_id) DO UPDATE SET scanned_at = MAX(scanned_at, excluded.scanned_at)`,
-          { cameraId, at },
+          "SELECT 1 AS seen FROM camera_event_seen WHERE event_id = @id",
+          {
+            id: seenKey(ringKey),
+          },
         ),
         signal,
       ),
     );
+    return row !== undefined;
   }
 
   /** The events waiting for their ack, and how long the oldest has waited (the heartbeat's backlog). */
@@ -631,6 +1060,58 @@ function eventOf(row: SqlRow): OutboxEvent {
 
 function isKnownKind(kind: string): kind is OutboxKind {
   return KNOWN_KINDS.has(kind);
+}
+
+/** Remembers an ID, so that no reread queues its event. Resolves 0 when it was known already. */
+function noteSeen(
+  session: SqlSession,
+  seen: { readonly id: string; readonly now: number },
+  signal: AbortSignal,
+): Promise<number> {
+  const params = {
+    eventId: seen.id,
+    expiresAt: seen.now + CAMERA_EVENT_SEEN_MS,
+  };
+  return session.run(statement(NOTE_CAMERA_EVENT, params), signal);
+}
+
+/** What Ring calls an event, kept apart from the bridge's IDs, which also name its label. */
+function seenKey(ringKey: string): string {
+  return "ring:" + ringKey;
+}
+
+// Of two changes at the same moment, the first one's rules are those that held until then.
+async function keepEarlierRules(
+  session: SqlSession,
+  rules: readonly EventRule[],
+  until: number,
+  signal: AbortSignal,
+): Promise<void> {
+  await session.run(
+    statement("DELETE FROM earlier_event_rules WHERE until <= @oldest", {
+      oldest: until - EARLIER_RULES_KEPT_MS,
+    }),
+    signal,
+  );
+  await session.run(
+    statement(
+      "INSERT INTO earlier_event_rules (until, rules) VALUES (@until, @rules) ON CONFLICT (until) DO NOTHING",
+      { until, rules: JSON.stringify(rules) },
+    ),
+    signal,
+  );
+}
+
+function rereadIn(row: SqlRow): [string, CameraReread] {
+  const { camera_id: cameraId, settings, since, read_to: readTo } = row;
+  if (
+    typeof cameraId !== "string" ||
+    typeof settings !== "string" ||
+    typeof since !== "number" ||
+    typeof readTo !== "number"
+  )
+    throw unreadableRow();
+  return [cameraId, { settings, since, readTo }];
 }
 
 function unreadableRow(): OutboxStoreError {

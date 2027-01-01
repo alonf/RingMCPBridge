@@ -13,6 +13,8 @@ export type {
   RingDevice,
   RingDeviceState,
   RingDeviceType,
+  CameraHousehold,
+  HistoryStart,
   RingHistoryEntry,
   RingHistoryPort,
   RingHistoryRead,
@@ -25,7 +27,11 @@ export type {
   RingPushPort,
   RingSessionStatus,
   StopWatching,
+  WantedHistory,
 } from "./ring-port.ts";
+
+/** The gate every call to Ring passes, for the client of Ring's official API (FR-026, K15). */
+export type { RingCallGate, RingCallPriority } from "./call-limits.ts";
 
 /** The error every Ring read throws: `ring_unavailable` or `session_lost`. */
 export { RingAdapterError } from "./ring-adapter-error.ts";

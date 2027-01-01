@@ -46,7 +46,9 @@ export async function walk(
       response.status === 200 &&
       next.origin === new URL(start).origin &&
       next.pathname.includes("/interaction/") &&
-      (await response.text()).includes("Allow camera media and sign in")
+      /Allow (?:camera media|camera light control|camera media and control) and sign in/.test(
+        await response.text(),
+      )
     ) {
       confirm = true;
       continue;

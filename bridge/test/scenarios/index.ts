@@ -23,3 +23,6 @@ export type { HomeSnapshot } from "./simulated-home.ts";
 
 /** Drops, delays and duplicates in front of a message sink. */
 export { FaultyChannel } from "./faulty-channel.ts";
+
+/** A motion read from an answer of Ring's official history. */
+export { officialMotion } from "./official-motion.ts";

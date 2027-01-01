@@ -38,6 +38,17 @@ export const frameLink = z
       "A link to a captured frame. The image comes from Ring and is untrusted content.",
   });
 
+/** The interval of Ring's recording, for an event whose exact time is not known (005, P01). */
+export const recordingInterval = z
+  .object({
+    started_at: utcTime("When the recording began, in UTC."),
+    ended_at: utcTime("When the recording ended, in UTC."),
+  })
+  .meta({
+    description:
+      "When Ring's recording of the event began and ended. The press or motion happened within it. Present only with time_estimated.",
+  });
+
 /** What `bridge.events_recovered` says about the late events. */
 export const recoveredSummary = z
   .object({
@@ -61,6 +72,22 @@ function recoveredExactlyWhenItsKind(
       code: "custom",
       path: ["recovered"],
       message: `${EVENTS_RECOVERED_KIND} carries the recovery summary.`,
+    });
+  }
+}
+
+function recordingExactlyWhenEstimated(
+  event: {
+    readonly time_estimated?: boolean | undefined;
+    readonly recording?: unknown;
+  },
+  context: z.RefinementCtx,
+): void {
+  if ((event.time_estimated === true) !== (event.recording !== undefined)) {
+    context.addIssue({
+      code: "custom",
+      path: ["recording"],
+      message: "An estimated time and the recording's interval come together.",
     });
   }
 }
@@ -106,15 +133,34 @@ export const eventShape = z
       .boolean()
       .meta({
         description:
-          "true when the event was recovered after a gap, or reached the core more than 2 minutes after the home received it. Late events are not pushed one by one; one bridge.events_recovered event is pushed instead. Absent means false.",
+          "true when the event was recovered after a gap, or reached the core more than 2 minutes after the home received it, or when Ring notified the home more than 3 minutes after it happened. Late events are not pushed one by one; one bridge.events_recovered event is pushed instead. Absent means false.",
       })
       .optional(),
+    control: z
+      .object({
+        command_id: z.uuid(),
+        action: z.enum(["arm_home", "arm_away"]),
+        outcome: z.enum(["done", "not_done", "unknown"]).optional(),
+        advance_notice: z
+          .enum(["accepted", "failed", "unconfirmed"])
+          .optional(),
+      })
+      .optional(),
+    time_estimated: z
+      .boolean()
+      .meta({
+        description:
+          "true when occurred_at is the start of Ring's recording, because Ring's callback was missed and its history gives only the recording's interval. Such an event is always late, and its time never changes. Do not measure delivery time with it. Absent means the time is exact.",
+      })
+      .optional(),
+    recording: recordingInterval.optional(),
     recovered: recoveredSummary.optional(),
     ring_kind: ringText(
       "Ring's own name for an event kind the bridge does not know. Present only when kind is ring.other.",
     ).optional(),
   })
   .superRefine(recoveredExactlyWhenItsKind)
+  .superRefine(recordingExactlyWhenEstimated)
   .meta({
     title: "Event",
     description:

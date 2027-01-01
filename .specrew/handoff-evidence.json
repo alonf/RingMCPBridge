@@ -147,6 +147,132 @@
       "response_text": "",
       "handoff_present": false,
       "recorded_at": "2026-12-02T15:46:24Z"
+    },
+    {
+      "commit": "c4ccf1ae67e7263786c312bf4b338286cf2e66d0",
+      "boundary": "specify",
+      "response_text": "",
+      "handoff_present": false,
+      "recorded_at": "2026-12-03T23:07:03Z"
+    },
+    {
+      "commit": "db58f5a82efd5e34660a39343471667547bd329d",
+      "boundary": "plan",
+      "response_text": "",
+      "handoff_present": false,
+      "recorded_at": "2026-12-06T17:24:45Z"
+    },
+    {
+      "commit": "98fd5349aa89d5ed9834d2f26de5ffb3df3ff8bd",
+      "boundary": "tasks",
+      "response_text": "",
+      "handoff_present": false,
+      "recorded_at": "2026-12-06T22:00:47Z"
+    },
+    {
+      "commit": "f17dc5926c146e1d6d54b9b0660854832177b72a",
+      "boundary": "before-implement",
+      "response_text": "",
+      "handoff_present": false,
+      "recorded_at": "2026-12-07T15:34:29Z"
+    },
+    {
+      "commit": "088e1df9d871f2a96b1827578d01a602af9335bc",
+      "boundary": "review-signoff",
+      "response_text": "",
+      "handoff_present": false,
+      "recorded_at": "2026-12-22T01:12:07Z"
+    },
+    {
+      "commit": "23c3f2fbbae9d59b3c237e71acae98a8832b389c",
+      "boundary": "retro",
+      "response_text": "",
+      "handoff_present": false,
+      "recorded_at": "2026-12-26T00:27:45Z"
+    },
+    {
+      "commit": "51db0bd112a5916354b8ba3eea5c741b8c05638e",
+      "boundary": "iteration-closeout",
+      "response_text": "",
+      "handoff_present": false,
+      "recorded_at": "2026-12-26T00:35:00Z"
+    },
+    {
+      "commit": "37237bf595429b716ff4a52899aa9ac3ef4499e7",
+      "boundary": "iteration-closeout",
+      "response_text": "",
+      "handoff_present": false,
+      "recorded_at": "2026-12-26T12:23:37Z"
+    },
+    {
+      "commit": "94fdd13721243bec0da6d133a267213435f1f6da",
+      "boundary": "iteration-closeout",
+      "response_text": "",
+      "handoff_present": false,
+      "recorded_at": "2026-12-26T20:02:21Z"
+    },
+    {
+      "commit": "e95d2eca41aa261d4b302dc2bff3c6cce837f540",
+      "boundary": "plan",
+      "response_text": "",
+      "handoff_present": false,
+      "recorded_at": "2026-12-27T23:56:49Z"
+    },
+    {
+      "commit": "42ac98012b62807e44c1553dd91e17b2ab0618a2",
+      "boundary": "tasks",
+      "response_text": "",
+      "handoff_present": false,
+      "recorded_at": "2026-12-28T00:11:57Z"
+    },
+    {
+      "commit": "1655f674d9a91cd9cc75a1ad782f40f7667c0bfd",
+      "boundary": "before-implement",
+      "response_text": "",
+      "handoff_present": false,
+      "recorded_at": "2026-12-28T02:01:36Z"
+    },
+    {
+      "commit": "3b77fe333b716ec6fc7921136342004fe6d6118e",
+      "boundary": "review-signoff",
+      "response_text": "",
+      "handoff_present": false,
+      "recorded_at": "2026-12-31T13:08:37Z"
+    },
+    {
+      "commit": "1bea22ed8945eae449c226300afd6b6a2bea08b7",
+      "boundary": "retro",
+      "response_text": "",
+      "handoff_present": false,
+      "recorded_at": "2026-12-31T13:31:21Z"
+    },
+    {
+      "commit": "0aca2cd013bd70e9bd8e91bb48551a5dd7280ae4",
+      "boundary": "iteration-closeout",
+      "response_text": "",
+      "handoff_present": false,
+      "recorded_at": "2026-12-31T15:11:20Z"
+    },
+    {
+      "commit": "61dd08c341f8826d2fa0a5cd49e18fb5bd1d1723",
+      "boundary": "plan",
+      "response_text": "",
+      "handoff_present": false,
+      "recorded_at": "2026-12-31T16:36:15Z"
+    },
+    {
+      "commit": "f0430f665215bdbc68d3672fd65656c04bff78f9",
+      "boundary": "tasks",
+      "response_text": "",
+      "handoff_present": false,
+      "recorded_at": "2026-12-31T17:21:57Z"
+    },
+    {
+      "commit": "c2c440460f9a6e2d62efc606dc2e6c31042f58ed",
+      "boundary": "before-implement",
+      "response_text": "",
+      "handoff_present": false,
+      "recorded_at": "2026-12-31T18:50:18Z"
     }
   ]
 }

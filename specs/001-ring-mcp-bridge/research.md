@@ -1066,3 +1066,22 @@ The probe was deployed with the owner's OK on 2026-11-18 (commit `8957bcd`, DRIF
 - **What is not recovered.** The alarm hub's events (a door opening, motion sensors, the alarm going off) come from a live connection with no history the bridge reads: a gap loses their transitions, and the next inventory repairs the state only. The core's log is therefore complete for cameras and doorbells after a gap, not for hub sensors.
 - **When it runs.** At the first minute of a connector process, then at most once an hour. The mark is the time of the newest camera event written to the outbox, never a hub event. With no mark yet, the first run only starts tracking; it does not fill the log with history.
 - **The limits.** At most 24 hours back; at most 20 pages of 50 per camera, through the shared gate, one call at a time. A gap over 24 hours, or a read that stops short, is logged as `ingest_catchup_limited`.
+
+## Iteration 005 addendum: official event history and webhook rules (2026-12-28)
+
+Read from Ring's public [API documentation](https://developer.amazon.com/docs/ring/api-documentation.html) on 28 December 2026. No Ring account or device was used.
+
+- **Paging.** `GET /v1/history/devices/{device_id}/events` returns the newest first by start time. `links.next` is a relative URL with a `page[key]` cursor and the original filters. There are no more pages when it is absent. The documented empty response still has one. No page size or time filter is documented.
+- **What it covers.** Only events after the user agreed to share with the app. Retention is not documented.
+- **When an event appears.** When its recording ends. After a button press, Ring says to look for about 2 minutes to cover 95% of events and up to 12 minutes to cover 99%.
+- **Fields.** `id` is opaque. `event_type` is `motion`, `on_demand` or `ding`, and motion has subtypes such as `motion.human`. `start` moves earlier when pre-roll video arrives, and `end` does not move.
+- **Matching.** Ring matches a webhook to the event of the same type where `start <= timestamp <= end`. Several webhooks can match one event. No page says that the two IDs are related.
+- **Webhook answers.** Ring expects an answer within 5 seconds. It treats 4xx as permanent and does not retry. It retries 5xx and timeouts after 1 second, 5 seconds, 30 seconds, 2 minutes, 10 minutes and 1 hour. That is 7 attempts over about 73 minutes. After that it keeps the event for 72 hours, and a Ring representative can replay it on request. Ten or more failures in a row with 4xx over 24 hours may disable the endpoint.
+- **Repeats.** Ring may deliver the same webhook more than once.
+- **Limits.** 100 requests per second for each partner by default, with `Retry-After` on 429.
+
+Read from the same page on 28 December 2026, for photo sizes:
+
+- **Image download.** The width can be 1 to 1920 pixels and the height 1 to 1080. Ring does not say what it does when the requested shape differs from the camera's, or what it sends when no size is given. 400 means an invalid request.
+- **Camera proportions.** The capabilities have one `video` object with `ratio`, such as `16:9` or `19:21`, and `max_resolution`. Ring gives no axis for the resolution. Its examples, 1080 and 2160 at 16:9, are heights.
+- **Several lenses.** `video` describes one lens. Its `component_id` names that lens, and without it the first component in the list is meant. No page gives the proportions of the other lenses.

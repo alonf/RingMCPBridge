@@ -9,6 +9,7 @@ export type { EventManagerOptions } from "./event-manager.ts";
 /** The intake from the home link, its outcomes, the health topic, and the DTOs Event declares. */
 export type {
   DeviceChangeOutcome,
+  ControlReceipt,
   EventIntake,
   EventOutcome,
   EventStored,

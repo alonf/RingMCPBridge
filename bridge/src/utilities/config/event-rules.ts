@@ -83,6 +83,27 @@ export function ruleSource(rule: EventRule): string {
   return "alarm";
 }
 
+/** The cameras whose own rules differ between the two lists. */
+export function camerasWithOtherRules(
+  before: readonly EventRule[] = [],
+  after: readonly EventRule[] = [],
+): readonly string[] {
+  const rulesOf = (id: string, rules: readonly EventRule[]) =>
+    rules
+      .filter((rule) => "camera_id" in rule && rule.camera_id === id)
+      .map((rule) => JSON.stringify([rule.location_id, rule.kind, rule.action]))
+      .sort()
+      .join();
+  const cameras = new Set(
+    [...before, ...after].flatMap((rule) =>
+      "camera_id" in rule ? [rule.camera_id] : [],
+    ),
+  );
+  return [...cameras].filter(
+    (id) => rulesOf(id, before) !== rulesOf(id, after),
+  );
+}
+
 function eventSource(event: SourceEvent): string | undefined {
   if (event.kind === "mode.changed" || event.kind === "alarm.triggered")
     return "alarm";

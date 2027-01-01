@@ -1,3 +1,4 @@
+import { recordAudit } from "../audit/index.ts";
 import { randomBytes, randomUUID, createHash } from "node:crypto";
 import type { QueryLayer } from "../../../utilities/query-layer/index.ts";
 import type { Clock } from "../../../utilities/clock/index.ts";
@@ -101,24 +102,41 @@ export class MediaTickets {
     },
     signal: AbortSignal,
   ) {
-    await this.db.run(
-      {
-        sql: "INSERT INTO media_access_log(access_id,media_id,receiver_id,operation,ts,requester_id,outcome,location_id,device_id,event_id,denial_reason) VALUES (@id,@item,@receiver,@operation,@now,@requester,@outcome,@location_id,@device_id,@event_id,@reason)",
-        params: {
-          reason: entry.denialReason ?? null,
-          id: randomUUID(),
-          item: entry.item ?? "",
-          receiver: entry.receiver,
-          operation: entry.operation,
-          requester: entry.requester,
-          outcome: entry.outcome,
-          location_id: entry.location_id ?? null,
-          device_id: entry.device_id ?? null,
-          event_id: entry.event_id ?? null,
-          now: this.clock.now(),
+    await this.db.transaction(async (tx) => {
+      const now = this.clock.now();
+      await recordAudit(
+        tx,
+        {
+          kind: "media",
+          action: entry.operation,
+          result: entry.outcome,
+          client: entry.requester,
+          subject: entry.receiver,
+          ...(entry.location_id && { location: entry.location_id }),
+          reference: entry.item ?? entry.event_id ?? "",
+          ts: now,
         },
-      },
-      signal,
-    );
+        signal,
+      );
+      await tx.run(
+        {
+          sql: "INSERT INTO media_access_log(access_id,media_id,receiver_id,operation,ts,requester_id,outcome,location_id,device_id,event_id,denial_reason) VALUES (@id,@item,@receiver,@operation,@now,@requester,@outcome,@location_id,@device_id,@event_id,@reason)",
+          params: {
+            reason: entry.denialReason ?? null,
+            id: randomUUID(),
+            item: entry.item ?? "",
+            receiver: entry.receiver,
+            operation: entry.operation,
+            requester: entry.requester,
+            outcome: entry.outcome,
+            location_id: entry.location_id ?? null,
+            device_id: entry.device_id ?? null,
+            event_id: entry.event_id ?? null,
+            now,
+          },
+        },
+        signal,
+      );
+    }, signal);
   }
 }

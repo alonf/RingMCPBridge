@@ -18,6 +18,10 @@
       "priority": "HIGH"
     },
     {
+      "kinds": ["health.history_incomplete"],
+      "priority": "MEDIUM"
+    },
+    {
       "kinds": ["contact.open", "contact.closed"],
       "when": { "armed": true },
       "priority": "HIGH"

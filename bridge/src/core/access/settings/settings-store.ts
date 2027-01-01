@@ -1,3 +1,4 @@
+import { recordAudit } from "../audit/index.ts";
 // Settings (CP-16, T022): what the core keeps about who may use it. It owns three tables, and no
 // row, column or statement leaves it (CD4, DS6):
 // - `agent`: the listed agents, seeded from deployment configuration (PT-18). A seed replaces the
@@ -65,6 +66,9 @@ export interface AgentSeed {
 
 /** A listed agent. Its scopes come in the order `read`, `media`, `control`, each once. */
 export interface ListedAgent extends AgentSeed {
+  readonly controlDisabled?: true;
+  /** The owner marked it as an external service, which may get larger event photos (FR-016). */
+  readonly externalService?: true;
   /** When the owner revoked it (FR-031). A revoked agent may not link. */
   readonly revoked_at?: number;
   readonly last_seen_at?: number;
@@ -134,9 +138,11 @@ export interface SettingsStoreOptions {
 
 const SELECT_AGENT_IDS = "SELECT client_id FROM agent ORDER BY client_id";
 const SELECT_AGENT =
-  "SELECT client_id, platform, scopes, redirect_uris, revoked_at, last_seen_at FROM agent WHERE client_id = @client_id";
+  "SELECT client_id, platform, scopes, redirect_uris, revoked_at, last_seen_at, control_disabled_at, external_service_at FROM agent WHERE client_id = @client_id";
 const SELECT_AGENTS =
-  "SELECT client_id, platform, scopes, redirect_uris, revoked_at, last_seen_at FROM agent ORDER BY client_id";
+  "SELECT client_id, platform, scopes, redirect_uris, revoked_at, last_seen_at, control_disabled_at, external_service_at FROM agent ORDER BY client_id";
+const CLEAR_SERVICE =
+  "UPDATE agent SET external_service_at = NULL WHERE client_id = @id";
 const DELETE_AGENT = "DELETE FROM agent WHERE client_id = @client_id";
 const SELECT_KEY =
   "SELECT status, public_key FROM connector WHERE key_id = @key_id";
@@ -179,6 +185,8 @@ const AGENT_ROW = z.object({
   redirect_uris: jsonText(z.array(z.string())),
   revoked_at: storedTime.nullable(),
   last_seen_at: storedTime.nullable(),
+  control_disabled_at: storedTime.nullable(),
+  external_service_at: storedTime.nullable(),
 });
 
 const KEY_ROW = z.object({
@@ -254,8 +262,10 @@ export class SettingsStore {
             .filter((seed) => !seed.scopes.includes("media"))
             .map((seed) => seed.client_id),
         ]);
-        for (const id of lostMedia)
+        for (const id of lostMedia) {
           await withdrawReceiverIn(session, id, this.#clock.now(), signal);
+          await session.run(statement(CLEAR_SERVICE, { id }), signal);
+        }
         for (const clientId of removed) {
           await session.run(
             statement(DELETE_AGENT, { client_id: clientId }),
@@ -267,6 +277,75 @@ export class SettingsStore {
     );
   }
 
+  /** Owner overrides persist across reseeding but cannot grant scopes outside the listing. */
+  async manageAccess(
+    change:
+      | { kind: "control" | "service"; client: string; enabled: boolean }
+      | { kind: "revoke"; client: string }
+      | { kind: "all" },
+    signal: AbortSignal,
+  ) {
+    return this.#store.transaction(async (tx) => {
+      const hint = tx.dialect === "tsql" ? " WITH (UPDLOCK,HOLDLOCK)" : "";
+      const rows = await tx.all(
+        statement(SELECT_AGENTS.replace("FROM agent", "FROM agent" + hint), {}),
+        signal,
+      );
+      const targets = rows
+        .map(agentOf)
+        .filter(
+          (agent) =>
+            agent.revoked_at === undefined &&
+            (change.kind === "all" || change.client === agent.client_id),
+        );
+      if (!targets.length) return false;
+      const now = this.#clock.now();
+      for (const target of targets) {
+        const id = target.client_id;
+        if (change.kind === "control") {
+          if (!target.scopes.includes("control") && !target.controlDisabled)
+            return false;
+          await tx.run(
+            statement(
+              "UPDATE agent SET control_disabled_at=@time WHERE client_id=@id",
+              { time: change.enabled ? null : now, id },
+            ),
+            signal,
+          );
+        } else if (change.kind === "service") {
+          if (!target.scopes.includes("media")) return false;
+          await tx.run(
+            statement(
+              "UPDATE agent SET external_service_at=@time WHERE client_id=@id",
+              { time: change.enabled ? now : null, id },
+            ),
+            signal,
+          );
+        } else {
+          await tx.run(
+            statement(
+              "UPDATE agent SET revoked_at=@now, external_service_at=NULL WHERE client_id=@id",
+              { now, id },
+            ),
+            signal,
+          );
+          await withdrawReceiverIn(tx, id, now, signal);
+        }
+        await recordAudit(
+          tx,
+          {
+            kind: "configuration",
+            ts: now,
+            subject: "owner",
+            client: id,
+            action: accessAction(change),
+          },
+          signal,
+        );
+      }
+      return true;
+    }, signal);
+  }
   /** The listed agent with this client id, or `undefined` when none is listed. */
   async agent(
     clientId: string,
@@ -424,6 +503,29 @@ export class SettingsStore {
         const revokedKeyIds = others.map(
           (other) => parseRow(KEY_ID_ROW, other, "connector").key_id,
         );
+        await recordAudit(
+          session,
+          {
+            kind: "security",
+            ts: now,
+            action: "enroll_connector",
+            subject: "owner",
+            reference: keyId,
+          },
+          signal,
+        );
+        for (const reference of revokedKeyIds)
+          await recordAudit(
+            session,
+            {
+              kind: "security",
+              ts: now,
+              action: "revoke_connector",
+              subject: "owner",
+              reference,
+            },
+            signal,
+          );
         return { kind: "approved", revokedKeyIds };
       }, signal),
     );
@@ -547,19 +649,32 @@ export class SettingsStore {
     const zones = new Map(await this.locationTimeZones(signal));
     zones.set(locationId, timeZone);
     await this.#guard(signal, "The time zone could not be saved.", () =>
-      this.#store.run(
-        upsertStatement(this.#store.dialect, {
-          table: "setting",
-          key: ["name"],
-          values: {
-            name: TIME_ZONES,
-            value: JSON.stringify(Object.fromEntries(zones)),
-            updated_at: this.#clock.now(),
+      this.#store.transaction(async (tx) => {
+        await recordAudit(
+          tx,
+          {
+            kind: "configuration",
+            location: locationId,
+            subject: "owner",
+            action: "time_zone",
+            ts: this.#clock.now(),
           },
-          onConflict: "update",
-        }),
-        signal,
-      ),
+          signal,
+        );
+        await tx.run(
+          upsertStatement(this.#store.dialect, {
+            table: "setting",
+            key: ["name"],
+            values: {
+              name: TIME_ZONES,
+              value: JSON.stringify(Object.fromEntries(zones)),
+              updated_at: this.#clock.now(),
+            },
+            onConflict: "update",
+          }),
+          signal,
+        );
+      }, signal),
     );
   }
 
@@ -639,6 +754,18 @@ function checkPercent(percent: number): void {
   }
 }
 
+type AccessChange = Parameters<SettingsStore["manageAccess"]>[0];
+
+function accessAction(change: AccessChange): string {
+  if (change.kind === "control")
+    return change.enabled ? "control_enabled" : "control_disabled";
+  if (change.kind === "service")
+    return change.enabled
+      ? "external_service_marked"
+      : "external_service_unmarked";
+  return "revoke";
+}
+
 function agentValues(seed: AgentSeed): SqlParams {
   return {
     client_id: seed.client_id,
@@ -655,7 +782,15 @@ function agentOf(row: SqlRow): ListedAgent {
   return {
     client_id: agent.client_id,
     ...(agent.platform === null ? {} : { platform: agent.platform }),
-    scopes: agent.scopes,
+    scopes:
+      agent.control_disabled_at === null
+        ? agent.scopes
+        : agent.scopes.filter((s) => s !== "control"),
+    ...(agent.control_disabled_at !== null &&
+      agent.scopes.includes("control") && { controlDisabled: true as const }),
+    ...(agent.external_service_at !== null && {
+      externalService: true as const,
+    }),
     redirect_uris: agent.redirect_uris,
     ...(agent.revoked_at === null ? {} : { revoked_at: agent.revoked_at }),
     ...(agent.last_seen_at === null

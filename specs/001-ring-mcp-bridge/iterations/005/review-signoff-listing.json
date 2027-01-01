@@ -1,0 +1,275 @@
+{
+  "schema_version": "1.0",
+  "feature_id": "001-ring-mcp-bridge",
+  "iteration": "005",
+  "campaign_id": "cmp-001-ring-mcp-bridge-i005",
+  "run_id": "run-20261231-000915124-5b9ba655",
+  "decision": "records-only-delta-does-not-stale",
+  "recorded_at": "2026-12-31T13:08:13+00:00",
+  "items": [
+    {
+      "kind": "not-covered",
+      "finding_id": "finding-b3011cfd2125727c",
+      "title": "Concurrent Azure SQL reads can move the saved client cursor backwards",
+      "location": "bridge/src/core/access/subscriptions/cursor-store.ts:72-99",
+      "severity": "major",
+      "demoted_from": ""
+    },
+    {
+      "kind": "not-covered",
+      "finding_id": "finding-cfa2c62b4b06b8e3",
+      "title": "Delete-all and retention do not invalidate the connector's frame cache",
+      "location": "bridge/src/connector/access/ring-adapter/direct-capture.ts:239-253",
+      "severity": "major",
+      "demoted_from": ""
+    },
+    {
+      "kind": "not-covered",
+      "finding_id": "finding-ca9a60259257416f",
+      "title": "Automatic light switch-offs never reach the 90-day control audit",
+      "location": "bridge/src/connector/access/outbox-store/outbox-store.ts:296-335",
+      "severity": "major",
+      "demoted_from": ""
+    },
+    {
+      "kind": "not-covered",
+      "finding_id": "finding-a81967df50c82030",
+      "title": "The health query hides simultaneous audit and Ring incidents",
+      "location": "infra/modules/bridge-health.kql:8-19",
+      "severity": "major",
+      "demoted_from": ""
+    },
+    {
+      "kind": "not-covered",
+      "finding_id": "finding-af31cfe40b62ef3b",
+      "title": "All-in-one mode does not connect live event delivery to local MCP clients",
+      "location": "bridge/src/host/all-in-one.ts:133-142",
+      "severity": "major",
+      "demoted_from": ""
+    },
+    {
+      "kind": "not-covered",
+      "finding_id": "finding-27d82355d15b9406",
+      "title": "A single old page can hide newer paired presses on subsequent pages",
+      "location": "bridge/src/connector/access/ring-partner/recording-history.ts:98-119,155-164",
+      "severity": "blocking",
+      "demoted_from": ""
+    },
+    {
+      "kind": "not-covered",
+      "finding_id": "finding-460be75e9723283e",
+      "title": "An empty community page with a continuation is counted as complete",
+      "location": "bridge/src/connector/access/ring-adapter/ring-api-adapter.ts:1012-1027",
+      "severity": "major",
+      "demoted_from": ""
+    },
+    {
+      "kind": "not-covered",
+      "finding_id": "finding-fe5e7be2622344b1",
+      "title": "Delayed inventory merges independent recovery summaries for the same household",
+      "location": "bridge/src/core/access/event-log/event-log.ts:205-209,590-622 and bridge/src/core/managers/event/event-manager.ts:503-521",
+      "severity": "major",
+      "demoted_from": ""
+    },
+    {
+      "kind": "not-covered",
+      "finding_id": "finding-6e29a6ab881529bc",
+      "title": "An on-time HIGH press arriving before the first inventory loses its live notification",
+      "location": "bridge/src/connector/managers/ingest/ingest.ts:988-1009, bridge/src/host/core-service.ts:217-225 and bridge/src/core/clients/delivery/delivery.ts:552-580",
+      "severity": "major",
+      "demoted_from": ""
+    },
+    {
+      "kind": "not-covered",
+      "finding_id": "finding-73c5df887b27690f",
+      "title": "A community ding rejected during normalization still advances its camera checkpoint",
+      "location": "bridge/src/connector/access/ring-adapter/ring-mapping.ts:127-141, bridge/src/connector/engines/normalize/history-events.ts:29-35 and bridge/src/connector/managers/ingest/ingest.ts:510-517,535-545",
+      "severity": "major",
+      "demoted_from": ""
+    },
+    {
+      "kind": "not-covered",
+      "finding_id": "finding-de275657c6fa9a1b",
+      "title": "A camera that times out before inventory identifies its household never gets a warning",
+      "location": "bridge/src/connector/managers/ingest/ingest.ts:426-440 and bridge/src/connector/managers/ingest/recovery.ts:226-239,250-265,291-296",
+      "severity": "major",
+      "demoted_from": ""
+    },
+    {
+      "kind": "not-covered",
+      "finding_id": "finding-9eb0404010f91876",
+      "title": "A lens learned after publication never reaches the private reference used to fetch media",
+      "location": "bridge/src/connector/access/outbox-store/recording-journal.ts:495-508,723-737, bridge/src/connector/managers/ingest/recovery.ts:489-502, bridge/src/connector/access/ring-partner/client.ts:212-217, bridge/src/connector/access/ring-partner/event-media.ts:279-292",
+      "severity": "major",
+      "demoted_from": ""
+    },
+    {
+      "kind": "not-covered",
+      "finding_id": "finding-0d9f74ca0bf076b0",
+      "title": "Changing the pairing can replay an already delivered press under its community ID",
+      "location": "bridge/src/connector/managers/ingest/ingest.ts:354-363,509-561 and bridge/src/connector/access/outbox-store/outbox-store.ts:530-551",
+      "severity": "blocking",
+      "demoted_from": ""
+    },
+    {
+      "kind": "not-covered",
+      "finding_id": "finding-bbe80d392afa01e2",
+      "title": "Community recovery applies the former household’s policy after a camera moves",
+      "location": "bridge/src/connector/access/ring-adapter/ring-api-adapter.ts:259-274,317-340,761-779,967-987,1083-1089 and bridge/src/connector/access/ring-adapter/ring-mapping.ts:136-145",
+      "severity": "blocking",
+      "demoted_from": ""
+    },
+    {
+      "kind": "not-covered",
+      "finding_id": "finding-35d4cb71e32848c4",
+      "title": "A running copy can carry the only lens that separates two presses",
+      "location": "bridge/src/connector/access/ring-partner/recording-history.ts:137-153,223-238, bridge/src/connector/engines/recording-match/recording-match.ts:59-68 and bridge/src/connector/access/outbox-store/recording-journal.ts:386-393",
+      "severity": "major",
+      "demoted_from": ""
+    },
+    {
+      "kind": "not-covered",
+      "finding_id": "finding-60284823734c8aee",
+      "title": "Time spent validating a signed press can turn an on-time callback into a late event",
+      "location": "bridge/src/connector/access/ring-partner/app.ts:599-631,650-665 and bridge/src/connector/managers/ingest/ingest.ts:371-402",
+      "severity": "major",
+      "demoted_from": ""
+    },
+    {
+      "kind": "not-covered",
+      "finding_id": "finding-37ff66b62ce92eac",
+      "title": "A missing household on a delivery retry permanently clears an unsent recovery push",
+      "location": "bridge/src/host/core-service.ts:217-225,239-243, bridge/src/core/clients/delivery/delivery.ts:363-375,577-605 and bridge/src/core/managers/event/event-manager.ts:534-552",
+      "severity": "major",
+      "demoted_from": ""
+    },
+    {
+      "kind": "not-covered",
+      "finding_id": "finding-a4b778bfca0844e9",
+      "title": "Saving a push rule for a previously disabled camera leaves its live feed disconnected",
+      "location": "bridge/src/connector/access/ring-adapter/ring-api-adapter.ts:162-164,761-781,1083-1089, bridge/src/connector/managers/ingest/ingest.ts:177-184 and bridge/src/core/managers/media/media-handoff.ts:269-286",
+      "severity": "major",
+      "demoted_from": ""
+    },
+    {
+      "kind": "not-covered",
+      "finding_id": "finding-b77d7459a1e4db53",
+      "title": "A scheduled source switch silences community history failures before the switch",
+      "location": "bridge/src/connector/managers/ingest/ingest.ts:354-363,435-454,480-487,551-570 and bridge/src/connector/managers/ingest/recovery.ts:330-335,399-406",
+      "severity": "major",
+      "demoted_from": ""
+    },
+    {
+      "kind": "not-covered",
+      "finding_id": "finding-b13938b09ebcf2e4",
+      "title": "Follow-up scans can drop a press first listed 12 minutes after a longer outage",
+      "location": "bridge/src/connector/managers/ingest/recovery.ts:302-304,399-406,436-439,458-459, bridge/src/connector/access/ring-partner/recording-history.ts:223-230 and bridge/test/scenarios/recovery-completeness.test.ts:73-80,140-149",
+      "severity": "major",
+      "demoted_from": ""
+    },
+    {
+      "kind": "not-covered",
+      "finding_id": "finding-564273a44735793b",
+      "title": "Community push and history can assign two IDs to the same human motion",
+      "location": "bridge/src/connector/access/ring-adapter/ring-client.ts:81-92, bridge/src/connector/access/ring-adapter/ring-mapping.ts:127-144, bridge/src/connector/engines/normalize/normalize.ts:166-173,249-265 and bridge/src/connector/engines/normalize/history-events.ts:55-69",
+      "severity": "major",
+      "demoted_from": ""
+    },
+    {
+      "kind": "not-covered",
+      "finding_id": "finding-8b592c589756bd5f",
+      "title": "Restoring a pairing can republish a community press as a new official recording",
+      "location": "bridge/src/connector/access/ring-partner/paired-history.ts:101-114 and bridge/src/connector/managers/ingest/recovery.ts:331-351,399-406,537-545 and bridge/src/connector/access/outbox-store/recording-journal.ts:386-418,665-677",
+      "severity": "blocking",
+      "demoted_from": ""
+    },
+    {
+      "kind": "not-covered",
+      "finding_id": "finding-9fab76a6245426ee",
+      "title": "Moving a scheduled pairing earlier leaves its official history checkpoint in the future",
+      "location": "bridge/src/connector/managers/ingest/recovery.ts:331-337,398-406 and bridge/src/connector/access/outbox-store/recording-journal.ts:325-340,448-450,768-779 and bridge/src/connector/access/ring-partner/recording-history.ts:224-231",
+      "severity": "major",
+      "demoted_from": ""
+    },
+    {
+      "kind": "not-covered",
+      "finding_id": "finding-0baf86ade2dda759",
+      "title": "An event written by the rolled-back core breaks audit verification after re-upgrade",
+      "location": "bridge/src/core/access/audit/integrity.ts:100-106,204-242 and bridge/src/core/access/audit/audit.ts:96-103,155-171 and bridge/src/core/managers/event/event-manager.ts:917-923 and specs/001-ring-mcp-bridge/iterations/005/quality/quality-evidence.md:310-320",
+      "severity": "major",
+      "demoted_from": ""
+    },
+    {
+      "kind": "not-covered",
+      "finding_id": "finding-e5ea7cc4cfcd506e",
+      "title": "A follow-up read can turn a live community doorbell push into a late summary",
+      "location": "bridge/src/connector/managers/ingest/recovery.ts:69-73,327-329 and bridge/src/connector/managers/ingest/ingest.ts:617-640,710-718 and bridge/src/connector/access/outbox-store/outbox-store.ts:558-569 and bridge/src/core/clients/delivery/delivery.ts:331-342",
+      "severity": "major",
+      "demoted_from": ""
+    },
+    {
+      "kind": "not-covered",
+      "finding_id": "finding-984ce8b17fd09a70",
+      "title": "An uncommitted marker can claim events from the next outage before its history scan",
+      "location": "bridge/src/connector/access/outbox-store/event-rows.ts:92-107,124-129 and bridge/src/connector/access/outbox-store/outbox-store.ts:148-151,179-180,625-635 and bridge/src/connector/managers/ingest/ingest.ts:305-318,1096-1114 and bridge/src/core/access/event-log/event-log.ts:201-203,591-616",
+      "severity": "major",
+      "demoted_from": ""
+    },
+    {
+      "kind": "not-covered",
+      "finding_id": "finding-bd546640447803b1",
+      "title": "Restoring a backdated pairing can leave an undelivered press outside both history sources",
+      "location": "bridge/src/connector/managers/ingest/ingest.ts:375-385,619-620,647-653 and bridge/src/connector/managers/ingest/recovery.ts:355-362,428-435 and bridge/src/connector/access/outbox-store/pairings-in-force.ts:40-51 and bridge/src/connector/managers/ingest/recovery.test.ts:162,654-684",
+      "severity": "major",
+      "demoted_from": ""
+    },
+    {
+      "kind": "not-covered",
+      "finding_id": "finding-bda3af2c52dc6bb7",
+      "title": "Removing a drop rule during a community read can disclose an earlier press",
+      "location": "bridge/src/connector/managers/ingest/ingest.ts:592-645,701-706 and bridge/src/connector/managers/ingest/community-reread.ts:35-42 and bridge/src/connector/clients/core-link/home-session.ts:145-159",
+      "severity": "blocking",
+      "demoted_from": ""
+    },
+    {
+      "kind": "not-covered",
+      "finding_id": "finding-5248c61cfb00f49d",
+      "title": "A retry forgets a required damaged community entry after the checkpoint moves",
+      "location": "bridge/src/connector/access/ring-adapter/history-progress.ts:36-40,61-72 and bridge/src/connector/access/ring-adapter/ring-api-adapter.ts:996-997,1020-1024 and bridge/src/connector/managers/ingest/ingest.ts:596-612,660-675 and bridge/src/connector/managers/ingest/recovery.ts:260-298",
+      "severity": "major",
+      "demoted_from": ""
+    },
+    {
+      "kind": "not-covered",
+      "finding_id": "finding-0659312b81ad9ac0",
+      "title": "Relinking before another camera recovers erases an unsent history warning",
+      "location": "bridge/src/connector/managers/ingest/recovery.ts:296-316,325-347,375-388, bridge/src/connector/managers/ingest/recovery.test.ts:871-892, specs/001-ring-mcp-bridge/contracts/connector-link.md:129",
+      "severity": "major",
+      "demoted_from": ""
+    },
+    {
+      "kind": "not-covered",
+      "finding_id": "finding-acff91f54072019d",
+      "title": "A failure in one household raises a false history warning in another",
+      "location": "bridge/src/connector/access/ring-adapter/ring-api-adapter.ts:977-1005, bridge/src/connector/managers/ingest/ingest.ts:505-521,595-598, bridge/src/connector/managers/ingest/recovery.ts:277-315,342-346, bridge/src/utilities/config/event-rules.ts:124-160, bridge/src/connector/managers/ingest/home-view.ts:97-104",
+      "severity": "major",
+      "demoted_from": ""
+    },
+    {
+      "kind": "not-covered",
+      "finding_id": "finding-70296b43bf8654f5",
+      "title": "Device history omits manual light commands recorded in the household audit",
+      "location": "bridge/src/core/managers/inquiry/history.ts:137-160, bridge/src/core/managers/control/control.ts:134-180,808-825,867-875, bridge/src/core/access/audit/integrity.ts:121-134, bridge/src/core/managers/event/event-manager.ts:388-416, specs/001-ring-mcp-bridge/contracts/mcp-tools.md:142-156",
+      "severity": "major",
+      "demoted_from": ""
+    },
+    {
+      "kind": "not-covered",
+      "finding_id": "finding-cd04333fbb292b83",
+      "title": "A press seen on retry can age out before the camera gets its first checkpoint",
+      "location": "bridge/src/connector/managers/ingest/community-reread.ts:39-42, bridge/src/connector/managers/ingest/ingest.ts:496-516,532-535,623-649,677-680, bridge/src/connector/managers/ingest/recovery.ts:277-305,318-350, bridge/src/connector/managers/ingest/ingest.test.ts:1801-1852",
+      "severity": "major",
+      "demoted_from": ""
+    }
+  ]
+}

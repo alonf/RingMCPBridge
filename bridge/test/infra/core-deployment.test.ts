@@ -24,6 +24,7 @@ const DOCKERFILE = fileURLToPath(new URL("../../Dockerfile", import.meta.url));
 /** Settings the deploy leaves to the core's recorded defaults (research.md, Config). */
 const LEFT_AT_DEFAULT: ReadonlySet<string> = new Set([
   SETTING_VARIABLES.readsPerHour,
+  SETTING_VARIABLES.controlsPerHour, // FR-026: 20 control executions per client per hour.
   SETTING_VARIABLES.clipsPerHour,
   SETTING_VARIABLES.framesPerHour,
   SETTING_VARIABLES.batteryThresholds,
@@ -155,4 +156,8 @@ it("routes one stateful health alert to both owner contacts, even when no core i
   expect(query).toContain("home_offline_ms) * 1ms < ago(10m)");
   expect(query).toContain("backlog_age_ms) > 300000");
   expect(query).toContain("ring_session) == 'lost'");
+  // Each reason keeps its own alert state (a81967df).
+  expect(monitor).toContain(
+    "dimensions: [{ name: 'reason', operator: 'Include', values: ['*'] }]",
+  );
 });

@@ -21,7 +21,10 @@ import {
   CORE_MIGRATIONS,
   runMigrations,
 } from "../../src/utilities/query-layer/index.ts";
-import type { QueryLayer } from "../../src/utilities/query-layer/index.ts";
+import type {
+  QueryLayer,
+  SqlSession,
+} from "../../src/utilities/query-layer/index.ts";
 import { describeStoreMatrix, requireSqlServerInCi } from "../support/index.ts";
 
 const START = Date.UTC(2026, 10, 17, 9, 0, 0);
@@ -215,7 +218,13 @@ describeStoreMatrix("the Event Log and the Audit", (store) => {
         never(),
       );
     await test.layer.transaction(
-      (sql) => test.log.markForRecovery(sql, "late-1", "owned", never()),
+      (sql) =>
+        test.log.markForRecovery(
+          sql,
+          "late-1",
+          { ownership: "owned", batchId: undefined },
+          never(),
+        ),
       never(),
     );
     expect(await close("marker-1")).toMatchObject([
@@ -230,13 +239,136 @@ describeStoreMatrix("the Event Log and the Audit", (store) => {
     ]);
     await test.ingest(event("late-2", { late: true, priority: "LOW" }));
     await test.layer.transaction(
-      (sql) => test.log.markForRecovery(sql, "late-2", "shared", never()),
+      (sql) =>
+        test.log.markForRecovery(
+          sql,
+          "late-2",
+          { ownership: "shared", batchId: undefined },
+          never(),
+        ),
       never(),
     );
     expect(await close("marker-1")).toEqual([]);
     expect(await close("marker-2")).toMatchObject([
       { ownership: "shared", total: 1, rank_value: 0, seq_from: 2, seq_to: 2 },
     ]);
+  });
+
+  it("finds a motion whose recording overlaps the window, and says that its time is estimated", async () => {
+    const test = await setUp();
+    const at = (seconds: number) => Date.UTC(2026, 11, 7, 9, 0, seconds);
+    const recorded = (id: string, from: number, to: number) => {
+      const recording = {
+        started_at: new Date(at(from)).toISOString(),
+        ended_at: new Date(at(to)).toISOString(),
+      };
+      const data = { recording };
+      return event(id, { kind: "motion", occurred_at: at(from), data });
+    };
+    await test.ingest(recorded("ended-before", 0, 9));
+    await test.ingest(recorded("overlaps", 1, 30));
+    await test.ingest(recorded("began-inside", 20, 80));
+    await test.ingest(recorded("began-after", 41, 50));
+    await test.ingest(event("exact", { kind: "motion", occurred_at: at(30) }));
+    await test.ingest(event("early", { kind: "motion", occurred_at: at(9) }));
+
+    const window = await test.log.motionWindow(
+      test.layer,
+      "loc-1",
+      at(10),
+      at(40),
+      never(),
+    );
+    expect(window.motion[0]).not.toHaveProperty("time_estimated");
+    expect(window.motion).toMatchObject([
+      { event_id: "exact", at: new Date(at(30)).toISOString() },
+      {
+        event_id: "began-inside",
+        at: new Date(at(20)).toISOString(),
+        time_estimated: true,
+        recording: {
+          started_at: new Date(at(20)).toISOString(),
+          ended_at: new Date(at(80)).toISOString(),
+        },
+      },
+      { event_id: "overlaps", time_estimated: true },
+    ]);
+  });
+
+  it("places a late event by its household's ownership, and keeps a push with it", async () => {
+    const test = await setUp();
+    const inTransaction = <T>(work: (sql: SqlSession) => Promise<T>) =>
+      test.layer.transaction(work, never());
+    for (const [id, location, unplaced] of [
+      ["any-owned", "loc-1", "any"],
+      ["owned-only", "loc-1", "owned_only"],
+      ["any-shared", "loc-2", "any"],
+      ["not-shared", "loc-2", "owned_only"],
+    ] as const) {
+      await test.ingest(event(id, { late: true, location_id: location }));
+      await inTransaction((sql) =>
+        test.log.markForRecovery(
+          sql,
+          id,
+          { ownership: undefined, unplaced, batchId: undefined },
+          never(),
+        ),
+      );
+    }
+    const closed = await inTransaction(async (sql) => {
+      await test.log.placeForRecovery(sql, "loc-1", "owned", never());
+      await test.log.placeForRecovery(sql, "loc-2", "shared", never());
+      await test.log.keepPush(sql, "any-shared", "shared", never());
+      return test.log.finishRecovery(sql, "marker", never());
+    });
+    expect(
+      closed.map(({ ownership, total }) => [ownership, total]).sort(),
+    ).toEqual([
+      ["owned", 2],
+      ["shared", 1],
+    ]);
+    expect(
+      await inTransaction((sql) => test.log.unplacedLocations(sql, never())),
+    ).toEqual([]);
+    expect(
+      await inTransaction((sql) => test.log.pendingPushes(sql, never())),
+    ).toMatchObject([
+      { event: { event_id: "any-shared" }, ownership: "shared" },
+    ]);
+  });
+
+  it("keeps the late events of a missing household from every marker, with their ownership, until it is placed again", async () => {
+    const test = await setUp();
+    const inTransaction = <T>(work: (sql: SqlSession) => Promise<T>) =>
+      test.layer.transaction(work, never());
+    for (const [id, location] of [
+      ["known", "loc-1"],
+      ["missing", "loc-2"],
+    ] as const) {
+      await test.ingest(event(id, { late: true, location_id: location }));
+      const recovery = { ownership: "owned", batchId: "batch" } as const;
+      await inTransaction((sql) =>
+        test.log.markForRecovery(sql, id, recovery, never()),
+      );
+    }
+    const waiting = await inTransaction((sql) =>
+      test.log.waitingLocations(sql, never()),
+    );
+    expect([...waiting].sort()).toEqual(["loc-1", "loc-2"]);
+    const close = (marker: string) =>
+      inTransaction((sql) => test.log.finishRecovery(sql, marker, never()));
+    await inTransaction((sql) => test.log.setAside(sql, "loc-2", never()));
+    expect(await close("batch")).toMatchObject([{ location_id: "loc-1" }]);
+    expect(await close("next")).toEqual([]);
+    const placed = await inTransaction(async (sql) => {
+      expect(await test.log.unplacedLocations(sql, never())).toEqual(["loc-2"]);
+      await test.log.placeForRecovery(sql, "loc-2", "shared", never());
+      return test.log.finishPlaced(sql, "loc-2", never());
+    });
+    expect(placed).toMatchObject([
+      { location_id: "loc-2", ownership: "owned", total: 1 },
+    ]);
+    expect(await close("last")).toEqual([]);
   });
 
   it("leaves no gap in the log or the audit after a rolled-back write", async () => {

@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Iteration 004 MCP control inputs and replies",
+  "$defs": {
+    "prepare_action_input": { "$ref": "../../../schemas/tool-inputs.schema.json#/$defs/prepare_action" },
+    "prepare_action_reply": { "$ref": "../../../schemas/tool-replies.schema.json#/$defs/prepare_action" },
+    "confirm_action_input": { "$ref": "../../../schemas/tool-inputs.schema.json#/$defs/confirm_action" },
+    "confirm_action_reply": { "$ref": "../../../schemas/tool-replies.schema.json#/$defs/confirm_action" }
+  }
+}

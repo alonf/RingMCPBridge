@@ -211,6 +211,28 @@ const unchanged: KeywordRule = (comparison, keyword) => {
 };
 
 const RULES: ReadonlyMap<string, KeywordRule> = new Map<string, KeywordRule>([
+  [
+    "anyOf",
+    (comparison, keyword) => {
+      const before = comparison.published[keyword];
+      const now = comparison.current[keyword];
+      if (
+        !Array.isArray(before) ||
+        !Array.isArray(now) ||
+        before.length !== now.length
+      ) {
+        comparison.report("anyOf changed");
+        return;
+      }
+      before.forEach((branch: unknown, index: number) => {
+        comparison.compare(
+          branch,
+          now[index],
+          pointer(comparison.path, keyword, String(index)),
+        );
+      });
+    },
+  ],
   ["properties", namedChildren],
   ["$defs", namedChildren],
   ["required", required],

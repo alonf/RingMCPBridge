@@ -13,6 +13,7 @@ export {
   type DirectRead,
   mediaRequest,
   mediaCancel,
+  SERVICE_STILL_CAPABLE,
   type MediaRequest,
 } from "./media-request.ts";
 
@@ -35,3 +36,12 @@ export type {
   HelloOkMessage,
   InventoryRequestMessage,
 } from "./core-messages.ts";
+export { armCommand, armResult, RESULT_ACK_CAPABILITY } from "./arm-command.ts";
+export type {
+  ArmCommand,
+  ArmOutcome,
+  ExecuteArm,
+  LightCommand,
+  ControlCommand,
+  ExecuteControl,
+} from "./arm-command.ts";

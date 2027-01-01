@@ -3,8 +3,9 @@
 // written once; a failed write that leaves nothing behind; the same event again after a restart,
 // as when the core stops between its commit and its ack; and two locations in parallel, each in
 // its own order. The link's side of the ack is in Connector Link's tests.
+import { randomUUID } from "node:crypto";
 import { MediaPermissions } from "../../access/settings/index.ts";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -243,6 +244,110 @@ async function withHome(
   return test;
 }
 
+it("appends one matching execution receipt after reconnect, retaining the original unknown and the independent mode observation", async () => {
+  const test = await withHome();
+  const id = randomUUID();
+  await test.layer.run(
+    {
+      sql: "INSERT INTO control_command(command_id,client_id,owner_id,location_id,action,outcome,prepared_at,updated_at,connector_key_id) VALUES(@id,'agent','owner','loc-1','arm_away','unknown',@at,@timeout,@key)",
+      params: { id, at: START, timeout: START + 60000, key: SESSION.key_id },
+    },
+    never,
+  );
+  expect(
+    await test.event.event(
+      event("ordinary-device-event", { kind: "control.result" }),
+      SESSION,
+      never,
+    ),
+  ).toEqual({ kind: "refused" });
+  await test.clock.advance(65000);
+  const receipt = {
+    command_id: id,
+    outcome: "done" as const,
+    as_of: new Date(START + 63000).toISOString(),
+  };
+  await test.event.homeSessionOpened(OTHER_KEY, never);
+  expect(
+    await test.event.controlResult(receipt, test.clock.now(), OTHER_KEY, never),
+  ).toBe(false);
+  const resumed = { ...SESSION, session_id: "new-link" };
+  await test.event.homeSessionOpened(resumed, never);
+  expect(
+    await test.event.controlResult(
+      { ...receipt, command_id: "missing" },
+      test.clock.now(),
+      resumed,
+      never,
+    ),
+  ).toBe(false);
+  expect(
+    await test.event.controlResult(receipt, test.clock.now(), resumed, never),
+  ).toBe(true);
+  expect(
+    await test.event.controlResult(
+      { ...receipt, outcome: "not_done" },
+      test.clock.now(),
+      resumed,
+      never,
+    ),
+  ).toBe(false);
+  const row = await test.layer.get(
+    {
+      sql: "SELECT outcome,updated_at,result_outcome,result_at,result_received_at FROM control_command WHERE command_id=@id",
+      params: { id },
+    },
+    never,
+  );
+  expect(row).toEqual({
+    outcome: "unknown",
+    updated_at: START + 60000,
+    result_outcome: "done",
+    result_at: START + 63000,
+    result_received_at: START + 65000,
+  });
+  expect(await eventsOf(test, "loc-1")).toMatchObject([
+    { kind: "control.result", data: { command_id: id, outcome: "done" } },
+  ]);
+  expect(await test.auditCount()).toBe(1);
+  expect(await test.state.location("loc-1", never)).toMatchObject({
+    alarm_mode: "disarmed",
+    as_of: START,
+  });
+});
+
+describe("a light's automatic switch-off (H01)", () => {
+  async function switchedOff() {
+    const test = await withHome();
+    const off = event("light-off", {
+      kind: "light.auto_off",
+      device_id: CAMERA.device_id,
+      data: { command_id: randomUUID(), switched: true },
+    });
+    const outcome = await test.event.event(off, SESSION, never);
+    const audited = await test.layer.all(
+      {
+        sql: "SELECT kind FROM audit_entry WHERE chain='audit-90d'",
+        params: {},
+      },
+      never,
+    );
+    return { outcome, audited, events: await eventsOf(test, "loc-1") };
+  }
+
+  it("is in the household's log", async () => {
+    const { events } = await switchedOff();
+    expect(events).toMatchObject([{ kind: "light.auto_off" }]);
+  });
+
+  // Finding ca9a6025, left for the next iteration. When it is fixed, `fails` reports that this
+  // passes: turn it into a plain test then.
+  it.fails("is in the 90-day control audit", async () => {
+    const { audited } = await switchedOff();
+    expect(audited).toEqual([{ kind: "control" }]);
+  });
+});
+
 async function storedPriority(
   test: Harness,
   incoming: IncomingEvent,
@@ -392,6 +497,116 @@ describe("Event: the event path (T047)", () => {
       ["ordinary-motion", "inherit"],
     ]);
   });
+  it.each([
+    ["drop", undefined],
+    ["store_only", "store_only"],
+    ["push", "inherit"],
+  ] as const)(
+    "applies the owner's %s for people before the inventory names the household, and no more than that",
+    async (personAction, expected) => {
+      const test = await harness();
+      await new MediaPermissions(test.layer).save(
+        "loc-1",
+        CAMERA.device_id,
+        "",
+        { enabled: false, sound: false, approved: false, personAction },
+        never,
+      );
+      await test.event.homeSessionOpened(SESSION, never);
+      await test.event.event(
+        event("person", {
+          device_id: CAMERA.device_id,
+          device_type: "camera",
+          kind: "motion",
+          person: true,
+        }),
+        SESSION,
+        never,
+      );
+      expect(test.stored.map((row) => row.action)).toEqual(
+        expected ? [expected] : [],
+      );
+    },
+  );
+  it.each([
+    ["drop", undefined],
+    ["store_only", "store_only"],
+    ["push", "inherit"],
+  ] as const)(
+    "gives a recovered motion without a subtype the owner's %s for people, and no more than that (K11)",
+    async (personAction, expected) => {
+      const test = await withHome();
+      await new MediaPermissions(test.layer).save(
+        "loc-1",
+        CAMERA.device_id,
+        "",
+        { enabled: false, sound: false, approved: false, personAction },
+        never,
+      );
+      const recovered = {
+        device_id: CAMERA.device_id,
+        kind: "motion",
+        from_history: true,
+        data: {
+          recording: {
+            started_at: "2026-11-06T08:00:00Z",
+            ended_at: "2026-11-06T08:00:30Z",
+          },
+        },
+      };
+      for (const [id, person] of [
+        ["unknown", undefined],
+        ["nobody", false],
+      ] as const)
+        await test.event.event(
+          event(id, { ...recovered, ...(person === false && { person }) }),
+          SESSION,
+          never,
+        );
+      const actions = new Map(
+        test.stored.map((row) => [row.event.event_id, row.action]),
+      );
+      expect(actions.get("unknown")).toBe(expected);
+      expect(actions.get("nobody")).toBe("inherit");
+    },
+  );
+  it.each([
+    ["drop", undefined],
+    ["store_only", "store_only"],
+    ["push", "inherit"],
+  ] as const)(
+    "gives a signed motion that does not say whether it was a person the owner's %s for people, and other motion its own rule (K11)",
+    async (personAction, expected) => {
+      const test = await withHome();
+      await new MediaPermissions(test.layer).save(
+        "loc-1",
+        CAMERA.device_id,
+        "",
+        { enabled: false, sound: false, approved: false, personAction },
+        never,
+      );
+      const motion = { device_id: CAMERA.device_id, kind: "motion" };
+      const sent = {
+        unknown: { ...motion, data: { person_unknown: true } },
+        // Released homes send plain motion like this, live and from history.
+        released: motion,
+        history: { ...motion, from_history: true },
+        nobody: { ...motion, person: false },
+      };
+      for (const [id, changes] of Object.entries(sent))
+        await test.event.event(event(id, changes), SESSION, never);
+      const actions = Object.fromEntries(
+        test.stored.map((row) => [row.event.event_id, row.action]),
+      );
+      const { unknown, ...others } = actions;
+      expect(unknown).toBe(expected);
+      expect(others).toEqual({
+        released: "inherit",
+        history: "inherit",
+        nobody: "inherit",
+      });
+    },
+  );
   it("ranks a person at a camera by the device type the push carries, before State holds the camera", async () => {
     const test = await harness();
 
@@ -517,27 +732,11 @@ describe("Event: the event path (T047)", () => {
   it("keeps the 30-day boundary, removes older events and preserves the sequence after purge", async () => {
     const test = await withHome();
     const day = 86_400_000;
+    const now = vi.spyOn(test.clock, "now").mockReturnValue(START - 31 * day);
     await test.event.event(event("old"), SESSION, never);
+    now.mockReturnValue(START - 30 * day);
     await test.event.event(event("boundary"), SESSION, never);
-    for (const [id, age] of [
-      ["old", 31],
-      ["boundary", 30],
-    ] as const) {
-      await test.layer.run(
-        {
-          sql: "UPDATE event SET stored_at=@time WHERE event_id=@id",
-          params: { time: START - age * day, id },
-        },
-        never,
-      );
-      await test.layer.run(
-        {
-          sql: "UPDATE audit_entry SET ts=@at WHERE event_id=@id",
-          params: { at: START - age * day, id },
-        },
-        never,
-      );
-    }
+    now.mockRestore();
     await test.event.maintenance(never);
     expect(await test.auditCount()).toBe(1);
     await test.event.event(event("new"), SESSION, never);

@@ -67,7 +67,15 @@ afterEach(async () => {
   }
 });
 
-async function harness(unreachable = 0): Promise<Harness> {
+type HomeParts = Pick<
+  ConstructorParameters<typeof CoreLink>[0],
+  "directRead" | "mediaSource" | "partner"
+>;
+
+async function harness(
+  unreachable = 0,
+  parts: HomeParts = {},
+): Promise<Harness> {
   const clock = new FakeClock(START);
   const lines: string[] = [];
   const logger = new Logger({
@@ -111,6 +119,7 @@ async function harness(unreachable = 0): Promise<Harness> {
     logger,
     random: () => 1,
     newSessionId: () => `session-${String(connections.length)}`,
+    ...parts,
   });
   const scheduler = new HomeScheduler({ ingest, clock, logger });
   stops.push(
@@ -186,8 +195,11 @@ async function openSession(test: Harness, link: Connection): Promise<void> {
   await until(() => test.slot.current === link.pair.dialer);
 }
 
-async function started(unreachable = 0): Promise<Harness> {
-  const test = await harness(unreachable);
+async function started(
+  unreachable = 0,
+  parts: HomeParts = {},
+): Promise<Harness> {
+  const test = await harness(unreachable, parts);
   test.coreLink.start();
   await settle();
   return test;
@@ -221,6 +233,26 @@ describe("CoreLink: opening a session", () => {
     await settle();
     expect(await test.store.depth(signal)).toBe(0);
     expect(test.lines.join("\n")).toContain('"session_id":"session-1"');
+  });
+
+  it("names what it can do only once the session is open: a released core refuses a hello with any other field", async () => {
+    const test = await started(0, {
+      directRead: () => Promise.reject(new Error("Not read here.")),
+      mediaSource: () => Promise.resolve({ status: "missing" }),
+      partner: () => Promise.reject(new Error("Not called here.")),
+    });
+    const link = connection(test, 0);
+    // The whole hello of the release of 2 December 2026, whose core closes the link on any other.
+    expect(Object.keys(await frameOf(link, "hello")).sort()).toEqual([
+      "connector_version",
+      "key_id",
+      "session_id",
+      "version",
+    ]);
+    expect(messagesOf(link, "service_still_capable")).toEqual([]);
+    await openSession(test, link);
+    expect(await frameOf(link, "media_capable")).toEqual({});
+    expect(await frameOf(link, "service_still_capable")).toEqual({});
   });
 
   it("answers inventory_request with a fresh inventory, and sends a device change at once, in full", async () => {

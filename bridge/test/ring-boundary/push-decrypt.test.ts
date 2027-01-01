@@ -1,9 +1,8 @@
 // The push library's decryption, as FCM sends push now (DRIFT-002-16). FCM's `crypto-key` header
 // carries more than the sender's key: `dh=<key>; p256ecdsa=<key>`. @eneris/push-receiver 4.3.0,
-// which ring-client-api pins, cut the `dh=` prefix by length, kept the rest as part of the key, and
-// failed every push at the owner's home with ERR_CRYPTO_ECDH_INVALID_PUBLIC_KEY. 4.3.1 reads the
-// header's parameters by name; the project pins it through npm `overrides`. This test builds one
-// message in FCM's current form and decrypts it with the library as installed.
+// formerly pinned by ring-client-api, treated the rest of the header as part of the sender's key
+// and failed every push at the owner's home. Keep checking the installed receiver now that the
+// upstream client supplies the fix without an override.
 import { createECDH, randomBytes } from "node:crypto";
 import { createRequire } from "node:module";
 import { describe, expect, it } from "vitest";

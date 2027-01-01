@@ -15,12 +15,16 @@ const savedLink = z.object({
   refresh: z.string().min(1).optional(),
   tokenExpiry: z.number(),
   linkedAt: z.number().int().nonnegative().optional(),
+  // Whether the event ids of this link's callbacks name the link. An earlier release's link has
+  // no mark, and its ids must stay as they are.
+  namedInIds: z.literal(true).optional(),
   session: z.string().min(1),
   sessionExpiry: z.number(),
   expires: z.number(),
 });
 export type SavedLink = z.infer<typeof savedLink>;
 const hash = (s: string) => createHash("sha256").update(s).digest("hex");
+const REFERENCE_KEPT_MS = 30 * 86_400_000;
 const CODE_LIFETIME = 10 * 60_000;
 const CALLBACK_WAIT_MS = 10 * 60_000;
 const recording = z.object({
@@ -34,7 +38,48 @@ const pairedRecording = recording.extend({
   account: z.string(),
   deviceId: z.string(),
   kind: z.enum(["ding", "motion"]),
+  // Iteration 005: what the event id was made from, when it was not Ring's id alone, and whether
+  // the reference came from a callback or from Ring's history.
+  identity: z.string().optional(),
+  source: z.enum(["callback", "history"]).default("callback"),
+  // When the recording ended, if it is known. Media after it belongs to something else.
+  endedAt: z.number().int().nonnegative().optional(),
 });
+/** The private reference of a paired camera's event, as this file keeps it. */
+export type PairedReference = z.infer<typeof pairedRecording>;
+/** A recording in Ring's history that became an event without its callback. */
+export interface HistoryReference extends Omit<
+  RecordingCallback,
+  "components" | "subType"
+> {
+  readonly householdId: string;
+  readonly linkedAt: number;
+  readonly endedAt: number;
+  readonly lens?: string | undefined;
+  readonly subType?: string | undefined;
+}
+/** The bridge's event id for a reference. */
+const referenceEventId = (reference: {
+  householdId: string;
+  deviceId: string;
+  eventId: string;
+  identity?: string | undefined;
+}) =>
+  recordingEventId({
+    ...reference,
+    eventId: reference.identity ?? reference.eventId,
+  });
+/** The event id of a recording that only Ring's history shows, apart for each kind and link (K1). */
+export const historyEventId = (reference: HistoryReference) =>
+  referenceEventId({ ...reference, identity: historyIdentity(reference) });
+const historyIdentity = (reference: HistoryReference) =>
+  JSON.stringify([
+    "history",
+    reference.account,
+    reference.linkedAt,
+    reference.kind,
+    reference.eventId,
+  ]);
 
 /** Confirmed Ring grants stay encrypted on the home computer. Unclaimed tokens never enter the store. */
 export class PilotLinks {
@@ -62,7 +107,7 @@ export class PilotLinks {
   savePairedRecording(
     eventId: string,
     householdId: string,
-    event: RecordingCallback,
+    event: RecordingCallback & { identity?: string | undefined },
   ) {
     const owner = hash(event.account);
     const bytes = Buffer.from(JSON.stringify({ householdId, ...event }));
@@ -82,9 +127,91 @@ export class PilotLinks {
       .run(
         owner,
         eventId,
-        event.time + 30 * 86_400_000,
+        event.time + REFERENCE_KEPT_MS,
         seal(this.#key, bytes, "secrets-file"),
       );
+  }
+  /**
+   * The event id for a callback, as `savePairedRecording` keeps it. It is made from the account
+   * link, the kind and Ring's id, so that one Ring id under two links gives two events. Under a
+   * link that an earlier release made, it is made from Ring's id. Only if Ring uses that id for a
+   * press and a motion does the second kind get an id of its own.
+   */
+  callbackIdentity(householdId: string, event: RecordingCallback) {
+    const named = (identity: string) => ({
+      eventId: referenceEventId({ ...event, householdId, identity }),
+      identity,
+    });
+    const { account, kind, eventId: ringId } = event;
+    const link = this.#link(event.account);
+    if (link?.namedInIds)
+      return named(
+        JSON.stringify(["link", account, link.linkedAt, kind, ringId]),
+      );
+    const eventId = recordingEventId({ ...event, householdId });
+    const kept = this.#reference(event.account, eventId);
+    if (!kept || kept.kind === kind) return { eventId, identity: undefined };
+    return named(JSON.stringify([kind, ringId]));
+  }
+  /** Keeps the reference of an event that only Ring's history shows. A repeated scan replaces it. */
+  saveHistoryRecording(reference: HistoryReference) {
+    const { account, time, lens } = reference;
+    const { householdId, deviceId, eventId, kind, endedAt, subType } =
+      reference;
+    const record: PairedReference = {
+      ...{ account, householdId, deviceId, eventId, kind, time, endedAt },
+      components: lens === undefined ? [] : [lens],
+      ...(subType === undefined ? {} : { subType }),
+      identity: historyIdentity(reference),
+      source: "history",
+    };
+    this.#db
+      .prepare(
+        "INSERT INTO paired_recordings VALUES(?,?,?,?) ON CONFLICT(owner,event) DO UPDATE SET record=excluded.record",
+      )
+      .run(
+        hash(account),
+        historyEventId(reference),
+        time + REFERENCE_KEPT_MS,
+        seal(this.#key, Buffer.from(JSON.stringify(record)), "secrets-file"),
+      );
+  }
+  /** The account's callbacks since a time, with their event ids, oldest first (K1, K6). */
+  callbacksSince(account: string, since: number) {
+    return this.#referencesSince(account, "callback", since);
+  }
+  /** The account's recordings from Ring's history since a time, oldest first (K6). */
+  historySince(account: string, since: number) {
+    return this.#referencesSince(account, "history", since).map(
+      ({ reference }) => reference,
+    );
+  }
+  #referencesSince(
+    account: string,
+    source: PairedReference["source"],
+    since: number,
+  ) {
+    return this.#db
+      .prepare(
+        "SELECT event FROM paired_recordings WHERE owner=? AND deadline>=? ORDER BY deadline",
+      )
+      .all(hash(account), since + REFERENCE_KEPT_MS)
+      .flatMap(({ event }) => {
+        const reference = this.#reference(account, String(event));
+        return reference?.source === source
+          ? [{ eventId: String(event), reference }]
+          : [];
+      });
+  }
+  #reference(account: string, eventId: string): PairedReference | undefined {
+    const row = this.#db
+      .prepare("SELECT record FROM paired_recordings WHERE owner=? AND event=?")
+      .get(hash(account), eventId);
+    if (!(row?.record instanceof Uint8Array)) return undefined;
+    const plain = open(this.#key, row.record, "secrets-file");
+    return pairedRecording.parse(
+      JSON.parse(Buffer.from(plain).toString("utf8")),
+    );
   }
   recordingById(account: string, eventId: string, now: number) {
     const row = this.#db
@@ -100,7 +227,7 @@ export class PilotLinks {
         ),
       ),
     );
-    return value.account === account && recordingEventId(value) === eventId
+    return value.account === account && referenceEventId(value) === eventId
       ? value
       : undefined;
   }
@@ -187,17 +314,24 @@ export class PilotLinks {
     return this.#db
       .prepare("SELECT owner,record FROM links")
       .all()
-      .map((row) => {
-        if (!(row.record instanceof Uint8Array))
-          throw new Error("Unreadable pilot link");
-        const plain = open(this.#key, row.record, "secrets-file");
-        const result = savedLink.parse(
-          JSON.parse(Buffer.from(plain).toString("utf8")),
-        );
-        if (hash(result.account) !== row.owner)
-          throw new Error("Invalid pilot link record");
-        return result;
-      });
+      .map((row) => this.#linkIn(row));
+  }
+  #link(account: string): SavedLink | undefined {
+    const row = this.#db
+      .prepare("SELECT owner,record FROM links WHERE owner=?")
+      .get(hash(account));
+    return row && this.#linkIn(row);
+  }
+  #linkIn(row: Record<string, unknown>): SavedLink {
+    if (!(row.record instanceof Uint8Array))
+      throw new Error("Unreadable pilot link");
+    const plain = open(this.#key, row.record, "secrets-file");
+    const result = savedLink.parse(
+      JSON.parse(Buffer.from(plain).toString("utf8")),
+    );
+    if (hash(result.account) !== row.owner)
+      throw new Error("Invalid pilot link record");
+    return result;
   }
   usedNonce(nonce: string, now: number) {
     return Boolean(
@@ -214,7 +348,7 @@ export class PilotLinks {
         .prepare("INSERT INTO nonces VALUES(?,?)")
         .run(hash(nonce), deadline);
       this.remove(value.account);
-      this.save(value);
+      this.save({ ...value, namedInIds: true });
       this.#db.exec("COMMIT");
     } catch (error) {
       this.#db.exec("ROLLBACK");
@@ -222,7 +356,12 @@ export class PilotLinks {
     }
   }
   save(value: SavedLink) {
-    const plain = Buffer.from(JSON.stringify(savedLink.parse(value)));
+    const kept = this.#link(value.account);
+    const namedInIds =
+      value.namedInIds ??
+      (kept?.linkedAt === value.linkedAt ? kept?.namedInIds : undefined);
+    const link = savedLink.parse({ ...value, namedInIds });
+    const plain = Buffer.from(JSON.stringify(link));
     this.#db
       .prepare(
         "INSERT INTO links(owner,record) VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET record=excluded.record",

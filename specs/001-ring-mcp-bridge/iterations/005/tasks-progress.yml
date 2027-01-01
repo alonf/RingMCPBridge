@@ -1,0 +1,72 @@
+# Written by the Implementer after review sign-off. The times are commit times, not effort.
+schema: "v1"
+feature: "001-ring-mcp-bridge"
+iteration: "005"
+updated_at: "2026-12-31T13:14:50Z"
+tasks:
+  P01:
+    title: "Specify exact and estimated times, correlation, delayed callbacks and summary membership"
+    status: "done"
+    started_at: "2026-12-28T11:29:02Z"
+    completed_at: "2026-12-28T11:42:05Z"
+    blocked_reason: ""
+  D01:
+    title: "Reproduce the omitted press on an officially paired doorbell, and the duplicate, with a fake clock and two readers"
+    status: "done"
+    started_at: "2026-12-28T11:42:05Z"
+    completed_at: "2026-12-28T11:52:06Z"
+    blocked_reason: ""
+  R01:
+    title: "Persist scoped source associations and recovery progress in the home outbox transaction"
+    status: "done"
+    started_at: "2026-12-28T11:52:06Z"
+    completed_at: "2026-12-28T12:06:45Z"
+    blocked_reason: ""
+  R02:
+    title: "Reconcile delayed metadata, protect live delivery and close each batch exactly once"
+    status: "done"
+    started_at: "2026-12-28T12:06:45Z"
+    completed_at: "2026-12-28T13:16:21Z"
+    blocked_reason: ""
+  V03:
+    title: "Verify completeness, source identity, recovery summary and crash safety on two readers"
+    status: "done"
+    started_at: "2026-12-28T13:16:21Z"
+    completed_at: "2026-12-28T13:31:49Z"
+    blocked_reason: ""
+  P02:
+    title: "Specify the 1280-pixel agent limit and larger, correctly proportioned stills for approved external services"
+    status: "done"
+    started_at: "2026-12-28T13:31:49Z"
+    completed_at: "2026-12-28T13:37:11Z"
+    blocked_reason: ""
+  I01:
+    title: "Deliver stills in the camera's own proportions, larger only to approved external services, and verify with synthetic images"
+    status: "done"
+    started_at: "2026-12-28T13:37:11Z"
+    completed_at: "2026-12-28T14:16:18Z"
+    blocked_reason: ""
+  H01:
+    title: "Verify lease, timer, audit, alert and mixed-version controls under fault injection"
+    status: "done"
+    started_at: "2026-12-28T14:16:18Z"
+    completed_at: "2026-12-28T14:26:49Z"
+    blocked_reason: ""
+  V02:
+    title: "Reconcile eligible events, client receipts, processing, email and clock evidence"
+    status: "done"
+    started_at: "2026-12-28T14:26:49Z"
+    completed_at: "2026-12-28T14:29:54Z"
+    blocked_reason: ""
+  RV:
+    title: "Independently review hardening, fixture sensitivity, still-image boundaries and final evidence"
+    status: "done"
+    started_at: "2026-12-28T14:54:46Z"
+    completed_at: "2026-12-31T02:26:43Z"
+    blocked_reason: ""
+  RW:
+    title: "Resolve findings and rerun affected cases for fresh review"
+    status: "done"
+    started_at: "2026-12-28T15:44:17Z"
+    completed_at: "2026-12-30T23:50:01Z"
+    blocked_reason: ""

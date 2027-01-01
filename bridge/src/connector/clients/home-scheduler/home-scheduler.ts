@@ -18,6 +18,7 @@ export const CATCHUP_CHECK_MS = 60_000;
 
 /** What the Home Scheduler is wired with. */
 export interface HomeSchedulerOptions {
+  readonly restoreLights?: (signal: AbortSignal) => Promise<void>;
   readonly ingest: Ingest;
   readonly clock: Clock;
   readonly logger: Logger;
@@ -45,7 +46,9 @@ export class HomeScheduler {
     }
     const controller = new AbortController();
     this.#controller = controller;
-    const { ingest } = this.#options;
+    const { ingest, restoreLights } = this.#options;
+    if (restoreLights)
+      this.#every(1000, "restore_lights", controller.signal, restoreLights);
     this.#every(RESEND_TICK_MS, "send_due", controller.signal, (signal) =>
       ingest.sendDue(signal),
     );

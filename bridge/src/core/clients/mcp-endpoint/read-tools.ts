@@ -242,6 +242,7 @@ class DeadlinePassed extends Error {
 
 // A failure as the contract states it.
 interface Failure {
+  readonly outcome?: "done" | "not_done" | "unknown";
   readonly code: ErrorCode;
   readonly message: string;
   readonly retryable: boolean;

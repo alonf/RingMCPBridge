@@ -15,6 +15,7 @@
 // on the internet can make it store (a registration, an authorization in flight, a pushed request)
 // cannot pile up. Records are untrusted data (a client's metadata comes from the internet), never
 // logged or quoted.
+import { recordAudit } from "../audit/index.ts";
 import { createHash } from "node:crypto";
 import type { Clock } from "../../../utilities/clock/index.ts";
 import {
@@ -105,6 +106,44 @@ export class GrantsStore {
     this.#clock = options.clock;
   }
 
+  /** Pin pre-upgrade registrations once without extending their TTL. A null binding is
+   * deliberately permanent: a later settings change must not revive an ambiguous identity. */
+  async bindLegacyClients(
+    resolve: (uris: unknown) => string | undefined,
+    signal: AbortSignal,
+  ): Promise<void> {
+    await this.#guard(signal, "Legacy registrations could not be bound.", () =>
+      this.#store.transaction(async (tx) => {
+        const clients = await tx.all(
+          statement(
+            "SELECT id,data FROM oidc_item WHERE model='Client' AND " +
+              NOT_EXPIRED,
+            { now: this.#clock.now() },
+          ),
+          signal,
+        );
+        for (const row of clients) {
+          const payload = payloadOf(row);
+          if (Object.hasOwn(payload, "bridge_agent_id")) continue;
+          const bound = {
+            ...payload,
+            bridge_agent_id: resolve(payload.redirect_uris) ?? null,
+          };
+          await tx.run(
+            statement(
+              "UPDATE oidc_item SET data=@data WHERE model='Client' AND id=@id",
+              {
+                data: JSON.stringify(bound),
+                id: String(row.id),
+              },
+            ),
+            signal,
+          );
+        }
+      }, signal),
+    );
+  }
+
   /**
    * Saves a record, replacing one with the same model and id. It is found until `expiresInS`
    * seconds from now; without it, until it is destroyed. The payload's `grantId` and `uid`, when
@@ -130,27 +169,45 @@ export class GrantsStore {
     const hashed = HASHED_MODELS.has(model);
     const stored = hashed ? withoutJti(payload) : payload;
     const now = this.#clock.now();
-    await this.#guard(signal, "The record could not be saved.", () =>
-      this.#store.run(
-        upsertStatement(this.#store.dialect, {
-          table: "oidc_item",
-          key: ["model", "id"],
-          values: {
-            model,
-            id: storedId(model, id),
-            grant_id: grantId,
-            uid,
-            data: JSON.stringify(stored),
-            expires_at:
-              expiresInS === undefined
-                ? null
-                : now + Math.round(expiresInS * MS_PER_SECOND),
+    const save = upsertStatement(this.#store.dialect, {
+      table: "oidc_item",
+      key: ["model", "id"],
+      values: {
+        model,
+        id: storedId(model, id),
+        grant_id: grantId,
+        uid,
+        data: JSON.stringify(stored),
+        expires_at:
+          expiresInS === undefined
+            ? null
+            : now + Math.round(expiresInS * MS_PER_SECOND),
+      },
+      onConflict: "update",
+    });
+    await this.#guard(signal, "The record could not be saved.", async () => {
+      if (model !== "Grant") return this.#store.run(save, signal);
+      return this.#store.transaction(async (tx) => {
+        const n = await tx.run(save, signal);
+        await recordAudit(
+          tx,
+          {
+            kind: "security",
+            action: "grant_saved",
+            ts: now,
+            reference: createHash("sha256").update(id).digest("hex"),
+            ...(typeof payload.clientId === "string" && {
+              client: payload.clientId,
+            }),
+            ...(typeof payload.accountId === "string" && {
+              subject: payload.accountId,
+            }),
           },
-          onConflict: "update",
-        }),
-        signal,
-      ),
-    );
+          signal,
+        );
+        return n;
+      }, signal);
+    });
   }
 
   /** The record with this model and id, or `undefined` when there is none or its time is up. */
@@ -247,11 +304,36 @@ export class GrantsStore {
     };
   }
 
+  async #remove(
+    query: SqlStatement,
+    grant: string | undefined,
+    signal: AbortSignal,
+  ) {
+    if (grant === undefined) return this.#store.run(query, signal);
+    return this.#store.transaction(async (tx) => {
+      const removed = await tx.run(query, signal);
+      if (removed)
+        await recordAudit(
+          tx,
+          {
+            kind: "security",
+            action: "grant_revoked",
+            ts: this.#clock.now(),
+            subject: "issuer",
+            reference: createHash("sha256").update(grant).digest("hex"),
+          },
+          signal,
+        );
+      return removed;
+    }, signal);
+  }
+
   /** Removes one record. Removing one that is not there does nothing. */
   async destroy(model: string, id: string, signal: AbortSignal): Promise<void> {
     await this.#guard(signal, "The record could not be removed.", () =>
-      this.#store.run(
+      this.#remove(
         statement(DELETE_BY_ID, { model, id: storedId(model, id) }),
+        model === "Grant" ? id : undefined,
         signal,
       ),
     );
@@ -280,7 +362,11 @@ export class GrantsStore {
    */
   async revokeGrant(grantId: string, signal: AbortSignal): Promise<void> {
     await this.#guard(signal, "The grant could not be removed.", () =>
-      this.#store.run(statement(DELETE_GRANT, { grant_id: grantId }), signal),
+      this.#remove(
+        statement(DELETE_GRANT, { grant_id: grantId }),
+        grantId,
+        signal,
+      ),
     );
   }
 

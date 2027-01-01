@@ -2,7 +2,11 @@
 // stores, the managers, the single-instance lease, and the connector link with Event while the
 // lease is held. It reaches no Azure library, oidc-provider or SQL Server driver: those are mode
 // H's, wired in core.ts. Hand-wired, with no container (CD3, CD5).
-import { Audit } from "../core/access/audit/index.ts";
+import {
+  Audit,
+  readActivity,
+  restartEventChain,
+} from "../core/access/audit/index.ts";
 import { EventMedia } from "../core/access/media/index.ts";
 import type { MediaObjects } from "../core/access/media/index.ts";
 import { EventLog } from "../core/access/event-log/index.ts";
@@ -44,6 +48,7 @@ export interface CoreAssemblyOptions {
   readonly store: QueryLayer;
   readonly clock: Clock;
   readonly logger: Logger;
+  readonly auditArchiveEnabled?: boolean;
   readonly settings: CommonSettings;
   readonly reportMonitorSample?: NonNullable<
     EventManagerOptions["reportMonitorSample"]
@@ -128,8 +133,15 @@ export function assembleCore(options: CoreAssemblyOptions): CoreAssembly {
   const events = new PubSub<EventTopics>((topic, error) => {
     logger.error("pub_sub_handler_failed", { kind: topic }, error);
   });
-  const audit = new Audit({ clock });
-  const admin = new AdminManager({ settings, ...(media && { media }) });
+  const audit = new Audit({
+    clock,
+    archiveEnabled: options.auditArchiveEnabled === true,
+  });
+  const admin = new AdminManager({
+    settings,
+    activity: (filter, signal) => readActivity(store, filter, signal),
+    ...(media && { media }),
+  });
   const cleanup = new AbortController();
   let sweep: Promise<void> | undefined;
   let cancelSweep: (() => void) | undefined;
@@ -154,6 +166,10 @@ export function assembleCore(options: CoreAssemblyOptions): CoreAssembly {
     lease,
     clock,
     logger,
+    prepareTerm: async (signal) => {
+      if (await restartEventChain(store, clock, signal))
+        logger.warn("event_audit_restarted");
+    },
     newEvent: () =>
       new EventManager({
         state,

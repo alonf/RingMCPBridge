@@ -2,7 +2,7 @@
 // is pushed (HIGH and MEDIUM, never LOW or late), the Standard Webhooks signature, retries with
 // the same event id and a fresh signature, 410 and 413, one subscription never holding another,
 // expiry, and a log of identifiers and the delay only.
-import { createHmac } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   DELIVERY_KEY_NAME,
@@ -108,7 +108,12 @@ async function harness(
   options: Partial<
     Pick<
       DeliveryOptions,
-      "pushedFrom" | "deviceLabel" | "clientAllowed" | "clientWants"
+      | "pushedFrom"
+      | "deviceLabel"
+      | "clientAllowed"
+      | "clientWants"
+      | "pushFinished"
+      | "leaseTerm"
     >
   > = {},
 ): Promise<Harness> {
@@ -125,8 +130,10 @@ async function harness(
     key: new DeliveryKeySource({ secrets: new MemorySecrets() }),
     clock,
   });
+  const onlyTerm = {};
   const delivery = new Delivery({
     subscriptions,
+    leaseTerm: () => onlyTerm,
     transport: (request, signal) => {
       sent.push(request);
       return (answers.get(request.url.pathname) ?? echo)(request, signal);
@@ -138,10 +145,12 @@ async function harness(
       ),
     // As the core decides (core-service.ts): any kind from an owned location, and from the shared
     // one only its alarm (T063).
-    pushedFrom: (locationId, kind) =>
+    pushedFrom: ({ locationId, kind }) =>
       Promise.resolve(
         owned.has(locationId) ||
-          (locationId === "loc-shared" && kind === "alarm.triggered"),
+          (locationId === "loc-shared" && kind === "alarm.triggered")
+          ? "allowed"
+          : "refused",
       ),
     clientAllowed: (clientId) => Promise.resolve(!disallowed.has(clientId)),
     ...options,
@@ -362,7 +371,345 @@ describe("Delivery: subscribing", () => {
   );
 });
 
+describe("Delivery: a kept push (K12)", () => {
+  const summary = {
+    event: stored({
+      event_id: "summary",
+      kind: "bridge.events_recovered",
+      data: {
+        recovered: {
+          count: 1,
+          oldest_at: "2026-11-17T09:00:00Z",
+          newest_at: "2026-11-17T09:00:00Z",
+          seq_from: 1,
+          seq_to: 1,
+        },
+      },
+    }),
+    epoch: 1,
+    pushKept: true,
+  } as const;
+
+  async function keeping(options: Parameters<typeof harness>[0] = {}) {
+    const finished: string[] = [];
+    const test = await harness({
+      ...options,
+      pushFinished: (id) => {
+        finished.push(id);
+        return Promise.resolve();
+      },
+    });
+    await test.subscribe("/hook");
+    return { test, finished };
+  }
+
+  it("is not sent again when an offer read before it finished arrives afterwards", async () => {
+    const { test, finished } = await keeping();
+    const heard: unknown[] = [];
+    test.delivery.listen((event) => heard.push(event));
+    test.delivery.eventStored({ ...summary, action: "push" });
+    await expect.poll(() => finished).toEqual(["summary"]);
+    test.delivery.eventStored({ ...summary, action: "push" });
+    await settle();
+    await test.clock.advance(1_000);
+    await settle();
+    expect(test.eventsTo("/hook")).toHaveLength(1);
+    expect(heard).toHaveLength(1);
+  });
+
+  it("ends when the subscription accepts it, and is not sent twice meanwhile", async () => {
+    const { test, finished } = await keeping();
+    let answer: (response: { status: number; body: string }) => void = () =>
+      undefined;
+    test.answers.set(
+      "/hook",
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    );
+    test.delivery.eventStored(summary);
+    await expect.poll(() => test.eventsTo("/hook").length).toBe(1);
+    test.delivery.eventStored(summary);
+    await settle();
+    expect(test.eventsTo("/hook")).toHaveLength(1);
+    expect(finished).toEqual([]);
+    answer({ status: 200, body: "" });
+    await expect.poll(() => finished).toEqual(["summary"]);
+  });
+
+  it("ends when the subscription finally refuses it", async () => {
+    const { test, finished } = await keeping();
+    test.answers.set("/hook", () => Promise.resolve({ status: 400, body: "" }));
+    test.delivery.eventStored(summary);
+    await expect.poll(() => finished).toEqual(["summary"]);
+  });
+
+  it("stays kept when the core stops before the callback answers", async () => {
+    const { test, finished } = await keeping();
+    test.answers.set(
+      "/hook",
+      (_request, signal) =>
+        new Promise((_resolve, reject) => {
+          signal.addEventListener("abort", () => {
+            reject(new Error("The test's callback was cut off."));
+          });
+        }),
+    );
+    test.delivery.eventStored(summary);
+    await expect.poll(() => test.eventsTo("/hook").length).toBe(1);
+    await test.delivery.stop();
+    expect(finished).toEqual([]);
+  });
+
+  it.each([
+    ["another core has the lease", () => undefined],
+    ["this core has it again", () => ({})],
+  ])(
+    "is not tried again when its lease term has ended and %s (006, RW)",
+    async (_name, nextTerm) => {
+      let term: object | undefined = {};
+      const { test, finished } = await keeping({ leaseTerm: () => term });
+      test.answers.set("/hook", () =>
+        Promise.resolve({ status: 503, body: "" }),
+      );
+      test.delivery.eventStored(summary);
+      await expect.poll(() => test.eventsTo("/hook").length).toBe(1);
+      term = nextTerm();
+      test.answers.set("/hook", echo);
+      for (const delay of RETRY_DELAYS_MS) {
+        await test.clock.advance(delay);
+        await settle();
+      }
+      expect(test.eventsTo("/hook")).toHaveLength(1);
+      expect(finished).toEqual([]);
+
+      term = {};
+      test.delivery.eventStored(summary);
+      await expect.poll(() => finished).toEqual(["summary"]);
+      expect(test.eventsTo("/hook")).toHaveLength(2);
+    },
+  );
+
+  it("is finished when the callback accepts it just after the term ended (006, RW)", async () => {
+    let term: object | undefined = {};
+    const { test, finished } = await keeping({ leaseTerm: () => term });
+    const answer = Promise.withResolvers<CallbackResponse>();
+    test.answers.set("/hook", () => answer.promise);
+    test.delivery.eventStored(summary);
+    await expect.poll(() => test.eventsTo("/hook").length).toBe(1);
+    term = undefined;
+    answer.resolve({ status: 200, body: "" });
+    await expect.poll(() => finished).toEqual(["summary"]);
+  });
+
+  it("reaches no stream and no webhook when the term ends during the last check (006, RW)", async () => {
+    let term: object | undefined = {};
+    let checks = 0;
+    const { test, finished } = await keeping({
+      leaseTerm: () => term,
+      pushedFrom: () => {
+        checks += 1;
+        if (checks === 2) term = undefined;
+        return Promise.resolve("allowed");
+      },
+    });
+    const heard = vi.fn();
+    test.delivery.listen(heard);
+    test.delivery.eventStored({ ...summary, action: "push" });
+    await settle();
+    expect(checks).toBeGreaterThan(1);
+    expect(heard).not.toHaveBeenCalled();
+    expect(test.eventsTo("/hook")).toHaveLength(0);
+    expect(finished).toEqual([]);
+  });
+
+  it("leaves a live press alone: no other core offers it, so its tries go on without the lease (006, RW)", async () => {
+    let term: object | undefined = {};
+    const test = await harness({ leaseTerm: () => term });
+    await test.subscribe("/hook");
+    test.answers.set("/hook", () => Promise.resolve({ status: 503, body: "" }));
+    test.delivery.eventStored({ event: stored(), epoch: 1 });
+    await expect.poll(() => test.eventsTo("/hook").length).toBe(1);
+    term = undefined;
+    test.answers.set("/hook", echo);
+    await test.clock.advance(RETRY_DELAYS_MS[0] ?? 0);
+    await expect.poll(() => test.eventsTo("/hook").length).toBe(2);
+  });
+
+  it("stays kept for the subscription that could not be looked up, and then arrives once everywhere", async () => {
+    let down = false;
+    const { test, finished } = await keeping({
+      clientAllowed: (clientId) =>
+        down && clientId === "client-/hook"
+          ? Promise.reject(new Error("down"))
+          : Promise.resolve(true),
+    });
+    await test.subscribe("/other");
+    const heard: unknown[] = [];
+    test.delivery.listen((event) => heard.push(event));
+    down = true;
+    test.delivery.eventStored({ ...summary, action: "push" });
+    for (let second = 0; second < 16; second += 1) {
+      await settle();
+      await test.clock.advance(1_000);
+    }
+    await settle();
+    expect(finished).toEqual([]);
+    expect(test.eventsTo("/hook")).toHaveLength(0);
+    down = false;
+    test.delivery.eventStored({ ...summary, action: "push" });
+    await expect.poll(() => finished).toEqual(["summary"]);
+    expect(test.eventsTo("/hook")).toHaveLength(1);
+    expect(test.eventsTo("/other")).toHaveLength(1);
+    expect(heard).toHaveLength(1);
+  });
+
+  it("stays kept while the database cannot be read, and then arrives", async () => {
+    let down = true;
+    const { test, finished } = await keeping({
+      pushedFrom: () =>
+        down ? Promise.reject(new Error("down")) : Promise.resolve("allowed"),
+    });
+    test.delivery.eventStored(summary);
+    for (let second = 0; second < 16; second += 1) {
+      await settle();
+      await test.clock.advance(1_000);
+    }
+    await settle();
+    expect(finished).toEqual([]);
+    down = false;
+    test.delivery.eventStored(summary);
+    await expect.poll(() => finished).toEqual(["summary"]);
+    expect(test.eventsTo("/hook")).toHaveLength(1);
+  });
+
+  it("waits for a household that is missing from one inventory, and then arrives once (F01)", async () => {
+    let known = true;
+    const { test, finished } = await keeping({
+      pushedFrom: () => Promise.resolve(known ? "allowed" : "unknown"),
+    });
+    test.answers.set("/hook", () => Promise.resolve({ status: 503, body: "" }));
+    test.delivery.eventStored(summary);
+    await settle();
+    expect(test.eventsTo("/hook")).toHaveLength(1);
+    known = false;
+    for (let second = 0; second < 16; second += 1) {
+      await test.clock.advance(1_000);
+      await settle();
+    }
+    expect(finished).toEqual([]);
+    test.answers.delete("/hook");
+    known = true;
+    test.delivery.eventStored(summary);
+    await expect.poll(() => finished).toEqual(["summary"]);
+    expect(test.eventsTo("/hook")).toHaveLength(2);
+  });
+
+  it("waits for the household before the first try too, and says that the push is saved", async () => {
+    const origins: unknown[] = [];
+    let known = false;
+    const { test, finished } = await keeping({
+      pushedFrom: (origin) => {
+        origins.push(origin);
+        return Promise.resolve(known ? "allowed" : "unknown");
+      },
+    });
+    test.delivery.eventStored(summary);
+    await settle();
+    expect(finished).toEqual([]);
+    expect(test.lines.join("\n")).toContain('"outcome":"location_unknown"');
+    known = true;
+    test.delivery.eventStored(summary);
+    await expect.poll(() => finished).toEqual(["summary"]);
+    expect(test.eventsTo("/hook")).toHaveLength(1);
+    expect(origins[0]).toEqual({
+      locationId: "loc-1",
+      kind: "bridge.events_recovered",
+      sharedAtIngest: false,
+      isSaved: true,
+    });
+  });
+
+  it("survives a restart while the household is missing, and then arrives once", async () => {
+    const before = await keeping({
+      pushedFrom: () => Promise.resolve("unknown"),
+    });
+    before.test.delivery.eventStored(summary);
+    await settle();
+    await before.test.delivery.stop();
+    expect(before.finished).toEqual([]);
+    expect(before.test.eventsTo("/hook")).toHaveLength(0);
+
+    const after = await keeping();
+    after.test.delivery.eventStored(summary);
+    await expect.poll(() => after.finished).toEqual(["summary"]);
+    expect(after.test.eventsTo("/hook")).toHaveLength(1);
+  });
+
+  it("ends without a send when the household comes back as one that may not receive pushes", async () => {
+    let answer: "unknown" | "refused" = "unknown";
+    const { test, finished } = await keeping({
+      pushedFrom: () => Promise.resolve(answer),
+    });
+    test.delivery.eventStored(summary);
+    await settle();
+    expect(finished).toEqual([]);
+    answer = "refused";
+    test.delivery.eventStored(summary);
+    await expect.poll(() => finished).toEqual(["summary"]);
+    expect(test.eventsTo("/hook")).toHaveLength(0);
+  });
+
+  it("stays kept for a stream whose household goes missing just before the write", async () => {
+    let known = true;
+    const finished: string[] = [];
+    const test = await harness({
+      pushedFrom: () => Promise.resolve(known ? "allowed" : "unknown"),
+      clientWants: () => {
+        known = false;
+        return Promise.resolve(true);
+      },
+      pushFinished: (id) => {
+        finished.push(id);
+        return Promise.resolve();
+      },
+    });
+    const heard = vi.fn();
+    test.delivery.listen(heard, "client");
+    test.delivery.eventStored({ ...summary, action: "push" });
+    await settle();
+    expect(heard).not.toHaveBeenCalled();
+    expect(finished).toEqual([]);
+  });
+});
+
 describe("Delivery: pushing events", () => {
+  it("says when a time is estimated, and measures no delay with it (P01)", async () => {
+    const test = await harness();
+    await test.subscribe("/hook");
+    const recording = {
+      started_at: "2026-11-17T08:59:58Z",
+      ended_at: "2026-11-17T09:00:20Z",
+    };
+    test.delivery.eventStored({
+      event: stored({
+        data: { recording, recovery: { batch_id: "internal" } },
+      }),
+      epoch: 1,
+    });
+    await expect.poll(() => test.eventsTo("/hook").length).toBe(1);
+    const body = test.eventsTo("/hook")[0]?.body ?? "{}";
+    expect(JSON.parse(body)).toMatchObject({
+      data: { time_estimated: true, recording },
+    });
+    expect(body).not.toContain("internal");
+    await settle();
+    const accepted = test.lines.filter((line) =>
+      line.includes('"outcome":"accepted"'),
+    );
+    expect(accepted.join("")).not.toContain("delay_ms");
+  });
   it("rejects an oversized outbound event without exposing its payload or delaying the next callback", async () => {
     const test = await harness();
     await test.subscribe("/hook");
@@ -541,7 +888,7 @@ describe("Delivery: pushing events", () => {
     async (lookup) => {
       const pushed = vi
         .fn<DeliveryOptions["pushedFrom"]>()
-        .mockResolvedValue(true);
+        .mockResolvedValue("allowed");
       const test = await harness({ pushedFrom: pushed });
       await test.subscribe("/one");
       await test.subscribe("/two");
@@ -565,6 +912,29 @@ describe("Delivery: pushing events", () => {
       expect(stream).toHaveBeenCalledTimes(1);
     },
   );
+
+  it("delivers an authorized event once when its optional label stays unavailable", async () => {
+    const label = vi
+      .fn<DeliveryOptions["deviceLabel"]>()
+      .mockRejectedValue(new Error("Label unavailable"));
+    const test = await harness({ deviceLabel: label });
+    await test.subscribe("/hook");
+    const hint = vi.fn();
+    test.delivery.listen(hint);
+    const event = stored();
+    test.delivery.eventStored({ event, epoch: 1 });
+    await settle();
+    for (const delay of RETRY_DELAYS_MS) {
+      await test.clock.advance(delay);
+      await settle();
+    }
+    expect(
+      test.eventsTo("/hook").map((request) => request.headers["webhook-id"]),
+    ).toEqual([event.event_id]);
+    expect(hint).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ event_id: event.event_id }),
+    );
+  });
 
   it.each(["recover", "withdraw"] as const)(
     "rechecks household and device label before fan-out (%s)",
@@ -769,17 +1139,140 @@ describe("Delivery: pushing events", () => {
     },
   );
 
+  it("checks the household directly before the first webhook and the first stream write", async () => {
+    const test = await harness({
+      clientWants: () => {
+        // The household is withdrawn after the event's own check.
+        test.owned.clear();
+        return Promise.resolve(true);
+      },
+    });
+    await test.subscribe("/hook");
+    const heard = vi.fn();
+    test.delivery.listen(heard, "client");
+    test.delivery.eventStored({ event: stored(), epoch: 1 });
+    await settle();
+    expect(test.eventsTo("/hook")).toHaveLength(0);
+    expect(heard).not.toHaveBeenCalled();
+  });
+
+  it.each(["not known", "not readable"] as const)(
+    "sends a live press that was just allowed, when its household is %s at the last check",
+    async (gap) => {
+      let isMissing = false;
+      const test = await harness({
+        pushedFrom: () => {
+          if (!isMissing) return Promise.resolve("allowed");
+          return gap === "not known"
+            ? Promise.resolve("unknown")
+            : Promise.reject(new Error("unavailable"));
+        },
+        clientWants: () => {
+          // One inventory leaves the household out after the event's own check.
+          isMissing = true;
+          return Promise.resolve(true);
+        },
+      });
+      await test.subscribe("/hook");
+      const heard = vi.fn();
+      test.delivery.listen(heard, "client");
+      test.delivery.eventStored({ event: stored(), epoch: 1 });
+      await settle();
+      expect(test.eventsTo("/hook")).toHaveLength(1);
+      expect(heard).toHaveBeenCalledTimes(1);
+      await test.clock.advance(60_000);
+      await settle();
+      expect(test.eventsTo("/hook")).toHaveLength(1);
+      expect(heard).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  // The first read fails. The second one works, and an inventory leaves the household out just then.
+  it.each(["stream", "webhook"] as const)(
+    "sends a live press to a %s when the household was allowed at the repeated lookup",
+    async (path) => {
+      let isMissing = false;
+      let reads = 0;
+      const read = () => {
+        reads += 1;
+        if (reads === 1) return Promise.reject(new Error("unavailable"));
+        isMissing = true;
+        return Promise.resolve();
+      };
+      const test = await harness({
+        pushedFrom: () => Promise.resolve(isMissing ? "unknown" : "allowed"),
+        clientWants: async () => {
+          if (path === "stream") await read();
+          return true;
+        },
+      });
+      const heard = vi.fn();
+      if (path === "stream") {
+        test.delivery.listen(heard, "client");
+      } else {
+        await test.subscribe("/hook");
+        const active = test.subscriptions.active.bind(test.subscriptions);
+        vi.spyOn(test.subscriptions, "active").mockImplementation(
+          async (name, signal) => {
+            await read();
+            return active(name, signal);
+          },
+        );
+      }
+      const sent = () =>
+        heard.mock.calls.length + test.eventsTo("/hook").length;
+      test.delivery.eventStored({ event: stored(), epoch: 1 });
+      await settle();
+      expect(sent()).toBe(0);
+      await test.clock.advance(RETRY_DELAYS_MS[0] ?? 0);
+      await settle();
+      expect(sent()).toBe(1);
+      expect(reads).toBe(2);
+    },
+  );
+
+  it.each(["a refused webhook", "a late subscription list"] as const)(
+    "does not send a live press to a household that is not known after %s",
+    async (delay) => {
+      let isMissing = false;
+      const test = await harness({
+        pushedFrom: () => Promise.resolve(isMissing ? "unknown" : "allowed"),
+      });
+      await test.subscribe("/hook");
+      const isListLate = delay === "a late subscription list";
+      if (isListLate)
+        vi.spyOn(test.subscriptions, "active").mockRejectedValueOnce(
+          new Error("unavailable"),
+        );
+      test.answers.set("/hook", () =>
+        Promise.resolve({ status: 503, body: "" }),
+      );
+      test.delivery.eventStored({ event: stored(), epoch: 1 });
+      await settle();
+      const sentBefore = isListLate ? 0 : 1;
+      expect(test.eventsTo("/hook")).toHaveLength(sentBefore);
+      isMissing = true;
+      for (const wait of RETRY_DELAYS_MS) {
+        await test.clock.advance(wait);
+        await settle();
+      }
+      expect(test.eventsTo("/hook")).toHaveLength(sentBefore);
+    },
+  );
+
   it("withholds a retry until the shared household check recovers", async () => {
     const event = stored({
       location_id: "loc-shared",
       kind: "alarm.triggered",
     });
     const pushed = vi.fn<DeliveryOptions["pushedFrom"]>(
-      (location, kind, _signal, shared) =>
+      ({ locationId, kind, sharedAtIngest }) =>
         Promise.resolve(
-          location === event.location_id &&
+          locationId === event.location_id &&
             kind === event.kind &&
-            shared === true,
+            sharedAtIngest
+            ? "allowed"
+            : "refused",
         ),
     );
     const test = await harness({ pushedFrom: pushed });
@@ -997,4 +1490,37 @@ describe("Delivery: pushing events", () => {
 
     expect(test.eventsTo("/hook")).toHaveLength(0);
   });
+});
+
+it("fans out an automatic arm notice to eligible mediators and counts only acknowledged webhooks as accepted", async () => {
+  const h = await harness();
+  await h.subscribe("/first");
+  await h.subscribe("/second");
+  await h.subscribe("/revoked");
+  h.disallowed.add("client-/revoked");
+  h.answers.set("/first", () => Promise.resolve({ status: 403, body: "" }));
+  const listener = vi.fn();
+  const stop = h.delivery.listen(listener, "reader");
+  const event = stored({
+    kind: "control.arm_advance",
+    priority: "MEDIUM",
+    data: {
+      command_id: randomUUID(),
+      action: "arm_home",
+    },
+  });
+  expect(await h.delivery.armNotice(event, never)).toBe("accepted");
+  expect(h.eventsTo("/first")).toHaveLength(1);
+  expect(h.eventsTo("/second")).toHaveLength(1);
+  expect(h.eventsTo("/revoked")).toHaveLength(0);
+  expect(listener).toHaveBeenCalledWith(
+    expect.objectContaining({ control: event.data }),
+  );
+  h.disallowed.add("client-/second");
+  expect(await h.delivery.armNotice(event, never)).toBe("unconfirmed");
+  stop();
+  expect(await h.delivery.armNotice(event, never)).toBe("failed");
+  h.owned.clear();
+  expect(await h.delivery.armNotice(event, never)).toBe("failed");
+  expect(h.eventsTo("/first")).toHaveLength(3);
 });

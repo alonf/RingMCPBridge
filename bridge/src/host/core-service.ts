@@ -1,3 +1,5 @@
+import { asOf as healthAsOf } from "../core/engines/health/index.ts";
+import { Control, DisarmPolicy } from "../core/managers/control/index.ts";
 import { clientWantsEvent } from "../core/access/settings/index.ts";
 // Mode H's core as a service (T027 part 4): the HTTP server in front of the core's components. It
 // takes its database, secrets and owner sign-in already made, so the tests start it on SQLite with
@@ -98,7 +100,10 @@ const READINESS_DATABASE_TIMEOUT_MS = 2_000;
 const DOWNLOAD_SHUTDOWN_TIMEOUT_MS = 30_000;
 
 /** What the core service is made over. */
+import { PushPermissions } from "./push-permission.ts";
+import { AuditMonitor, type AuditArchive } from "../core/access/audit/index.ts";
 export interface CoreServiceResources {
+  readonly auditArchive?: AuditArchive;
   readonly mediaObjects?: MediaObjects;
   readonly eventMediaSource?: EventMediaSource;
   /** The core's database, not yet migrated. Closed by `stop`. */
@@ -151,19 +156,35 @@ export async function startCoreService(
   const signal = new AbortController().signal;
   const publicUrl = settings.core.publicUrl;
   await runMigrations(store, CORE_MIGRATIONS, { clock }, signal);
+  const monitor = new AuditMonitor(
+    store,
+    clock,
+    resources.auditArchive,
+    settings.eventRetentionDays,
+  );
   const core = assembleCore({
+    auditArchiveEnabled: resources.auditArchive !== undefined,
     ...(resources.mediaObjects && { mediaObjects: resources.mediaObjects }),
     store,
     clock,
     logger,
     settings,
     reportMonitorSample: (sample) => {
-      logger.heartbeat(sample);
+      logger.heartbeat({ ...sample, ...monitor.sample() });
     },
     ...(resources.leaseHolder === undefined
       ? {}
       : { leaseHolder: resources.leaseHolder }),
   });
+  const pushPermissions = new PushPermissions({
+    state: core.state,
+    events: core.events,
+    leaseTerm: () => core.links.currentTerm,
+    priorityPolicy: core.priorityPolicy,
+    clock,
+    homeOfflineAfterMs: settings.staleAfterMs,
+  });
+  await Issuer.bindLegacyClients(core.grants, core.settings, signal);
   const seeded = await core.settings.seedAgents(settings.core.agents, signal);
   logger.info("core_agents_seeded", {
     count: settings.core.agents.length,
@@ -196,6 +217,7 @@ export async function startCoreService(
   await keys.start();
 
   const deliveryKey = new DeliveryKeySource({ secrets: resources.secrets });
+  const eventLog = new EventLog({ clock });
   const delivery = new Delivery({
     subscriptions: new SubscriptionsStore({ store, key: deliveryKey, clock }),
     transport:
@@ -206,16 +228,8 @@ export async function startCoreService(
         maxResponseBytes: CALLBACK_RESPONSE_LIMIT_BYTES,
       }),
     allowedHosts: settings.core.callbackHosts,
-    pushedFrom: async (locationId, kind, read, sharedAtIngest) => {
-      const ownership = (await core.state.location(locationId, read))
-        ?.ownership;
-      return (
-        ownership === "owned" ||
-        (ownership === "shared" &&
-          sharedAtIngest === true &&
-          keptFromSharedLocation(core.priorityPolicy, kind))
-      );
-    },
+    pushedFrom: (origin, read) => pushPermissions.ask(origin, read),
+    leaseTerm: () => core.links.currentTerm,
     clientWants: (client, event, fallback, signal) =>
       clientWantsEvent(store, client, event, fallback, signal),
     clientAllowed: (clientId, read) => issuer.allowsClient(clientId, read),
@@ -228,13 +242,20 @@ export async function startCoreService(
             ...(device.room === undefined ? {} : { room: device.room }),
           };
     },
+    pushFinished: (eventId, signal) =>
+      store.transaction(
+        (session) => eventLog.pushFinished(session, eventId, signal),
+        signal,
+      ),
     clock,
     logger,
   });
   core.events.subscribe("event.stored", (stored) => {
     delivery.eventStored(stored);
   });
-  const eventLog = new EventLog({ clock });
+  core.events.subscribe("event.push_due", (stored) => {
+    delivery.eventStored(stored);
+  });
   const downloads = new DownloadLifetime();
   const media =
     core.media &&
@@ -257,6 +278,9 @@ export async function startCoreService(
       direct: (read, signal) =>
         core.links.pairedSession?.directRead(read, signal) ??
         Promise.resolve({ status: "unavailable", code: "HOME_OFFLINE" }),
+      canFetchServiceStill: () =>
+        resources.eventMediaSource === undefined &&
+        core.links.pairedSession?.serviceStillCapable === true,
       locateEvent: async (id, signal) => {
         const row = await store.get(
           {
@@ -304,6 +328,86 @@ export async function startCoreService(
       ));
   const download =
     readItem && getRequestListener((request) => readItem(request));
+  const controlLimit = new ReadLimit(settings.controlsPerHour ?? 20, clock);
+  async function controlStateFresh(signal: AbortSignal) {
+    const stored = await core.state.health(signal);
+    const health =
+      stored &&
+      healthAsOf(stored, clock.now(), {
+        homeOfflineAfterMs: settings.staleAfterMs,
+      });
+    return (
+      health?.home_link_status === "up" &&
+      health.ring_session_status === "ok" &&
+      health.stale_since === undefined &&
+      health.refresh_owed_since === undefined
+    );
+  }
+  const reportLockoutFailure = (error: unknown) => {
+    logger.error("disarm_lockout_alert_pending", undefined, error);
+  };
+  const control = new Control({
+    disarm: new DisarmPolicy(
+      store,
+      resources.secrets,
+      clock,
+      async (notice, s) => {
+        const events = core.links.activeEvents;
+        if (!events) throw new Error("Security event service unavailable");
+        await events.disarmLocked(notice.home, s, notice);
+      },
+      reportLockoutFailure,
+    ),
+    notice: async (notice, signal, acknowledged) => {
+      const stored = await core.links.activeEvents?.armNotice(notice, signal);
+      if (!stored) return "failed";
+      return delivery.armNotice(stored.event, signal, acknowledged);
+    },
+    light: async (id, signal) => {
+      const camera = await core.state.device(id, signal);
+      if (
+        !camera?.online ||
+        (camera.type !== "camera" && camera.type !== "doorbell") ||
+        typeof camera.state.light_on !== "boolean"
+      )
+        return undefined;
+      const location = await core.state.location(camera.location_id, signal);
+      if (location?.ownership !== "owned" || !(await controlStateFresh(signal)))
+        return undefined;
+      return {
+        home: camera.location_id,
+        name: camera.name,
+        zone: location.time_zone,
+        on: camera.state.light_on,
+      };
+    },
+    publicUrl,
+    store,
+    secrets: resources.secrets,
+    clock,
+    session: () => core.links.pairedSession,
+    allowance: (client) => controlLimit.take(client),
+    household: async (home, signal, disarming) => {
+      const location = await core.state.location(home, signal);
+      if (location?.ownership !== "owned") return undefined;
+      if (!(await controlStateFresh(signal))) return undefined;
+      const devices = await core.state.devices({ location_id: home }, signal);
+      if (
+        !disarming &&
+        devices.some(
+          (d) => d.type === "contact" && (!d.online || d.state.open !== false),
+        )
+      )
+        return undefined;
+      return (
+        location.alarm_mode && {
+          mode: location.alarm_mode,
+          zone: location.time_zone,
+          name: location.name,
+        }
+      );
+    },
+  });
   const mcp = new McpEndpoint(
     {
       resource: `${publicUrl}${MCP_PATH}`,
@@ -316,6 +420,7 @@ export async function startCoreService(
     },
     {
       inquiry: core.inquiry,
+      control,
       tokens: issuer,
       browserPlayback: (uri, token) => browserPlayback.issue(uri, token),
       clock,
@@ -335,6 +440,8 @@ export async function startCoreService(
     { publicUrl, coreVersion: BRIDGE_VERSION },
     {
       admin: core.admin,
+      households: (s) => core.state.locations(s),
+      control,
       ...(media && { media }),
       ...(readItem && {
         playClip: async (id: string, request: Request) => {
@@ -444,7 +551,20 @@ export async function startCoreService(
   });
 
   let stopping: Promise<void> | undefined;
+  let retryingLockouts: Promise<void> | undefined;
   core.start();
+  const tick = () => {
+    if (!core.links.serving) return;
+    void monitor.run();
+    retryingLockouts ??= control.disarm
+      ?.retryLockouts(AbortSignal.timeout(15000))
+      .catch(reportLockoutFailure)
+      .finally(() => {
+        retryingLockouts = undefined;
+      });
+  };
+  const cancelAudit = clock.every(60000, tick);
+  tick();
   const address = await listen(server, settings.core.port);
   logger.info("bridge_started", { mode: "core" });
 
@@ -454,6 +574,9 @@ export async function startCoreService(
     readiness,
     stop: () => {
       stopping ??= (async () => {
+        cancelAudit();
+        await retryingLockouts;
+        await monitor.stop();
         keys.stop();
         await mcp.stop();
         await delivery.stop();

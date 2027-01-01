@@ -180,6 +180,35 @@ describe.runIf(BASE_DIRECTORY !== undefined)(
   },
 );
 
+it.each(["prepare_action", "confirm_action"])(
+  "links the iteration 004 %s input and reply to their published definitions",
+  (tool) => {
+    const index = readJson(
+      join(PLANNED_CONTRACTS_DIRECTORY, "iteration-004-controls.schema.json"),
+    );
+    if (!isSchemaNode(index)) throw new Error("Invalid control schema index");
+    const entries = new Map(childrenOf(index, "$defs"));
+    for (const [kind, file] of [
+      ["input", "tool-inputs.schema.json"],
+      ["reply", "tool-replies.schema.json"],
+    ] as const) {
+      const reference = entries.get(tool + "_" + kind)?.$ref;
+      if (typeof reference !== "string")
+        throw new Error("Missing control schema reference");
+      const [path, fragment] = reference.split("#");
+      expect(fragment).toBe("/$defs/" + tool);
+      // The snapshot test owns the on-disk comparison and may be regenerating that file.
+      expect(join(PLANNED_CONTRACTS_DIRECTORY, path ?? "")).toBe(
+        join(SCHEMAS_DIRECTORY, file),
+      );
+      const definitions = new Map(
+        childrenOf(documentNamed(file).schema, "$defs"),
+      );
+      expect(definitions.has(tool)).toBe(true);
+    }
+  },
+);
+
 describe("the tool inputs", () => {
   const inputs = documentNamed("tool-inputs.schema.json");
 

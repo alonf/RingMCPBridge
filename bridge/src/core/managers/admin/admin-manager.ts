@@ -3,6 +3,7 @@
 // checking the key named in a `hello`, and recording an `enroll` request (SC2, PT-32). T029 adds
 // the owner's side: the request waiting, and approving it. Clients reach Settings through this
 // manager (the IDesign call rules).
+import type { ActivityFilter, readActivity } from "../../access/audit/index.ts";
 import { SettingsStoreError } from "../../access/settings/index.ts";
 import type {
   ConnectorKey,
@@ -38,20 +39,35 @@ export type ConnectorEnrollmentApproval = EnrollmentApproval;
 
 /** What Admin is wired with. */
 export interface AdminManagerOptions {
+  readonly activity?: (
+    filter: ActivityFilter,
+    signal: AbortSignal,
+  ) => ReturnType<typeof readActivity>;
   readonly media?: EventMedia;
   readonly settings: SettingsStore;
 }
 
 /** The owner's use cases. One per core process. */
 export class AdminManager {
+  readonly activity: AdminManagerOptions["activity"];
   readonly #media: EventMedia | undefined;
   readonly #settings: SettingsStore;
 
   constructor(options: AdminManagerOptions) {
+    this.activity = options.activity;
     this.#media = options.media;
     this.#settings = options.settings;
   }
 
+  connections(signal: AbortSignal) {
+    return this.#settings.agents(signal);
+  }
+  manageAccess(
+    change: Parameters<SettingsStore["manageAccess"]>[0],
+    signal: AbortSignal,
+  ) {
+    return this.#settings.manageAccess(change, signal);
+  }
   eventRules(signal: AbortSignal) {
     return this.#settings.eventRules(signal);
   }

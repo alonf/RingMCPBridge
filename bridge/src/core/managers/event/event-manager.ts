@@ -1,3 +1,4 @@
+import { recordAudit } from "../../access/audit/index.ts";
 // The Event manager's intake (CP-11a, T018): it applies what the home sends to State and keeps the
 // bridge's health with the Health engine, publishing each change of status on Pub/Sub.
 //
@@ -56,6 +57,7 @@ import {
 } from "../../engines/health/index.ts";
 import {
   PRIORITY_ORDER,
+  isLate,
   type PriorityPolicy,
 } from "../../engines/classify/index.ts";
 import type { HealthView } from "../../engines/health/index.ts";
@@ -63,6 +65,7 @@ import { QueryLayerError } from "../../../utilities/query-layer/index.ts";
 import { EventError } from "./event-error.ts";
 import type {
   DeviceChangeOutcome,
+  ControlReceipt,
   EventIntake,
   EventOutcome,
   EventTopics,
@@ -134,6 +137,7 @@ export class EventManager implements EventIntake {
   readonly #writer: EventWriter;
   readonly #stopping = new AbortController();
   #steps: Promise<unknown> = Promise.resolve();
+  #lastPublishedLockout: string | undefined;
   #currentKey: string | undefined;
   // The debt the home reported, as the version the paying inventory must be above, and the newest
   // `snapshot_version` stored this session among the inventories composed for their session.
@@ -199,6 +203,7 @@ export class EventManager implements EventIntake {
             signal,
           ),
       );
+      await this.#placeLateEvents(signal);
       if (inventory.session_id === session.session_id) {
         await this.#ownInventoryStored(inventory.snapshot_version, signal);
       }
@@ -290,6 +295,138 @@ export class EventManager implements EventIntake {
     });
   }
 
+  /** The persisted notice supplies the original time and deduplication key on replay. */
+  async disarmLocked(
+    home: string,
+    signal: AbortSignal,
+    notice: { readonly id: string; readonly at: number },
+  ) {
+    return this.#serially(signal, async () => {
+      const record: EventRecord = {
+        event_id: notice.id,
+        location_id: home,
+        kind: "security.disarm_locked",
+        summary:
+          "Five incorrect PIN entries triggered a 15-minute Disarm lock.",
+        priority: "HIGH",
+        late: false,
+        occurred_at: notice.at,
+        received_at: this.#options.clock.now(),
+      };
+      const stored = await this.#options.store.transaction(
+        (sql) => this.#systemEvent(sql, record, signal, "owned"),
+        signal,
+      );
+      // A successful return acknowledges the durable notice. Keep it for retry if
+      // inventory cannot establish ownership or the saved event does not match.
+      if (!stored)
+        throw new EventError("unavailable", "Lockout event is unavailable.");
+      // Suppress an immediate repeat on this lease. After a restart a pending
+      // notice must publish again, even if the previous append committed.
+      if (this.#lastPublishedLockout === notice.id) return;
+      this.#options.events.publish("event.stored", stored);
+      this.#lastPublishedLockout = notice.id;
+    });
+  }
+
+  async armNotice(
+    notice: Pick<EventRecord, "summary" | "location_id" | "data"> & {
+      kind: "control.arm_advance" | "control.arm_outcome";
+    },
+    signal: AbortSignal,
+  ) {
+    return this.#serially(signal, async () => {
+      const now = this.#options.clock.now();
+      const record: EventRecord = {
+        ...notice,
+        event_id: randomUUID(),
+        priority: "MEDIUM",
+        late: false,
+        occurred_at: now,
+        received_at: now,
+      };
+      return this.#options.store.transaction(
+        (sql) => this.#systemEvent(sql, record, signal, "owned"),
+        signal,
+      );
+    });
+  }
+
+  async controlResult(
+    result: ControlReceipt,
+    receivedAt: number,
+    session: HomeLinkSession,
+    signal: AbortSignal,
+  ): Promise<boolean> {
+    return this.#serially(signal, async () => {
+      if (!this.#isCurrent(session)) return false;
+      const recorded = await this.#options.store.transaction(async (sql) => {
+        const params = {
+          id: result.command_id,
+          key: session.key_id,
+          outcome: result.outcome,
+          reported: Date.parse(result.as_of),
+          received: receivedAt,
+        };
+        const claimed = await sql.run(
+          {
+            sql: "UPDATE control_command SET result_at=@reported,result_received_at=@received,result_outcome=@outcome WHERE command_id=@id AND connector_key_id=@key AND result_at IS NULL",
+            params,
+          },
+          signal,
+        );
+        if (!claimed) return undefined;
+        const command = await sql.get(
+          {
+            sql: "SELECT location_id,action,client_id,owner_id FROM control_command WHERE command_id=@id",
+            params: { id: result.command_id },
+          },
+          signal,
+        );
+        if (!command)
+          throw new Error("The command receipt lost its command row.");
+        await recordAudit(
+          sql,
+          {
+            kind: "control",
+            ts: receivedAt,
+            action: "receipt." + String(command.action),
+            reference: params.id,
+            result: result.outcome,
+            client: String(command.client_id),
+            subject: String(command.owner_id),
+            location: String(command.location_id),
+          },
+          signal,
+        );
+        const record: EventRecord = {
+          event_id: randomUUID(),
+          location_id: String(command.location_id),
+          kind: "control.result",
+          priority: "LOW",
+          occurred_at: params.reported,
+          received_at: receivedAt,
+          summary:
+            "The home connector reported the outcome of a control command.",
+          data: {
+            command_id: result.command_id,
+            action: command.action,
+            outcome: result.outcome,
+          },
+          late: isLate(this.#options.priorityPolicy, {
+            receivedAtMs: params.reported,
+            arrivedAtMs: receivedAt,
+            fromHistory: false,
+          }),
+        };
+        return { event: await this.#systemEvent(sql, record, signal, "owned") };
+      }, signal);
+      if (recorded?.event)
+        this.#options.events.publish("event.stored", recorded.event);
+      return recorded !== undefined;
+    });
+  }
+
   async catchupDone(
     marker: string,
     session: HomeLinkSession,
@@ -302,50 +439,117 @@ export class EventManager implements EventIntake {
         "The recovery batch could not be closed.",
         () =>
           this.#options.store.transaction(async (sql) => {
-            const result: EventStored[] = [];
+            await this.#setMissingAside(sql, signal);
             const batches = await this.#options.eventLog.finishRecovery(
               sql,
               marker,
               signal,
             );
-            const now = this.#options.clock.now();
-            for (const batch of batches) {
-              const record: EventRecord = {
-                event_id: randomUUID(),
-                location_id: batch.location_id,
-                kind: "bridge.events_recovered",
-                priority: PRIORITY_ORDER[batch.rank_value] ?? "LOW",
-                occurred_at: now,
-                received_at: now,
-                summary:
-                  batch.total === 1
-                    ? "1 event recovered."
-                    : `${String(batch.total)} events recovered.`,
-                late: false,
-                data: {
-                  recovered: {
-                    count: batch.total,
-                    oldest_at: formatUtc(batch.oldest),
-                    newest_at: formatUtc(batch.newest),
-                    seq_from: batch.seq_from,
-                    seq_to: batch.seq_to,
-                  },
-                },
-              };
-              const written = await this.#systemEvent(
-                sql,
-                record,
-                signal,
-                batch.ownership,
-              );
-              if (written) result.push(written);
-            }
-            return result;
+            return this.#summaries(sql, batches, signal);
           }, signal),
       );
       for (const item of summaries)
         this.#options.events.publish("event.stored", item);
     });
+  }
+
+  // A household can be missing from one inventory and back in a later one. Without this, the marker
+  // would close its late events and nobody would be told of them.
+  async #setMissingAside(sql: SqlSession, signal: AbortSignal): Promise<void> {
+    const { eventLog, state } = this.#options;
+    for (const id of await eventLog.waitingLocations(sql, signal))
+      if (!(await state.locationIn(sql, id, signal)))
+        await eventLog.setAside(sql, id, signal);
+  }
+
+  // One `bridge.events_recovered` for each household and ownership in a closed batch.
+  async #summaries(
+    sql: SqlSession,
+    batches: Awaited<ReturnType<EventLog["finishRecovery"]>>,
+    signal: AbortSignal,
+  ): Promise<readonly EventStored[]> {
+    const result: EventStored[] = [];
+    const now = this.#options.clock.now();
+    for (const batch of batches) {
+      const record: EventRecord = {
+        event_id: randomUUID(),
+        location_id: batch.location_id,
+        kind: "bridge.events_recovered",
+        priority: PRIORITY_ORDER[batch.rank_value] ?? "LOW",
+        occurred_at: now,
+        received_at: now,
+        summary:
+          batch.total === 1
+            ? "1 event recovered."
+            : `${String(batch.total)} events recovered.`,
+        late: false,
+        data: {
+          recovered: {
+            count: batch.total,
+            oldest_at: formatUtc(batch.oldest),
+            newest_at: formatUtc(batch.newest),
+            seq_from: batch.seq_from,
+            seq_to: batch.seq_to,
+          },
+        },
+      };
+      const { ownership } = batch;
+      const written = await this.#systemEvent(sql, record, signal, ownership);
+      if (!written) continue;
+      await this.#options.eventLog.keepPush(
+        sql,
+        record.event_id,
+        ownership,
+        signal,
+      );
+      result.push({ ...written, pushKept: true });
+    }
+    return result;
+  }
+
+  // A home sends its waiting events before its inventory. The late events of a household that was
+  // not known yet join the recovery now, before the batch's marker closes it (K13). When the marker
+  // came first, because the inventory was late or failed, the household gets its summary here.
+  async #placeLateEvents(signal: AbortSignal): Promise<void> {
+    const { eventLog, events, state, store } = this.#options;
+    const work = async (sql: SqlSession) => {
+      const summaries: EventStored[] = [];
+      for (const id of await eventLog.unplacedLocations(sql, signal)) {
+        const location = await state.locationIn(sql, id, signal);
+        if (!location) continue;
+        await eventLog.placeForRecovery(sql, id, location.ownership, signal);
+        const batches = await eventLog.finishPlaced(sql, id, signal);
+        summaries.push(...(await this.#summaries(sql, batches, signal)));
+      }
+      return summaries;
+    };
+    const summaries = await this.#guard(
+      signal,
+      "The late events could not be placed.",
+      () => store.transaction(work, signal),
+    );
+    for (const item of summaries) events.publish("event.stored", item);
+  }
+
+  // Offers Delivery again what a restart or an unreachable database left unsent (K12).
+  async #resumePushes(signal: AbortSignal): Promise<void> {
+    const { eventLog, events, store } = this.#options;
+    const due = await store.transaction(async (sql) => {
+      const messages: EventStored[] = [];
+      const kept = await eventLog.pendingPushes(sql, signal);
+      for (const { event, ownership } of kept) {
+        messages.push({
+          event,
+          epoch: await eventLog.epoch(sql, event.location_id, signal),
+          // Delivery compares it with the household as it is now.
+          shared: ownership === "shared",
+          action: "push",
+          pushKept: true,
+        });
+      }
+      return messages;
+    }, signal);
+    for (const message of due) events.publish("event.push_due", message);
   }
 
   async #systemEvent(
@@ -365,7 +569,35 @@ export class EventManager implements EventIntake {
     )
       return undefined;
     const stored = await this.#options.eventLog.append(sql, record, signal);
-    if (stored.kind === "duplicate") return undefined;
+    if (stored.kind === "duplicate") {
+      if (
+        record.kind !== "security.disarm_locked" ||
+        stored.location_id !== record.location_id
+      )
+        return undefined;
+      const [event] = await this.#options.eventLog.after(
+        sql,
+        { location_id: record.location_id, afterSeq: stored.seq - 1, limit: 1 },
+        signal,
+      );
+      if (
+        event?.event_id !== record.event_id ||
+        event.kind !== record.kind ||
+        event.occurred_at !== record.occurred_at ||
+        event.priority !== record.priority
+      )
+        return undefined;
+      return {
+        event,
+        epoch: await this.#options.eventLog.epoch(
+          sql,
+          record.location_id,
+          signal,
+        ),
+        shared: false,
+        action: "push",
+      };
+    }
     await this.#options.audit.recordEventIngested(
       sql,
       {
@@ -448,6 +680,10 @@ export class EventManager implements EventIntake {
     await this.#guard(signal, "The health could not be saved.", () =>
       this.#options.state.saveHealth(afterRefresh(stored), signal),
     );
+    this.#options.events.publish("inventory.paid", {});
+    // A saved push may have waited for this inventory (006, F01). If the offer fails, the next
+    // minute repeats it, and the stored inventory stands.
+    await this.#resumePushes(signal).catch(this.#options.reportFailure);
   }
 
   async #health(signal: AbortSignal): Promise<HealthView | undefined> {
@@ -683,10 +919,15 @@ export class EventManager implements EventIntake {
       }
       await this.#battery(signal, true);
       const cutoff = now - (this.#options.eventRetentionDays ?? 30) * DAY_MS;
-      await this.#options.store.transaction(async (sql) => {
-        await this.#options.eventLog.purgeBefore(sql, cutoff, signal);
-        await this.#options.audit.purgeEventsBefore(sql, cutoff, signal);
-      }, signal);
+      try {
+        await this.#options.store.transaction(async (sql) => {
+          await this.#options.eventLog.purgeBefore(sql, cutoff, signal);
+          await this.#options.audit.purgeEventsBefore(sql, cutoff, signal);
+        }, signal);
+      } finally {
+        // Damage in the audit stops the purge. It must not hold back a saved push.
+        await this.#resumePushes(signal);
+      }
     });
   }
 

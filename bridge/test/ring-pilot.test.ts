@@ -16,6 +16,7 @@ import type { Cleanups } from "./host/core-fixture.ts";
 import { verifyEventHandoff } from "./scenarios/event-handoff-scenario.ts";
 import { runEventProbe } from "../dev/ring-pilot/probe-command.ts";
 import { recordingEventId } from "../src/connector/engines/normalize/index.ts";
+import { photoOfSize } from "./support/index.ts";
 
 const START = 1_800_000_000_000;
 const SIGNING = "synthetic test key";
@@ -812,7 +813,7 @@ describe("post-link event media pilot", () => {
           },
         });
       if (path.endsWith("/image/download"))
-        return new Response(Uint8Array.from([255, 216, 1, 255, 217]), {
+        return new Response(Uint8Array.from(photoOfSize(1280, 720)), {
           headers: {
             "content-type": "image/jpeg",
             "x-media-timestamp": String(capturedAt + photoOffset),
@@ -970,6 +971,47 @@ describe("post-link event media pilot", () => {
     await expect(get("home", ["1"], START + 1)).rejects.toThrow();
     expect(probe.requests.some((r) => r.path.includes("/media/"))).toBe(false);
   });
+  it("asks for nothing after the end of a short recording, and refuses what Ring took later", async () => {
+    const media = async (capturedAt: number, lengthMs = 2_000) => {
+      const probe = fixture(
+        200,
+        0,
+        START - 1,
+        undefined,
+        undefined,
+        capturedAt,
+      );
+      const { photo, clip } = await probe.client.callbackMedia(
+        "token",
+        { deviceId: "cam", householdId: "home" },
+        {
+          time: START,
+          endedAt: START + lengthMs,
+          eventId: "evt",
+          components: ["1"],
+        },
+        START - 1,
+        START + 200_000,
+      );
+      const bodies = probe.requests.flatMap(({ body }) => body ?? []);
+      return { photo, clip, bodies };
+    };
+    const own = await media(START + 500);
+    expect(own.photo.status).toBe("available");
+    expect(own.bodies).toMatchObject([
+      { start_timestamp: START, end_timestamp: START + 1_999 },
+      { timestamp: START, duration: 2_000 },
+    ]);
+    expect((await media(START + 4_000)).photo.status).toBe("unmatched");
+    // A recording without a length has one moment for a photo, and no clip.
+    const moment = await media(START, 0);
+    expect(moment.photo.status).toBe("available");
+    expect(moment.clip.status).toBe("missing");
+    expect(moment.bodies).toMatchObject([
+      { start_timestamp: START, end_timestamp: START },
+    ]);
+  });
+
   it("fetches the exact saved callback by the bridge alert ID and rejects it after unlink", async () => {
     const dir = mkdtempSync(join(tmpdir(), "ring-paired-read-")),
       links = new PilotLinks(":memory:", ID, "test-key");
@@ -1211,23 +1253,28 @@ describe("post-link event media pilot", () => {
       expect(await probe.run()).toMatchObject({ clip: { status } });
     },
   );
-  it("fetches signed items from a Ring regional download host without forwarding the account credential", async () => {
-    const probe = fixture(
-      200,
-      0,
-      START - 1,
-      "https://download-us-east-1.prod.phoenix.devices.amazon.dev",
-    );
-    expect(await probe.run()).toMatchObject({
-      photo: { status: "available" },
-      clip: { status: "available" },
-    });
-    expect(
-      probe.requests
-        .filter((r) => r.path.includes("/signed/"))
-        .map((r) => r.authorization),
-    ).toEqual([null, null]);
-  });
+  // D02. Synthetic compatibility examples, not an inventory of observed hosts.
+  it.each([
+    "download-us-east-1.prod.phoenix.devices.amazon.dev",
+    "example-test.cloudfront.net",
+    "fixture.s3.amazonaws.com",
+    "fixture.amazonvision.com",
+    "fixture.ring.com",
+  ])(
+    "fetches signed items from %s without forwarding the account credential",
+    async (host) => {
+      const probe = fixture(200, 0, START - 1, "https://" + host);
+      expect(await probe.run()).toMatchObject({
+        photo: { status: "available" },
+        clip: { status: "available" },
+      });
+      expect(
+        probe.requests
+          .filter((r) => r.path.includes("/signed/"))
+          .map((r) => r.authorization),
+      ).toEqual([null, null]);
+    },
+  );
   it("rejects other origins that resemble a Ring download host", async () => {
     const probe = fixture(
       200,

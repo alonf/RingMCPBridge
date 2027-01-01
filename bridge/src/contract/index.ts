@@ -22,6 +22,7 @@ export {
 } from "./inquiry-tools.ts";
 export type { ToolContract } from "./inquiry-tools.ts";
 
+export { prepareActionTool, confirmActionTool } from "./control-tools.ts";
 export { frameTool, burstTool, clipTool } from "./capture-tools.ts";
 export {
   shareEventMediaTool,

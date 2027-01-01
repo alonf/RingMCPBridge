@@ -125,7 +125,8 @@ export function historyEntry(
   locationId: string,
 ): RingHistoryEntry | undefined {
   const at = Date.parse(event.created_at);
-  const id = typeof event.ding_id_str === "string" ? event.ding_id_str : "";
+  // Ring gives some entries only an `event_id` (K16).
+  const id = [event.ding_id_str, event.event_id].find(Boolean) ?? "";
   if (!Number.isFinite(at) || id === "") {
     return undefined;
   }
@@ -268,6 +269,10 @@ export function cameraEntry(
     ...(camera.hasBattery ? { battery_low: camera.hasLowBattery } : {}),
     power_mode: camera.hasBattery ? "battery" : "wired",
     online: !camera.isOffline,
-    state: {},
+    state:
+      camera.hasLight &&
+      (camera.data?.led_status === "on" || camera.data?.led_status === "off")
+        ? { light_on: camera.data.led_status === "on" }
+        : {},
   };
 }

@@ -19,9 +19,10 @@ export interface UpsertSpec {
   readonly onConflict: "update" | "ignore";
   /**
    * With `update`: overwrite only when this column's new value is greater than the stored one, so
-   * the latest version wins whatever order versions arrive in.
+   * the latest version wins whatever order versions arrive in. With several columns, the first one
+   * that differs decides.
    */
-  readonly onlyIfNewer?: string;
+  readonly onlyIfNewer?: string | readonly [string, ...string[]];
 }
 
 /**
@@ -108,7 +109,11 @@ function sqliteUpsert(
   const guard =
     spec.onlyIfNewer === undefined
       ? ""
-      : ` WHERE excluded.${quote(spec.onlyIfNewer)} > ${table}.${quote(spec.onlyIfNewer)}`;
+      : ` WHERE ${newerCondition(
+          versionColumns(spec),
+          (column) => `excluded.${quote(column)}`,
+          (column) => `${table}.${quote(column)}`,
+        )}`;
   return `${insert} ${conflict} DO UPDATE SET ${set}${guard}`;
 }
 
@@ -132,11 +137,29 @@ function tsqlUpsert(
   const guard =
     spec.onlyIfNewer === undefined
       ? ""
-      : ` AND ${target(spec.onlyIfNewer)} < ${source(spec.onlyIfNewer)}`;
+      : ` AND ${newerCondition(versionColumns(spec), source, target)}`;
   const set = updated
     .map((column) => `${quote(column)} = ${source(column)}`)
     .join(", ");
   return `${merge} WHEN MATCHED${guard} THEN UPDATE SET ${set} ${insert};`;
+}
+
+function versionColumns({ onlyIfNewer }: UpsertSpec): readonly string[] {
+  return typeof onlyIfNewer === "string" ? [onlyIfNewer] : (onlyIfNewer ?? []);
+}
+
+/** The new version is greater: `(a > x OR (a = x AND b > y))` for two columns. */
+function newerCondition(
+  columns: readonly string[],
+  next: (column: string) => string,
+  stored: (column: string) => string,
+): string {
+  return columns.reduceRight((rest, column) => {
+    const greater = `${next(column)} > ${stored(column)}`;
+    return rest === ""
+      ? greater
+      : `(${greater} OR (${next(column)} = ${stored(column)} AND ${rest}))`;
+  }, "");
 }
 
 function checkUpsert(spec: UpsertSpec, columns: readonly string[]): void {
@@ -153,9 +176,11 @@ function checkUpsert(spec: UpsertSpec, columns: readonly string[]): void {
   if (spec.onConflict !== "update") {
     throw refused("A version guard applies only when the row is updated.");
   }
+  const versions = versionColumns(spec);
   if (
-    !columns.includes(spec.onlyIfNewer) ||
-    spec.key.includes(spec.onlyIfNewer)
+    versions.some(
+      (column) => !columns.includes(column) || spec.key.includes(column),
+    )
   ) {
     throw refused(
       "The version column must be a written column outside the key.",

@@ -61,7 +61,57 @@ After an upgrade, check `/readyz`, then call authenticated `get_health`. Wait fo
 gh workflow run deploy.yml --ref $branch -f action=deploy -f image_tag='<previous-full-SHA>'
 ```
 
+**Upgrading again after going back** to the release of 2 December 2026 (`77cf043`) needs a build of iteration 006 or later. An iteration 005 build would report a broken event audit chain. Stop the older core first, so that none of its writes ends after the newer one has started:
+
+1. Prepare the image before you stop anything, because Ring's callbacks are lost while the app is stopped. If the image is already in your registry, use `-f image_tag=<full-SHA>` in step 3, so that nothing is built. Otherwise start the Deploy workflow with **deploy** now and wait until both `image` jobs have finished.
+2. Stop the app with `az webapp stop --name <app-service-name> --resource-group <resource-group>`. When the workflow is already running, do this as soon as its job `publish` starts. Nothing holds the workflow back: if its step "Deploy the Bicep and the core's image" has started before the app is stopped, the order is not certain. Then check step 4 with care.
+3. Run the Deploy workflow, if it is not running yet. When that step has finished, and at least one minute after the stop, start the app with `az webapp start` and the same names. The smoke test waits up to 10 minutes for it.
+4. Read the security history on `/admin#activity`. If the older core stored or deleted an event, it shows `event_audit_restarted`, and about a minute later `event_audit_checked` with the result `checked`. The alert `event_audit_restarted_<number>` is then expected. It can come a second time if the core was offline within the next 24 hours. If the older core changed nothing, there is no restart and no entry. In both cases the health sample must say `audit_mismatch` 0.
+
+While the app is stopped, Azure answers Ring's callbacks with 403, and Ring does not send those again. A home of iteration 005 or later finds such a press in Ring's history and reports it late. The older home does not do that for a camera with official access. Choose a quiet time and keep the stop short.
+
 Wait for smoke to pass and rerun the home updater. Database recovery is a separate operation.
+
+Going back changes the program, not the data. The database keeps its new schema. After going back from iteration 005 to the release of 2 December 2026 (`77cf043`):
+
+- The home finds no photo or clip for official-camera events that iteration 005 recorded.
+- A press whose callback Ring repeats around the change can appear twice.
+- Lost presses on a paired camera are no longer recovered.
+- A home with controls turned on cannot connect to that core. Turn the controls off first.
+
+## Enable controls on a hybrid connector
+
+After the core and home connector run matching releases that support controls, choose the capabilities to enable in `/etc/ring-bridge/bridge.env` on the home VM. All three default to `false`.
+
+| Setting | Set to `true` to enable |
+| --- | --- |
+| `BRIDGE_ARM_ENABLED` | Any signed-in agent, including a read-only or media-only connection, can request Arm Home or Arm Away for an owned household. Explicit automatic requests can execute immediately. Away to Home always requires a separate owner decision. |
+| `BRIDGE_CAMERA_LIGHT_ENABLED` | Confirmed on, off and timed operation of supported Ring cameras' built-in lights. The client also needs the `control` scope. |
+| `BRIDGE_DISARM_ENABLED` | Allow an owned home to advertise Disarm support. The owner must separately enable each home and approve every request. |
+
+Check that `ring-bridge-start` passes the selected settings to Docker. On older VMs, update the launcher's Docker arguments from [the VM setup script](home/new-connector-vm.ps1) before restarting the connector. An image upgrade alone leaves the installed launcher in place. Run `ring-bridge-start`, check `get_health`, then inspect authenticated `tools/list` for `prepare_action` and `confirm_action`. If a command reports an unknown outcome, check the current device state before issuing another command.
+
+### Optional private Disarm
+
+Leave Disarm disabled until the owner is present for a controlled trial. Local all-in-one mode does not offer it.
+
+1. The standard core identity has read access to Key Vault. Before PIN setup, authorize secret writes only at the individual `pin-hash` scope. Follow [Microsoft's secret-level role assignment instructions](https://learn.microsoft.com/en-us/azure/key-vault/general/rbac-guide) using the deployment outputs `coreIdentityPrincipalId` and `keyVaultName`. If a secret must exist to assign its role, create it once with a non-secret placeholder before first setup. Never replace an existing verifier. Never enter the PIN in the portal or a shell.
+2. After enabling connector support, sign in to `/admin#disarm`. Choose a dedicated 6–8 digit bridge PIN, enter it twice and type **PIN**. A PIN change turns off Disarm for every household. Enable each owned household separately by typing **ENABLE**. To turn it off, type **DISABLE**. These changes require a sign-in less than five minutes old.
+3. Use an authorized connection with the control scope and multi-round URL prompts. Verify the bridge address, sign in again and check the requesting client, household and countdown. Enter the PIN only on the private page and approve the single request. Return to the client to resume it within two minutes. Never dictate or type a PIN into chat. A restart cancels the request.
+4. Five incorrect attempts trigger a HIGH event and lock Disarm for 15 minutes across restarts. After expiry, start a new request. Check the current alarm state before retrying any uncertain outcome.
+
+### Approve a change from Away to Home
+
+Check the household and both modes on the private bridge page, sign in when prompted, and approve or decline within two minutes. A compatible MCP client can offer to open the page and resume the request. If it returns `awaiting_confirmation`, finish the same request with `confirm_action` after approval. Opening the link alone leaves the alarm unchanged. Other clients receive a link to the same page.
+
+### Receive automatic arming notices
+
+Agents and other services with read access can subscribe to signed `ring.event` webhooks or use the authenticated MCP event stream. Each mediator can relay notices through its own channel. Use `get_events` with a saved cursor for catch-up. Match the household by `location_id`, correlate both events by `control.command_id`, and deduplicate by `event_id`.
+
+- `control.arm_advance` identifies the intended action. This is an informational notice. Ring applies its configured exit delay.
+- `control.arm_outcome` carries `control.outcome` and `control.advance_notice`. A failed advance notice does not cancel an authorized command.
+
+The requester receives the command result and both notice statuses. A webhook returning HTTP 2xx establishes acceptance by a mediator. A stream write alone leaves receipt unconfirmed. If no eligible mediator is connected, the bridge records a failed attempt. The owner can check current alarm mode independently through `get_overview`.
 
 ## Configure official Ring callbacks
 
@@ -87,6 +137,48 @@ Allow the tester account in the private app, select devices in Ring and complete
 | Monitoring tools | Use `get_overview`, `list_devices`, `get_device`, `get_events` and `get_health`. Keep the returned cursor to resume a paged read. ChatGPT can also expose event subscription actions. Alarm mode is available as a status read. |
 | Event recovery after a core restart | Each reader saves its own `next_cursor` for each household after processing a page. After a restart call `get_events` with that cursor and the same filters, process pages through `has_more: false`, and deduplicate by `event_id` across push and pull. A committed event can miss its webhook when the core stops. Webhook retries do not survive a restart. |
 | Operator alerts | Use Azure Monitor's **Test action group** and check receipt on each configured channel. Verify a real fired/resolved rule evaluation separately. |
+
+### Manage connections and investigate an action
+
+Open `/admin#connections` after signing in as the owner. Check the effective rights for the intended connection and household. Shared homes are read-only. Disabling control for one connection persists across restarts. Restoring it is limited by the configured permissions. Revoking a connection also removes its media approvals. Read the confirmation carefully before revoking all connections. Risky edits require a recent sign-in and the displayed confirmation text.
+
+Open `/admin#activity` and select a history. The command view preserves the first outcome alongside any later connector report. An unknown outcome can mean the action happened but the reply was lost. Check current state before making a new request. An accepted notice means a mediator acknowledged it. Only the recipient can verify display.
+
+Use the control and media audit for confirmations, outcomes and access, or security and settings for PIN attempts, enrollment and permission changes. Filter by connection ID or outcome and use **Older entries** to page. Timestamps are UTC. Never put a PIN, access token or signed URL in a search.
+
+### Check the audit copy before rollout
+
+The hybrid template adds private containers `audit-90d` and `audit-1y` with protected append writes and expiry rules. Review the storage account's existing lifecycle policy before deploying, because Azure applies one policy per account. The pilot policies remain unlocked. Restrict administrative access to changing these policies and check the effective roles. The application uses managed identity and conditional appends. Its existing account-wide contributor role also supports media deletion. Do not treat this as proof of a locked policy or an append-only identity.
+
+The core keeps an independent hash chain per retention class. Previously stored events stay readable until expiry and predate the verification anchor. Only control and media entries (90 days) and security and configuration entries (365 days) go to the daily append blobs. The 30-day event chain and local-only installations have no external copy.
+
+For hybrid operation verify that the health rule receives `audit_mismatch`, `audit_lag_ms` and, when an unconfirmed copy expires, `audit_copy_gap`. A mismatch, a gap or a delay over one hour triggers the existing out-of-band rule. For a mismatch preserve both copies and stop relying on the affected history until independently reconciled. For lag, check managed identity access, storage reachability and policy configuration. The copier retries a matching prefix automatically. Never clear the cursor, overwrite the blob or remove a retention policy to quiet an alert.
+
+Each active problem has its own alert, named by its `reason`, and each one ends on its own. When the core is silent, only `core_heartbeat_missing` is reported, because nothing is known about the rest.
+
+The alert `event_audit_restarted_<number>` appears for 24 hours after an older version of the core ran on this database and the newer version took over again. The number is the entry in the security history on `/admin#activity`. If you did not go back to an older version, treat it as a possible change to the database. The entry `event_audit_checked` then gives the result of the check of the older part. The result `mismatch` also raises `audit_chain_mismatch`.
+
+### Acknowledge a gap in audit copies
+
+Hybrid retention still expires control and media records after 90 days and security and configuration records after one year. Starting with core migration 26, each affected chain retains the highest expired sequence without a confirmed archive copy. This warning survives a restart and successful transfers of newer entries. It does not establish that the archive lost bytes, since a write may have succeeded without an acknowledgment. Inspect the archive, record the affected range and reconciliation outcome in the incident record, and restore healthy shipping before acknowledging. Historical gaps before migration 26 require separate investigation.
+
+With migration 27, the copier records the confirmed byte count and day with its cursor. If expiry removes an unconfirmed part of a day, it checks the actual length of that day’s blob and saves the offset adjustment before the next append. Retries and integrity checks use the same position. The retention periods and original hashed entries stay unchanged. The copier still reports a mismatch if the blob is shorter than its recorded confirmed prefix or retained bytes differ. Upgrading cannot establish a confirmed byte count for an earlier copy without this metadata.
+
+When the alerts `audit_chain_mismatch` and `audit_copy_gap` are active together, investigate both. Preserve the evidence for the integrity check before handling the gap. Acknowledging the gap does not reset the saved offset.
+
+An authorized database operator can inspect the outstanding markers with the following query.
+
+```sql
+SELECT chain, copy_gap_seq FROM audit_chain WHERE copy_gap_seq IS NOT NULL;
+```
+
+After the owner acknowledges the recorded incident, bind the reviewed chain and sequence as parameters to this statement. A zero row count means the marker changed, already cleared or still has retained entries awaiting copy. Recheck before proceeding. Acknowledgment preserves the archive cursor, chain and retention settings. It does not recover expired records.
+
+```sql
+UPDATE audit_chain SET copy_gap_seq = NULL
+WHERE chain = @reviewed_chain AND copy_gap_seq = @reviewed_seq
+  AND (copied_seq >= next_seq - 1 OR base_seq = next_seq - 1);
+```
 
 ## Find and test the media tool
 

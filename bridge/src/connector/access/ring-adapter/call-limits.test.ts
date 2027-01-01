@@ -2,7 +2,12 @@
 // Ring call, one at a time, on the fake clock (FR-026, FR-042, R25).
 import { describe, expect, it } from "vitest";
 import { FakeClock } from "../../../utilities/clock/index.ts";
-import { backoffDelayMs, Circuit, RingCallGate } from "./call-limits.ts";
+import {
+  backoffDelayMs,
+  Circuit,
+  RingCallGate,
+  RingCallTurns,
+} from "./call-limits.ts";
 import type { RingCallLimits } from "./call-limits.ts";
 import { RingAdapterError } from "./ring-adapter-error.ts";
 
@@ -270,5 +275,100 @@ describe("RingCallGate", () => {
     expect(
       await outcome(gate.call(controller.signal, () => Promise.resolve(1))),
     ).toBe("Error: already");
+  });
+});
+
+describe("two gates on one queue (K15)", () => {
+  function twoGates() {
+    const clock = new FakeClock(START);
+    const turns = new RingCallTurns(clock);
+    const gate = () => new RingCallGate(clock, LIMITS, NO_JITTER, turns);
+    const starts: [string, number][] = [];
+    const call =
+      (name: string, ms = 200) =>
+      async () => {
+        starts.push([name, clock.now() - START]);
+        await clock.sleep(ms);
+        return name;
+      };
+    return { clock, community: gate(), official: gate(), starts, call };
+  }
+
+  it("starts live calls before history that waited longer, one at a time", async () => {
+    const { clock, community, official, starts, call } = twoGates();
+    const work = [
+      official.call(never(), call("page 1"), { priority: "background" }),
+      official.call(never(), call("page 2"), { priority: "background" }),
+      community.call(never(), call("devices")),
+      official.call(never(), call("press 1"), { priority: "live" }),
+      official.call(never(), call("press 2"), { priority: "live" }),
+    ];
+    await clock.advance(10_000);
+    await Promise.all(work);
+    expect(starts).toEqual([
+      ["page 1", 0],
+      // The other API keeps a spacing of its own.
+      ["devices", 200],
+      ["press 1", 1_000],
+      ["press 2", 2_000],
+      ["page 2", 3_000],
+    ]);
+  });
+
+  it("starts a live call while a slow one still runs, and nothing else", async () => {
+    const { clock, community, official, starts, call } = twoGates();
+    const work = [
+      official.call(never(), call("recording", 8_000)),
+      community.call(never(), call("devices")),
+      official.call(never(), call("press"), { priority: "live" }),
+    ];
+    await clock.advance(10_000);
+    await Promise.all(work);
+    expect(starts).toEqual([
+      ["recording", 0],
+      ["press", 1_000],
+      ["devices", 8_000],
+    ]);
+  });
+
+  it("keeps one API's outage away from the other", async () => {
+    const { clock, community, official, starts, call } = twoGates();
+    for (let failure = 0; failure < 5; failure += 1) {
+      const failed = outcome(
+        community.call(never(), () => Promise.reject(unavailable())),
+      );
+      await clock.advance(60_000);
+      expect(await failed).toBe("ring_unavailable");
+    }
+    expect(community.isPaused).toBe(true);
+    expect(official.isPaused).toBe(false);
+    const from = clock.now() - START;
+    const page = official.call(never(), call("page"));
+    await clock.advance(1_000);
+    await expect(page).resolves.toBe("page");
+    expect(starts).toEqual([["page", from]]);
+  });
+
+  it("lets a live call pass its own API's backoff and open circuit, and close it", async () => {
+    const { clock, official, starts, call } = twoGates();
+    const serverError = { status: 503 };
+    const isFailure = (answer: { status: number }) => answer.status >= 500;
+    for (let failure = 0; failure < 5; failure += 1) {
+      const answer = official.call(
+        never(),
+        () => Promise.resolve(serverError),
+        { isFailure },
+      );
+      await clock.advance(33_000);
+      await expect(answer).resolves.toBe(serverError);
+    }
+    expect(official.isPaused).toBe(true);
+    const refused = outcome(official.call(never(), call("page")));
+    const live = official.call(never(), call("press"), { priority: "live" });
+    await clock.advance(1_000);
+    expect(await refused).toBe("ring_unavailable");
+    await expect(live).resolves.toBe("press");
+    expect(starts.map(([name]) => name)).toEqual(["press"]);
+    expect(official.isPaused).toBe(false);
   });
 });

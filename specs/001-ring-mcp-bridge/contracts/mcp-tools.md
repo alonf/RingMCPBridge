@@ -43,10 +43,10 @@ The tool list is the public contract. It changes only additively, and a tool is 
 | `get_frame` | Media | media | read; battery-guarded | 003 | the image |
 | `get_burst` | Media | media | read; battery-guarded | 003 | the images |
 | `get_clip` | Media | media | read | 003 | key frames, the clip |
-| `prepare_action` | Control | control | tier a (arm, lights); tier b (disarm, 004) | 003 (`disarm` value: 004) | names in the plan summary |
-| `confirm_action` | Control | control | tier a | 003 | names in the result summary |
+| `prepare_action` | Control | any signed-in connection for Arm of an owned household, control for lights or Disarm | tier a (arm, lights); tier b (disarm) | 004 control slice | names in the plan summary |
+| `confirm_action` | Control | bound to the prepared action and same caller, including the FR-030 Arm exception | tier a | 004 control slice | names in the result summary |
 
-**Tools per iteration:** 4 in 001, 1 in 002, 8 in 003, 0 new in 004. In 004 the `disarm` value is added to `prepare_action`'s `action` enum, an additive change (IA §Rules 7, CD5). Managers: CD map v3 (Inquiry serves every read tool and `get_events`; Event handles push filters).
+**Control tools:** Iteration 004 introduces `prepare_action` and `confirm_action`, carried from iteration 003. The 004 control contract adds `disarm`, optional `execution`, Arm Home `source_mode`, an authenticated confirmation-page link when needed, and execution and notice results. C01 publishes the input and output schemas (FR-047). Managers: CD map v3 (Inquiry serves every read tool and `get_events`; Event handles push filters).
 
 Iterations 001 and 002 are the Option B slice as narrowed at plan (CRP 2 in `../data-model.md`), split in two: 001 serves the four read tools, and 002 adds `get_events` and push. Motion (FR-003), Ring history (FR-004), battery alerts (FR-007) and per-client push filters move to 003. In 002, push follows the defaults only: HIGH and MEDIUM go to every connected client, and LOW is never pushed.
 
@@ -116,9 +116,9 @@ Motion in the last N minutes, the rooms active now, and an occupancy summary. Mo
 | Output `data` field | Type | Notes |
 |---|---|---|
 | `minutes` | integer | the window used |
-| `motion` | list of `{event_id, device, at}` | [P] |
+| `motion` | list of `{event_id, device, at}` | [P]. From 005 an entry known only from Ring's recording also has `time_estimated: true` and `recording`, and `at` is the start of the recording. It is listed when any part of the recording is in the window |
 | `active_rooms` | list of string | untrusted |
-| `occupancy_summary` | string | untrusted-derived (it names rooms) |
+| `occupancy_summary` | string | untrusted-derived (it names rooms). From 005 it says that motion "may have been detected" when every listed recording is only partly in the window |
 
 Errors: as `get_overview`.
 
@@ -174,7 +174,7 @@ Events after a cursor, filtered, in `seq` order, with a cursor for the next read
 
 | Output `data` field | Type | Notes |
 |---|---|---|
-| `events` | list of Event (`events.schema.json`) | late events included, with `late: true` (FR-013) |
+| `events` | list of Event (`events.schema.json`) | late events included, with `late: true` (FR-013). From 005 an event known only from Ring's recording history has `time_estimated: true` and `recording` |
 | `next_cursor` | string, opaque | moves past every event this read examined, filtered or not [P] |
 | `has_more` | boolean | [P] |
 | `epoch_changed` | boolean, present and `true` only when the cursor was from an older epoch | the reply then starts at the beginning of the current epoch; dedupe by `event_id`; nothing is skipped (PT-28, DS5) |
@@ -203,7 +203,7 @@ Errors: `INVALID_ARGUMENT`, `NOT_FOUND`, `RATE_LIMITED`, `TIMEOUT`, `BRIDGE_UNAV
 
 ## Media (iteration 003)
 
-Images are inline MCP image content (JPEG, at most 1280 px). Clips are resource links read with the agent's own OAuth token, never public or pre-signed URLs (IA §Rules 4, FR-018). Nothing is returned for a camera whose media switch is off (FR-020). The refusal code is carried to the iteration 003 plan (G2 in `../data-model.md`).
+Images are inline MCP image content (JPEG, at most 1280 px on the longest edge). Clips are resource links read with the agent's own OAuth token, never public or pre-signed URLs (IA §Rules 4, FR-018). Nothing is returned for a camera whose media switch is off (FR-020). The refusal code is carried to the iteration 003 plan (G2 in `../data-model.md`).
 
 ### `get_frame`
 
@@ -275,7 +275,7 @@ The v1 actions are `arm_home`, `arm_away`, `light_on`, `light_off` (with an opti
 
 ### `prepare_action`
 
-States what will happen and its consequence, and issues a one-time confirmation. The confirmation is valid for 2 minutes and bound to the user, the client and the exact plan (FR-023, IA D8).
+Prepares the exact action and its consequence. Interactive confirmation is valid for 2 minutes and bound to the owner, client and plan. Omitting the new execution option preserves the interactive flow. In 004, an eligible automatic Arm request prepares and executes in one invocation under FR-023. For Away to Home, use the existing owner-confirmation flow even when the request specifies `automatic`.
 
 | Input | Type | Required | Notes |
 |---|---|---|---|
@@ -283,19 +283,28 @@ States what will happen and its consequence, and issues a one-time confirmation.
 | `location_id` | string | no | for arm and disarm |
 | `device_id` | string | no | required by the server for `light_on` and `light_off` |
 | `auto_off_s` | integer, minimum 1 | no | `light_on` only (SC3, CD key flow 2) |
+| `execution` | enum `interactive`, `automatic` | no | Default `interactive`. Accept `automatic` only for `arm_home` or `arm_away` on an explicitly named owned household. Reject mismatched actions before dispatch. |
 
 | Output `data` field | Type | Notes |
 |---|---|---|
 | `status` | enum `awaiting_confirmation`, `executed`, `no_change` [P] | `no_change`: already in that state, no token (IA D8 step 2) |
-| `plan` | object `{action, summary, consequence, location_id, device, bypass, exit_delay_s, monitoring, auto_off_s}` | `device`: the light (a device reference); `bypass`: device references of the open contacts the arm will bypass; `monitoring` `on`, `off` or `unknown` (IA D8 step 3); [P] names; field meanings in `../data-model.md` (Action plan and confirmation) |
+| `plan` | object `{action, summary, consequence, location_id, source_mode, device, bypass, exit_delay_s, monitoring, auto_off_s}` | `device`: the light (a device reference); `bypass`: device references of the open contacts the arm will bypass; `monitoring` `on`, `off` or `unknown` (IA D8 step 3); [P] names; field meanings in `../data-model.md` (Action plan and confirmation) |
 | `token` | string | two-step path only; one use, 2 minutes |
 | `expires_at` | date-time | two-step path only |
-| `command_id`, `outcome` | string; enum `done`, `not_done`, `unknown` | `executed` only (the elicitation path) |
+| `confirmation_url` | string, optional | Owner-only page for Away to Home when a verified in-client owner response is unavailable. The link identifies the pending request and grants no authority. |
+| `command_id`, `outcome` | string; enum `done`, `not_done`, `unknown` | For a command issued through elicitation or explicit automatic Arm. Ring accepting a command is distinct from observing the final alarm mode. |
+| `advance_notice`, `outcome_notice` | enum `accepted`, `failed`, `unconfirmed` | Report each attempt separately for automatic Arm when a command was issued. A 2xx from any eligible signed webhook counts as accepted. A stream hint or an uncertain transport result alone is unconfirmed. An empty audience or only known refusals is failed. |
+
+On 12 December 2026 Alon chose agent-mediated notices. Each eligible read client can receive the two MEDIUM events through the existing signed webhook or MCP stream, or read them with `get_events`. Consumers correlate `control.arm_advance` and `control.arm_outcome` by `control.command_id` and household. Both carry `control.action`. The outcome event also carries `control.outcome` and `control.advance_notice`. Each phase has a two-second delivery budget, with one attempt per eligible subscription. Acknowledgment establishes mediator acceptance only. Each mediator chooses how to contact the owner. When an automatic request requires owner confirmation, `confirm_action` returns the two notice statuses alongside the outcome.
+
+For automatic Arm, check household ownership, configuration, lease, the current connector's supported actions and the per-client control limit before execution. Check the current mode again before dispatching `arm_home`. If the mode is Away, show the household and the Away to Home transition; on the two-step path return `awaiting_confirmation`. Only the owner's explicit confirmation of that transition authorizes the send. Withhold automatic Arm Home when the mode is unknown or stale. Attempt the advance notice for eligible automatic execution even when the owner is unavailable. Its failure does not block arming. Apply only Ring's exit delay. Include any known advance-notice failure in the outcome notice. Record the command result independently of either notice. Never retry a dispatched command automatically.
 
 How a client confirms (IA §Rules 6, IA D8):
 
-- **With elicitation:** the bridge asks the owner directly. On accept, `prepare_action` returns the result; on decline, `HUMAN_DECLINED`.
-- **Without elicitation:** the agent shows the summary to the owner, then calls `confirm_action`.
+- **With elicitation:** the bridge asks the owner directly. For Away to Home the owner-verification rule below also applies. On accept, `prepare_action` returns the result; on decline, `HUMAN_DECLINED`.
+- **Away to Home (interactive or automatic):** show both modes and the named household. Accept an in-client response only when the bridge can verify that the signed-in owner supplied it independently of the calling agent. Otherwise return `awaiting_confirmation` with the private page link. Opening it does nothing. An explicit, protected submission by the same freshly signed-in owner records approval for this exact request. No PIN is needed. If neither route is available, send nothing.
+- **Away to Home with URL elicitation:** A 2026-07-28 client advertising `elicitation.url` receives an `input_required` response containing the private URL and signed request state. On retry, echo that state with the same household, action and execution mode. An `accept` response only signals intent to open the URL. If the owner has yet to submit a decision, the bridge returns the original `awaiting_confirmation` plan and expiry. After approval, a retry or `confirm_action` can consume that decision once. Decline or cancellation ends the request with `HUMAN_DECLINED`. Clients without this capability receive the private link directly.
+- **Without elicitation for other tier-a actions:** the agent shows the summary to the owner, then calls `confirm_action`.
 - **Disarm (004):**
   - switch off: `ACTION_DISABLED`;
   - a client without MRTR and `elicitation.url`: `ACTION_DISABLED`, reason "this client cannot confirm a disarm";
@@ -303,13 +312,17 @@ How a client confirms (IA §Rules 6, IA D8):
 
 Errors: `INVALID_ARGUMENT`, `NOT_FOUND`, `RATE_LIMITED`, `TIMEOUT`, `HOME_OFFLINE` (`not_done`), `RING_UNAVAILABLE`, `ACTION_DISABLED`, `HUMAN_DECLINED`, `BRIDGE_UNAVAILABLE`, `INTERNAL`.
 
+The [iteration 004 control schema](iteration-004-controls.schema.json) references the published input and reply shapes for both tools.
+
 ### `confirm_action`
 
-Runs a prepared action exactly once, under a unique command id, and reports `done`, `not_done` or `unknown` (FR-024, IA D7, IA D8).
+Runs a confirmed action at most once under a unique command id, and reports `done`, `not_done` or `unknown` (FR-024, IA D7, IA D8).
 
 | Input | Type | Required |
 |---|---|---|
 | `token` | string | yes |
+
+For Arm Home, verify the signed source mode and the target household at confirm. For Away to Home also verify the bound, unexpired owner decision. An agent calling with its token alone cannot record that decision. A mismatch invalidates the plan (`CONFIRMATION_INVALID`). The connector checks the same source mode against fresh local state immediately before sending to Ring. A pre-dispatch refusal returns `not_done` and requires a new prepare. Both interactive and automatic paths enforce this rule for read, media and control clients.
 
 | Output `data` field | Type | Notes |
 |---|---|---|
@@ -320,6 +333,8 @@ Runs a prepared action exactly once, under a unique command id, and reports `don
 | `auto_off_at` | date-time | `light_on` with `auto_off_s` [P]; the timer runs at home (CD C3) |
 
 Errors: `INVALID_ARGUMENT`, `CONFIRMATION_INVALID`, `RATE_LIMITED` (control: 20 an hour, counted on confirm, SC6), `TIMEOUT` (`unknown`), `HOME_OFFLINE` (`not_done` if the link was down before sending; `unknown` if it dropped with the command in flight, never retried, CRP 1), `RING_UNAVAILABLE`, `RING_REJECTED`, `ACTION_DISABLED`, `BRIDGE_UNAVAILABLE`, `INTERNAL`. After every confirm, `mode.changed` goes to every client (IA D8).
+
+For a timed-out command or a disconnect in flight, the error carries `outcome: unknown` and `details.command_id`. A later `control.result` event identifies the command and the connector-reported outcome. `get_overview.data.alarm_mode_as_of` gives the household mode observation its own timestamp.
 
 ## Event shape and kinds
 
@@ -333,6 +348,9 @@ Pushed and pulled events share one shape, `events.schema.json` (IA D7, CD4 Q1). 
 | `ring.other` (an unknown Ring kind, at LOW, with Ring's name kept as untrusted text) | CD4 |
 | `light.auto_off` | CD key flow 2 |
 | `bridge.events_recovered` | CD-A4 |
+| `health.history_incomplete` (005, MEDIUM): Ring's history could not be read after a gap, so events may be missing. It has no `device` | 005 P01 |
+
+**Estimated times (005).** When Ring's callback was missed, the bridge can still find the press in Ring's recording history. That history gives the recording's interval, not the moment of the press. Such an event has `time_estimated: true` and `recording` with `started_at` and `ended_at`, and `occurred_at` is the start of the recording. The time never changes later. A client that ignores the new fields still sees "(time estimated)" at the end of `summary`, `late: true`, and a valid event. `recovered.oldest_at` and `recovered.newest_at` can be estimates. Never use an estimated event to measure delivery time.
 
 Security-event and battery-digest kinds are named in the iteration 003 and 004 plans (PT-29).
 
@@ -342,11 +360,20 @@ Security-event and battery-digest kinds are named in the iteration 003 and 004 p
 |---|---|
 | 001 | `get_overview`, `list_devices`, `get_device`, `get_health` |
 | 002 | `get_events`; push by the defaults only; event `frame` never present yet |
-| 003 | `get_motion`, `get_history`, `set_push_filter`, `get_frame`, `get_burst`, `get_clip`, `prepare_action` (arm, lights), `confirm_action`; event `frame` links appear; `battery.low` and the battery digest |
-| 004 | `prepare_action` gains `disarm` (off by default; never in mode A) |
+| 003 | `get_motion`, `get_history`, `set_push_filter`, `get_frame`, `get_burst`, `get_clip`; event `frame` links appear; `battery.low` and the battery digest |
+| 004 | Add `prepare_action` for Arm and built-in camera lights and `confirm_action` for the bound plan. Add `disarm` (off by default and unavailable in mode A), `execution`, transition-bound confirmation, `executed`, `advance_notice` and `outcome_notice`. Publish the input and output schema under FR-047. |
 
 ### Iteration 003 delegated event media
 
 Proposed additive tool `share_event_media` accepts flat required strings `location_id`, `event_id`, `device_id`, `receiver_id` and `kind` (photo or clip). Existing direct frame and clip requests keep their contract. Require the calling client's media scope and camera access. Resolve the registered receiver on the bridge; verify the camera belongs to the household and the media to that event.
 
-Return pending while Ring prepares that same item. On readiness return an authenticated bridge resource link, item identity, capture time, source, grant expiry and media type. The five-minute grant is bound to the receiver and approval generation. A missing match and a retryable upstream failure must be distinguishable; neither can yield a newer unrelated frame. Each receiver GET or Range requires its own credential and the item grant. Reapproval leaves older grants invalid. [Handoff diagram](../iterations/003/design-diagrams.md)
+Return pending while Ring prepares that same item. On readiness return an authenticated bridge resource link, item identity, capture time, source, grant expiry and media type. The five-minute grant is bound to the receiver and approval generation. A missing match and a retryable upstream failure must be distinguishable; neither can yield a newer unrelated frame. Each receiver GET or Range requires its own credential and the item grant. Reapproval leaves older grants invalid.
+
+**Photo size (iteration 005).** The tool's input and output do not change. The receiver decides the size:
+
+- An agent gets a photo of at most 1280 px on the longest edge, inline or by link. Every receiver is an agent unless the owner marks it as an external service on the admin page. No tool input or client metadata can set the mark.
+- An external service approved for the camera gets a link to a larger photo, within 1920 by 1080, the largest that Ring documents. If the home connector does not support this, the link leads to the photo that agents get.
+- Inline images never exceed 1280 px. An external service always gets only the link, even when it shares a small photo with itself.
+- The bridge reads a photo's size from the file at each delivery. If Ring returned a larger photo than requested, or the size cannot be read, an agent is refused.
+
+[Handoff diagram](../iterations/003/design-diagrams.md)

@@ -132,6 +132,7 @@ type Changes = Partial<{
   summary: string;
   ringKind: string;
   occurred_at: number;
+  data: Readonly<Record<string, unknown>>;
 }>;
 
 async function store(
@@ -156,6 +157,7 @@ async function store(
           ...(changes.ringKind
             ? { data: { ring_kind: changes.ringKind } }
             : {}),
+          ...(changes.data && { data: changes.data }),
           summary: changes.summary ?? `Event ${id}`,
           late: changes.late ?? false,
         },
@@ -187,6 +189,46 @@ async function rejection(work: Promise<unknown>): Promise<InquiryError> {
   return error;
 }
 
+it("marks an estimated time with its recording, and shows nothing of the home's batch (P01)", async () => {
+  const t = await harness();
+  const recording = {
+    started_at: "2026-11-07T08:59:56Z",
+    ended_at: "2026-11-07T09:00:25Z",
+  };
+  const recovery = { batch_id: "internal" };
+  await store(t, "exact", { data: { recovery } });
+  await store(t, "estimated", { data: { recovery, recording } });
+  const reply = await t.inquiry.getEvents({ limit: 10 }, AGENT_A, never);
+  const [exact, estimated] = reply.data.events;
+  expect(exact).not.toHaveProperty("time_estimated");
+  expect(estimated).toMatchObject({ time_estimated: true, recording });
+  expect(JSON.stringify(reply)).not.toContain("internal");
+});
+
+it.each([
+  ["the log's limit", 1_500, {}],
+  ["the page's limit", 900, { ringKind: "a".repeat(24_000) }],
+])(
+  "still says that a time is estimated when a long summary is cut to %s",
+  async (_title, length, { ringKind }: { ringKind?: string }) => {
+    const t = await harness();
+    const recording = {
+      started_at: "2026-11-07T08:59:56Z",
+      ended_at: "2026-11-07T09:00:25Z",
+    };
+    const summary = `The doorbell ${"x".repeat(length)} was pressed. (time estimated)`;
+    await store(t, "estimated", {
+      kind: "ring.other",
+      summary,
+      data: { recording, ...(ringKind && { ring_kind: ringKind }) },
+    });
+    const reply = await t.inquiry.getEvents({}, AGENT_A, never);
+    const [event] = reply.data.events;
+    expect(event?.summary.length).toBeLessThan(summary.length);
+    expect(event?.summary).toMatch(/^The doorbell x+…? \(time estimated\)$/);
+  },
+);
+
 it("reports motion inside the requested window and household, with unknown occupancy when empty", async () => {
   const other = { ...HOME, location_id: "other", ownership: "shared" as const };
   const t = await harness([HOME, other]);
@@ -208,6 +250,44 @@ it("reports motion inside the requested window and household, with unknown occup
       .data.active_rooms,
   ).toEqual([]);
 });
+it.each([
+  [
+    "may have been",
+    -90,
+    -30,
+    "Motion may have been detected during the window. Its exact time and current occupancy are unknown.",
+  ],
+  [
+    "was",
+    -50,
+    -30,
+    "Motion was detected during the window. Current occupancy is unknown.",
+  ],
+])(
+  "says that motion %s detected when only its recording is known",
+  async (_title, from, to, expected) => {
+    const t = await harness();
+    const at = (seconds: number) =>
+      new Date(START + seconds * 1_000).toISOString();
+    await store(t, "recorded", {
+      device_id: DOOR.device_id,
+      occurred_at: START + from * 1_000,
+      data: { recording: { started_at: at(from), ended_at: at(to) } },
+    });
+    const { data } = await t.inquiry.getMotion({ minutes: 1 }, never);
+    expect(data.motion).toMatchObject([
+      {
+        event_id: "recorded",
+        at: at(from),
+        time_estimated: true,
+        recording: { ended_at: at(to) },
+      },
+    ]);
+    expect(data.active_rooms).toEqual([DOOR.room]);
+    expect(data.occupancy_summary).toBe(expected);
+  },
+);
+
 it("scopes delivery preferences to the caller and household while preserving retained reads", async () => {
   const t = await harness([
     HOME,

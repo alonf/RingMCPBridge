@@ -11,6 +11,46 @@ const key = {
   kind: "frame",
   hasSound: false,
 } as const;
+it("names a service's still only when asked to, and sends nothing else it was given", async () => {
+  const pair = createLinkPair(
+    new Logger({ sink: () => undefined, now: () => 0, minLevel: "debug" }),
+  );
+  const transfer = new MediaTransfer(pair.acceptor);
+  pair.acceptor.onFrame((frame) => transfer.receive(frame));
+  const bodies: unknown[] = [];
+  pair.dialer.onFrame((frame) => {
+    if (frame.kind !== "message" || frame.type !== "media_request") return;
+    bodies.push(frame.body);
+    const { requestId } = mediaRequest.parse(frame.body);
+    const body = { requestId, status: "missing" };
+    void pair.dialer.send({ type: "media_reply", body });
+  });
+  await pair.dialer.send({ type: "media_capable", body: {} });
+  const signal = new AbortController().signal;
+  await transfer.request({ ...key, capturedAt: 1 } as typeof key, signal);
+  await transfer.request({ ...key, variant: "service" }, signal);
+  const requestId: unknown = expect.any(String);
+  expect(bodies).toEqual([
+    { requestId, ...key },
+    { requestId, ...key, variant: "service" },
+  ]);
+  pair.drop();
+});
+it("knows a home that can fetch a service's still by its own message, not by the media one", async () => {
+  const pair = createLinkPair(
+    new Logger({ sink: () => undefined, now: () => 0, minLevel: "debug" }),
+  );
+  const transfer = new MediaTransfer(pair.acceptor);
+  pair.acceptor.onFrame((frame) => transfer.receive(frame));
+  await pair.dialer.send({ type: "media_capable", body: {} });
+  expect([transfer.capable, transfer.serviceStillCapable]).toEqual([
+    true,
+    false,
+  ]);
+  await pair.dialer.send({ type: "service_still_capable", body: {} });
+  expect(transfer.serviceStillCapable).toBe(true);
+  pair.drop();
+});
 it.each(["dropped", "truncated", "out-of-order", "oversized"] as const)(
   "discards a %s transfer before it reaches storage",
   async (failure) => {

@@ -1,0 +1,125 @@
+{
+  "schema_version": "1.0",
+  "feature": "001-ring-mcp-bridge",
+  "iteration": "004",
+  "sealed_at": "2026-12-26T20:16:15.9832019+00:00",
+  "sealed_files": [
+    {
+      "path": "closeout-proposal.md",
+      "sha256": "7ff39b006429fbf9d032df69881b56548e6934a3c271269891394430177b578a"
+    },
+    {
+      "path": "code-map.md",
+      "sha256": "19e76e9b3c8e441bd1688552d3a0cf645f50c641a2c837c91a70b9ae3a5fc5ef"
+    },
+    {
+      "path": "coverage-evidence.md",
+      "sha256": "20a61d066955910e08f08b561d74e3f1d55fbbb5bd89765af1b617789db8929a"
+    },
+    {
+      "path": "dashboard.md",
+      "sha256": "f9c3eb747cdcb03837f50eabdeac2e5a37fefa273c8067db5e750c3b1b720c30"
+    },
+    {
+      "path": "dependency-report.md",
+      "sha256": "6ae63c48777db8dcc753b2afb54c3658124ce82b3c8a695bc534cf6ebf3d98b9"
+    },
+    {
+      "path": "design-analysis.md",
+      "sha256": "8dfbb44089f5d89af3dea6220feb1d0696db27a2f8a477d0af36c98d3a9f32a6"
+    },
+    {
+      "path": "drift-log.md",
+      "sha256": "0255593207803618518d0323c26fd6f40b54271c041b333eeb25af72286df186"
+    },
+    {
+      "path": "lens-applicability.json",
+      "sha256": "bd9277787070e240bec854ba1c03817a64fe92ec81fcbfd78cd3f031d403cd8b"
+    },
+    {
+      "path": "plan.md",
+      "sha256": "20da98c845804942c8a7d69ff17c9c11df6b234a67eed6ecba1eb5df05fd9178"
+    },
+    {
+      "path": "quality/field-triage.md",
+      "sha256": "44fa1e22b80ad3805af419b4bcd4e99d201e77efdb4dbc867b02d425e4205996"
+    },
+    {
+      "path": "quality/hardening-gate.md",
+      "sha256": "e36890310c54f20a3d57f542384fa0fc3f55c59f20808c27e74ac7538b7ec1c4"
+    },
+    {
+      "path": "quality/mechanical-findings.json",
+      "sha256": "6a33dc0e0808a1231aa16ec692b58c399a533ea22555e8054a4a365110c64444"
+    },
+    {
+      "path": "quality/quality-evidence.md",
+      "sha256": "26db77ca871e5d3467bf0608f0112648229c81607cf0e564497475b91799a189"
+    },
+    {
+      "path": "quality/trap-reapplication.md",
+      "sha256": "0f46952d8d6538825f247c7731029d42ecc291ecfa35384124c9acb64f2f82e3"
+    },
+    {
+      "path": "retro.md",
+      "sha256": "789bdbe12ebb3a10a9863e99190d077f6e84e715efeef07906844802c11f34f1"
+    },
+    {
+      "path": "review-diagrams.md",
+      "sha256": "12f9768ecd1dbbfb8764c545f0a91f640d8118c60dbcbff67db7b9e34e73ac5f"
+    },
+    {
+      "path": "review-signoff-listing.json",
+      "sha256": "876682149be209f25f4d263c29e9288148c36ae86af7d3c1d0a36d5d8721adbf"
+    },
+    {
+      "path": "review.md",
+      "sha256": "808050fbba81316bdf06f2f334c67517a16424e0ecc077cd67496b33ffb00009"
+    },
+    {
+      "path": "reviewer-index.md",
+      "sha256": "667f9d879516ee6027d329444ca9fd57ec510342bf1baf7a1d993bdbce1f44ac"
+    },
+    {
+      "path": "security-surface.md",
+      "sha256": "111de28d1d1c9027c43b812acb2bd4a73aca9ca0aa897150357405c7bd52807d"
+    },
+    {
+      "path": "state.md",
+      "sha256": "cd968e8ac400f2217b8d1348fba2396296a4b29a29044bb069c25cf0934f43d6"
+    },
+    {
+      "path": "tasks-progress.yml",
+      "sha256": "009d819e12a08246599f33cee4064070205ba7c5c95b45d9a5684ce920df04c3"
+    },
+    {
+      "path": "workshop/component-design.md",
+      "sha256": "d77cf4eaaf9fecbe3199cf9317ca7e9ef54d43302ec5b9be66ca1210fa3c9c7f"
+    },
+    {
+      "path": "workshop/data-storage.md",
+      "sha256": "2830e025b77fce6854b04d28b469263bbc6d0b8be3e870086095378784a5c5c7"
+    },
+    {
+      "path": "workshop/devops-operations.md",
+      "sha256": "fcea55e0efded02442caf689930c74aa612bd172b7125947737ccc8a5bb927e0"
+    },
+    {
+      "path": "workshop/integration-api.md",
+      "sha256": "cff9b31d94cf6dee9c6a845bcee9e83bb51612de8588b42f7a83629b78c0e173"
+    },
+    {
+      "path": "workshop/observability-resilience.md",
+      "sha256": "6dff935def3d41023cdb4b8d3c6f323787922e01f76675b5129ba7fbd509296c"
+    },
+    {
+      "path": "workshop/security-compliance.md",
+      "sha256": "54a802cbc6de399f72880c66c6b800c0e9011cf3e52c4b50c4e68680706b8117"
+    },
+    {
+      "path": "workshop/ui-ux.md",
+      "sha256": "be84f3fa71af747fc8d06a02fd63d9a7cbb986b745630c02b5796f0eeb8162ec"
+    }
+  ],
+  "source": "iteration-closeout-authorization"
+}

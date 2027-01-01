@@ -1,6 +1,9 @@
 import { z } from "zod";
 
 const id = z.string().min(1).max(256);
+/** Sent after `hello_ok`: this home can fetch the larger still for a service. An older core logs
+ * the unknown message and keeps the session. */
+export const SERVICE_STILL_CAPABLE = "service_still_capable";
 export const mediaRequest = z.strictObject({
   requestId: z.uuid(),
   householdId: id,
@@ -8,6 +11,8 @@ export const mediaRequest = z.strictObject({
   eventId: id,
   kind: z.enum(["frame", "clip"]),
   hasSound: z.boolean(),
+  /** Only sent to a home that announced `SERVICE_STILL_CAPABLE`. An older one drops the request. */
+  variant: z.literal("service").optional(),
 });
 export const directRead = z.discriminatedUnion("operation", [
   z.strictObject({

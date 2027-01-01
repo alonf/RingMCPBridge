@@ -8,6 +8,8 @@ import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   test: {
+    // Let the sign-in test intercept the REST client's imported undici transport.
+    server: { deps: { inline: ["ring-client-api"] } },
     include: [
       "bridge/src/**/*.test.ts",
       "bridge/test/**/*.test.ts",

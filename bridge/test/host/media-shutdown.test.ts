@@ -53,12 +53,26 @@ it("commits the interrupted download audit before graceful shutdown closes the s
       return new Uint8Array(length);
     },
   );
-  const run = store.run.bind(store);
-  vi.spyOn(store, "run").mockImplementation(async (statement, signal) => {
-    if (statement.params.outcome === "incomplete")
-      await clock.sleep(200, signal);
-    return run(statement, signal);
-  });
+  const transaction = store.transaction.bind(store);
+  const pause = vi.fn();
+  vi.spyOn(store, "transaction").mockImplementation((work, signal) =>
+    transaction(
+      (tx) =>
+        work({
+          dialect: tx.dialect,
+          get: tx.get.bind(tx),
+          all: tx.all.bind(tx),
+          async run(statement, abort) {
+            if (statement.params.outcome === "incomplete") {
+              pause();
+              await clock.sleep(200, abort);
+            }
+            return tx.run(statement, abort);
+          },
+        }),
+      signal,
+    ),
+  );
   const close = store.close.bind(store);
   let countAtClose: unknown;
   vi.spyOn(store, "close").mockImplementation(async () => {
@@ -83,5 +97,6 @@ it("commits the interrupted download audit before graceful shutdown closes the s
   await reading.promise;
   await running.stop();
   expect(await interrupted).toBe(true);
+  expect(pause).toHaveBeenCalledOnce();
   expect(countAtClose).toEqual({ n: 1 });
 }, 20_000);

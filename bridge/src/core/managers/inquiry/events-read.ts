@@ -13,7 +13,12 @@
 //   keeps its own cursor from `next_cursor`.
 // - FR-036 permits stored shared-household events. Each event carries its Ring location ID.
 import { formatInTimeZone, formatUtc } from "../../../utilities/clock/index.ts";
-import { MAX_EVENTS_PER_READ } from "../../access/event-log/index.ts";
+import {
+  armNoticeOf,
+  estimatedRecordingOf,
+  MAX_EVENTS_PER_READ,
+  shortenedSummary,
+} from "../../access/event-log/index.ts";
 import type { EventLog, StoredEvent } from "../../access/event-log/index.ts";
 import type { CursorStore } from "../../access/subscriptions/index.ts";
 import { PRIORITY_ORDER } from "../../engines/classify/index.ts";
@@ -34,6 +39,7 @@ export interface EventsRequest {
 
 /** An event as an agent reads it: the log's fields, the device's name, and local times. */
 export interface InquiryEvent {
+  readonly control?: NonNullable<ReturnType<typeof armNoticeOf>>;
   readonly event_id: string;
   readonly seq: number;
   readonly location_id: string;
@@ -50,6 +56,8 @@ export interface InquiryEvent {
   };
   readonly summary: string;
   readonly late?: true;
+  readonly time_estimated?: true;
+  readonly recording?: NonNullable<ReturnType<typeof estimatedRecordingOf>>;
   readonly recovered?: NonNullable<StoredEvent["recovered"]>;
   readonly ring_kind?: string;
 }
@@ -206,7 +214,7 @@ export async function readEvents(
       let event = await toEvent(row, options.timeZone, options.deviceLabel);
       let nextBytes = bytes + mcpBytes(event) + 2; // comma in each representation
       if (events.length === 0 && nextBytes > PAGE_BUDGET_BYTES) {
-        event = compactDisplayFields(event);
+        event = compactDisplayFields(event, row);
         nextBytes = bytes + mcpBytes(event) + 2;
       }
       if (events.length === 0 && nextBytes > PAGE_BUDGET_BYTES) {
@@ -240,20 +248,16 @@ export async function readEvents(
 }
 
 // Preserve identifiers and make shortening visible if one event's display text alone cannot fit.
-function compactDisplayFields(event: InquiryEvent): InquiryEvent {
-  const shorten = (text: string): string => {
-    const maxLength = 128;
-    if (text.length <= maxLength) return text;
-    let prefix = "";
-    for (const character of text) {
-      if (prefix.length + character.length >= maxLength) break;
-      prefix += character;
-    }
-    return prefix + "…";
-  };
+function compactDisplayFields(
+  event: InquiryEvent,
+  row: StoredEvent,
+): InquiryEvent {
+  const maxLength = 128;
+  const shorten = (summary: string): string =>
+    shortenedSummary({ summary }, maxLength, "…");
   return {
     ...event,
-    summary: shorten(event.summary),
+    summary: shortenedSummary(row, maxLength, "…"),
     ...(event.device
       ? {
           device: {
@@ -295,6 +299,8 @@ async function toEvent(
   const label =
     row.device_id === undefined ? undefined : await deviceLabel(row.device_id);
   const ringKind = row.data?.ring_kind;
+  const control = armNoticeOf(row);
+  const recording = estimatedRecordingOf(row);
   return {
     event_id: row.event_id,
     seq: row.seq,
@@ -314,9 +320,11 @@ async function toEvent(
             ...(label.room === undefined ? {} : { room: label.room }),
           },
         }),
+    ...(control && { control }),
     ...(row.recovered && { recovered: row.recovered }),
     summary: row.summary,
     ...(row.late ? { late: true as const } : {}),
+    ...(recording && { time_estimated: true as const, recording }),
     ...(row.kind === "ring.other" && typeof ringKind === "string"
       ? { ring_kind: ringKind }
       : {}),

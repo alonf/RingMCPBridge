@@ -68,35 +68,24 @@ export class CursorStore {
     mark: ReadMark,
     signal: AbortSignal,
   ): Promise<void> {
+    // One statement compares and writes, so two reads that overlap cannot move the mark back.
     await this.#guard(signal, () =>
-      this.#store.transaction(async (session) => {
-        const params = { client_id: clientId, location_id: locationId };
-        const row = await session.get({ sql: SELECT_MARK, params }, signal);
-        if (row !== undefined) {
-          const held = ROW.parse(row);
-          const behind =
-            mark.epoch < held.epoch ||
-            (mark.epoch === held.epoch && mark.seq <= held.seq);
-          if (behind) {
-            return;
-          }
-        }
-        await session.run(
-          upsertStatement(this.#store.dialect, {
-            table: "event_cursor",
-            key: ["client_id", "location_id"],
-            values: {
-              client_id: clientId,
-              location_id: locationId,
-              epoch: mark.epoch,
-              seq: mark.seq,
-              updated_at: this.#clock.now(),
-            },
-            onConflict: "update",
-          }),
-          signal,
-        );
-      }, signal),
+      this.#store.run(
+        upsertStatement(this.#store.dialect, {
+          table: "event_cursor",
+          key: ["client_id", "location_id"],
+          values: {
+            client_id: clientId,
+            location_id: locationId,
+            epoch: mark.epoch,
+            seq: mark.seq,
+            updated_at: this.#clock.now(),
+          },
+          onConflict: "update",
+          onlyIfNewer: ["epoch", "seq"],
+        }),
+        signal,
+      ),
     );
   }
 

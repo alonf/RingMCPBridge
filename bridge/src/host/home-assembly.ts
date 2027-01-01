@@ -1,11 +1,21 @@
+import {
+  executeArm,
+  CameraLights,
+  type SetCameraLight,
+  type ArmModeHandler,
+} from "../connector/managers/execute/index.ts";
 import type { DirectHomeRead } from "../connector/clients/core-link/index.ts";
 // The home part's components, shared by the connector and mode A (T027): Ingest over the Ring port
 // and the outbox, Core Link dialing the core, and the scheduler's resends and heartbeats. It
 // reaches no Ring library: the caller hands in the Ring port, the Ring Adapter in production and
 // the scenario engine in development and tests. Hand-wired, with no container (CD3, CD5).
-import type { CameraPair } from "../connector/access/ring-partner/index.ts";
+import type {
+  CameraPair,
+  PairedHistory,
+} from "../connector/access/ring-partner/index.ts";
 import type { OutboxStore } from "../connector/access/outbox-store/index.ts";
 import type {
+  RingCallGate,
   RingHistoryPort,
   RingPort,
   RingPushPort,
@@ -29,6 +39,10 @@ import type { SigningKeyPair } from "../utilities/security/index.ts";
 
 /** The home side's Ring port and key: from the Secrets File in production, or a simulated home. */
 export interface LocalHome {
+  readonly setLight?: SetCameraLight;
+  readonly armAway?: ArmModeHandler;
+  readonly disarm?: ArmModeHandler | undefined;
+  readonly armHome?: ArmModeHandler;
   readonly directRead?: DirectHomeRead;
   readonly ring: RingPort;
   /**
@@ -38,6 +52,8 @@ export interface LocalHome {
   readonly push?: RingPushPort;
   /** Ring's camera history, for the catch-up after a gap (T053): the Ring Adapter in production. */
   readonly history?: RingHistoryPort;
+  /** The gate to Ring's official API, in the same queue as the Ring Adapter's calls (FR-026). */
+  readonly officialGate?: Pick<RingCallGate, "call">;
   readonly key: SigningKeyPair;
   /** The code the Setup CLI printed for the key; the connector sends it with `enroll` (T028). */
   readonly enrollmentCode?: string;
@@ -46,10 +62,16 @@ export interface LocalHome {
 
 /** What the home part's components are built over. */
 export interface HomeAssemblyOptions {
+  readonly setLight?: SetCameraLight | undefined;
+  readonly armAway?: ArmModeHandler | undefined;
+  readonly disarm?: ArmModeHandler | undefined;
+  readonly armHome?: ArmModeHandler | undefined;
   readonly directRead?: DirectHomeRead | undefined;
   readonly mediaSource?: HomeMediaSource | undefined;
   readonly partner?: PartnerHandler | undefined;
   readonly pairedCameras?: readonly CameraPair[] | undefined;
+  /** The paired cameras' own evidence, for recovery after an outage (iteration 005). */
+  readonly pairedHistory?: PairedHistory;
   readonly eventRules?: readonly EventRule[] | undefined;
   readonly ring: RingPort;
   /** Ring's push notifications; with none, no Push Listener is built. */
@@ -92,8 +114,35 @@ export function assembleHome(options: HomeAssemblyOptions): HomeAssembly {
     logger,
     pushOn: options.push !== undefined,
     ...(options.history === undefined ? {} : { history: options.history }),
+    ...(options.pairedHistory && { pairedHistory: options.pairedHistory }),
   });
+  const arm = executeArm(
+    options.ring,
+    {
+      arm_away: options.armAway,
+      arm_home: options.armHome,
+      disarm: options.disarm,
+    },
+    options.outbox,
+    clock,
+  );
+  const lights =
+    options.setLight &&
+    new CameraLights(options.ring, options.setLight, options.outbox, clock);
   const coreLink = new CoreLink({
+    executeControl:
+      arm.actions.length || lights
+        ? {
+            actions: [
+              ...arm.actions,
+              ...(lights ? (["light_on", "light_off"] as const) : []),
+            ],
+            run: (command, signal) =>
+              "device_id" in command
+                ? (lights?.run(command, signal) ?? Promise.resolve("not_done"))
+                : arm.run(command, signal),
+          }
+        : undefined,
     directRead: options.directRead,
     mediaSource: options.mediaSource,
     partner: options.partner,
@@ -104,7 +153,12 @@ export function assembleHome(options: HomeAssemblyOptions): HomeAssembly {
     clock,
     logger,
   });
-  const scheduler = new HomeScheduler({ ingest, clock, logger });
+  const scheduler = new HomeScheduler({
+    ingest,
+    clock,
+    logger,
+    ...(lights && { restoreLights: (s) => lights.restoreDue(s) }),
+  });
   const pushListener =
     options.push === undefined
       ? undefined

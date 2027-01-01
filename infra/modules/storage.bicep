@@ -54,3 +54,49 @@ resource blobDataContributor 'Microsoft.Authorization/roleAssignments@2022-04-01
 
 @description('The account\'s name.')
 output accountName string = account.name
+
+var retention = [
+  { name: 'audit-90d', days: 90 }
+  { name: 'audit-1y', days: 365 }
+]
+
+resource auditContainers 'Microsoft.Storage/storageAccounts/blobServices/containers@2023-05-01' = [for item in retention: {
+  parent: blobs
+  name: item.name
+  properties: { publicAccess: 'None' }
+}]
+
+// Pilot policies are deliberately unlocked. Only protected appends are allowed during retention.
+resource policies 'Microsoft.Storage/storageAccounts/blobServices/containers/immutabilityPolicies@2023-05-01' = [for (item, i) in retention: {
+  parent: auditContainers[i]
+  name: 'default'
+  properties: {
+    allowProtectedAppendWrites: true
+    immutabilityPeriodSinceCreationInDays: item.days
+  }
+}]
+
+resource lifecycle 'Microsoft.Storage/storageAccounts/managementPolicies@2023-05-01' = {
+  parent: account
+  name: 'default'
+  properties: {
+    policy: {
+      rules: [for item in retention: {
+        name: 'expire-${item.name}'
+        enabled: true
+        type: 'Lifecycle'
+        definition: {
+          filters: {
+            blobTypes: ['appendBlob']
+            prefixMatch: ['${item.name}/']
+          }
+          actions: {
+            baseBlob: {
+              delete: { daysAfterModificationGreaterThan: item.days }
+            }
+          }
+        }
+      }]
+    }
+  }
+}

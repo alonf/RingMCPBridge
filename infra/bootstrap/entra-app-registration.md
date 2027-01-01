@@ -88,6 +88,8 @@ The agents that may link are a GitHub environment variable, `BRIDGE_AGENTS`, set
 - its redirect URIs. A loopback one (`http://localhost/...` or `http://127.0.0.1/...`) matches on any port, since an agent on your machine picks its port at each sign-in;
 - its scopes: `read` in iteration 001.
 
+For dynamic registration, the complete set of redirects must match exactly one listing, counting revoked listings too. Different loopback ports alone cannot distinguish clients. On upgrade the issuer binds existing registrations against the previous listing before applying new settings. If a registration has no unique active match it stays disabled. Resolve the overlap and register that client again. Removing or revoking a bound listing cannot move the registration to another agent. Clients identified directly by their metadata document still use that document's ID.
+
 The pilot's three agents (T033, DRIFT-001-65), from each agent's own metadata document, read 2026-11-12. claude.ai, Claude Desktop and mobile share one client, which may sign in as either of its two documents, so both are listed:
 
 ```json

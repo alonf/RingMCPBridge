@@ -33,6 +33,7 @@ const publicKey = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 
 /** `hello`: opens a session at a link version. */
 export const helloSchema = z.strictObject({
+  control_actions: z.array(z.string().max(64)).max(32).optional(),
   version: z.number().int().positive(),
   key_id: keyId,
   connector_version: z.string().regex(/^[0-9A-Za-z.+-]{1,64}$/),

@@ -123,6 +123,7 @@ describe("loadSettings", () => {
       mode: "all-in-one",
       logLevel: "info",
       readsPerHour: 600,
+      controlsPerHour: 20,
       clipsPerHour: 20,
       framesPerHour: 60,
       batteryThresholdPct: 20,
@@ -142,6 +143,7 @@ describe("loadSettings", () => {
       ...LOCAL,
       BRIDGE_LOG_LEVEL: "debug",
       BRIDGE_READS_PER_HOUR: "300",
+      BRIDGE_CONTROLS_PER_HOUR: "8",
       BRIDGE_CLIPS_PER_HOUR: "15",
       BRIDGE_FRAMES_PER_HOUR: "40",
       BRIDGE_BATTERY_THRESHOLD_PCT: "15",
@@ -155,6 +157,7 @@ describe("loadSettings", () => {
       mode: "all-in-one",
       logLevel: "debug",
       readsPerHour: 300,
+      controlsPerHour: 8,
       clipsPerHour: 15,
       framesPerHour: 40,
       batteryThresholdPct: 15,
@@ -432,11 +435,33 @@ describe("the connector's settings", () => {
     const settings = loadSettings(HOME);
 
     expect(settings.mode === "connector" && settings.home).toEqual({
+      disarmEnabled: false,
+      armEnabled: false,
+      lightEnabled: false,
       coreUrl: "wss://bridge.example.test/link",
       dataDir: "/data",
       secretsKeyPath: "/run/secrets/bridge-secrets-key",
       ffmpegPath: "ffmpeg",
     });
+  });
+
+  it("opts into each home actuator independently and rejects ambiguous switches", () => {
+    for (const [key, enabled] of [
+      ["BRIDGE_DISARM_ENABLED", "disarmEnabled"],
+      ["BRIDGE_ARM_ENABLED", "armEnabled"],
+      ["BRIDGE_CAMERA_LIGHT_ENABLED", "lightEnabled"],
+    ] as const) {
+      const settings = loadSettings({ ...HOME, [key]: "true" });
+      expect(settings.mode === "connector" && settings.home).toMatchObject({
+        disarmEnabled: false,
+        armEnabled: false,
+        lightEnabled: false,
+        [enabled]: true,
+      });
+      expect(configErrorFrom({ ...HOME, [key]: "yes" }).variables).toContain(
+        key,
+      );
+    }
   });
 
   it("accepts plain ws to this machine, for a local run", () => {

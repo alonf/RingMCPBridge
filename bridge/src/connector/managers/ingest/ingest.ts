@@ -1,4 +1,3 @@
-import { mergeEventRules } from "../../../utilities/config/index.ts";
 // Ingest (CP-08a, T014; sending, T016): what fills the core's State (PT-30), through the Outbox
 // Store, and the sending of it over the link.
 //
@@ -34,9 +33,10 @@ import { mergeEventRules } from "../../../utilities/config/index.ts";
 // message is sent when it is written, and the 10 s tick sends again what has waited 10 s without
 // its ack (T016).
 //
-// Catch-up (T053): each owned camera resumes from its last complete history scan. The first
-// run sets the installation's starting time. Recovery is bounded to 24 hours and event IDs
-// deduplicate overlapping reads. Pushes and incomplete scans cannot advance a camera checkpoint.
+// Catch-up (T053): each owned camera resumes a little before its last complete history scan. The
+// first run sets the installation's starting time. Recovery is bounded to 24 hours, and an event is
+// written once however often it is read. Pushes and incomplete scans cannot advance a camera's
+// checkpoint. When it runs, and what paired cameras add to it, is in recovery.ts (iteration 005).
 //
 // Events (T044; FR-008, FR-042): each push the Push Listener hands over is normalized (T042) and
 // written to the outbox under its event id, held there until the core's ack for it, then sent.
@@ -45,10 +45,12 @@ import { mergeEventRules } from "../../../utilities/config/index.ts";
 // nothing is queued. The heartbeat says push is on, when the last push came, and how many events
 // wait and for how long. Catch-up and the late marker come with T053.
 import {
+  camerasWithOtherRules,
   eventAction,
+  mergeEventRules,
   type EventRule,
 } from "../../../utilities/config/index.ts";
-import type { Clock } from "../../../utilities/clock/index.ts";
+import type { Cancel, Clock } from "../../../utilities/clock/index.ts";
 import { formatUtc } from "../../../utilities/clock/index.ts";
 import type {
   LinkConnection,
@@ -57,10 +59,7 @@ import type {
 } from "../../../utilities/link-transport/index.ts";
 import type { Logger, LogFields } from "../../../utilities/logging/index.ts";
 import { HOME_MESSAGE_TYPES } from "../../../core/clients/connector-link/messages/index.ts";
-import type {
-  EventMessage,
-  HeartbeatMessage,
-} from "../../../core/clients/connector-link/messages/index.ts";
+import type { HeartbeatMessage } from "../../../core/clients/connector-link/messages/index.ts";
 import { OutboxStoreError } from "../../access/outbox-store/index.ts";
 import type {
   EventBacklog,
@@ -85,15 +84,31 @@ import {
   historyEvent,
   modeChangeEvent,
   normalizePush,
-  recordingEventId,
+  ringEventKey,
 } from "../../engines/normalize/index.ts";
+import { onlyLens } from "../../access/ring-partner/index.ts";
 import type {
+  CallbackDiscard,
+  CallbackIntake,
   CameraPair,
-  RecordingCallback,
+  PairedHistory,
 } from "../../access/ring-partner/index.ts";
+import { cameraSettings, planReread } from "./community-reread.ts";
+import type { RereadPlan } from "./community-reread.ts";
+import { eventBody } from "./event-body.ts";
+import { pairedCamera, pairedEvent } from "./paired-event.ts";
+import {
+  CALLBACK_LIVE_FOR_MS,
+  HISTORY_WINDOW_MS,
+  incompleteHistoryReport,
+  PUSH_EXPECTED_FOR_MS,
+  Recovery,
+} from "./recovery.ts";
+import type { CommunityRead } from "./recovery.ts";
 import type { NormalizedEvent } from "../../engines/normalize/index.ts";
 import { deviceEntry, HomeView } from "./home-view.ts";
 import type { TimedChange } from "./home-view.ts";
+import { RuleHistory } from "./rule-history.ts";
 
 /**
  * What became of an inventory. Each is a case the caller handles on the spot, by trying again
@@ -124,6 +139,8 @@ export interface IngestOptions {
   readonly pushOn?: boolean;
   /** Ring's camera history, for the catch-up after a gap (T053); none: no catch-up. */
   readonly history?: RingHistoryPort;
+  /** The paired cameras' own evidence for the same (iteration 005); none: not read. */
+  readonly pairedHistory?: PairedHistory;
 }
 
 /** What a catch-up run did. */
@@ -138,11 +155,11 @@ export type CatchUpOutcome =
       readonly duplicates: number;
       /** True when the gap was over 24 hours or Ring's history stopped short: events may be missing. */
       readonly limited: boolean;
+      /** The unpaired cameras whose history was not read to its end. */
+      readonly incompleteCameras: readonly string[];
+      /** When a press that this read left to its push may be told. */
+      readonly readAgainAt: number | undefined;
     };
-
-/** How far back a catch-up reads (FR-042), and how often it is due after its first run. */
-const CATCHUP_WINDOW_MS = 24 * 3_600_000;
-const CATCHUP_EVERY_MS = 3_600_000;
 
 // The newest picture of the home: the number of the read it came from, in the order reads began,
 // and the session open as that read began.
@@ -154,23 +171,51 @@ interface LatestView {
 
 /** How many due messages one step sends, one at a time, before another step continues. */
 const SEND_BATCH = 100;
+/** A resend that is due already waits this long, so a link that takes nothing is not hammered. */
+const MIN_RESEND_WAIT_MS = 1_000;
 
 // A change Ring reports has no caller to cancel it; Ingest's own writes run to the end.
 const UNCANCELLED = new AbortController().signal;
+
+/** The regular reads of the community history: at the start, for each session, and this often. */
+const COMMUNITY_EVERY_MS = 60 * 60_000;
+
+type CameraHistoryRead = Awaited<ReturnType<RingHistoryPort["cameraHistory"]>>;
+
+/** What a regular read of the community history began with. */
+interface RegularRead {
+  readonly now: number;
+  readonly floor: number;
+  readonly checkpoints: ReadonlyMap<string, number>;
+  readonly plans: ReadonlyMap<string, RereadPlan>;
+  /** Whether the camera's rules changed since the read began, also when they changed back. */
+  readonly hasOtherRules: (cameraId: string) => boolean;
+}
 
 /** The home's state path into the outbox and onto the link. One instance per connector process. */
 export class Ingest {
   readonly #paired: readonly CameraPair[];
   readonly #deploymentRules: readonly EventRule[] | undefined;
   async updateEventRules(rules: readonly EventRule[]) {
+    const before = this.#eventRules ?? [];
     this.applyEventRules(rules);
+    if (camerasWithOtherRules(before, this.#eventRules).length > 0)
+      this.#ruleHistory.note({ until: this.#clock.now(), rules: before });
     await this.#outbox.saveEventRules(rules, UNCANCELLED);
   }
   applyEventRules(rules: readonly EventRule[]) {
+    const before = this.#eventRules;
     this.#eventRules = mergeEventRules(this.#deploymentRules, rules);
+    this.#ruleChanges += 1;
+    for (const cameraId of camerasWithOtherRules(before, this.#eventRules))
+      this.#rulesChangedAt.set(cameraId, this.#ruleChanges);
     this.#ring.updateEventRules?.(this.#eventRules);
   }
   #eventRules: readonly EventRule[] | undefined;
+  // How many times rules came, and which of those times changed a camera's own rules last.
+  #ruleChanges = 0;
+  readonly #rulesChangedAt = new Map<string, number>();
+  readonly #ruleHistory: RuleHistory;
   readonly #ring: RingPort;
   readonly #outbox: OutboxStore;
   readonly #link: LinkSlot;
@@ -178,8 +223,11 @@ export class Ingest {
   readonly #logger: Logger;
   readonly #pushOn: boolean;
   readonly #history: RingHistoryPort | undefined;
-  // When the catch-up last ran in this process; none yet.
-  #lastCatchUpAt: number | undefined;
+  // When the next regular read of the community history is due.
+  #communityDueAt = Number.NEGATIVE_INFINITY;
+  // Gaps of more than 24 hours that nobody was told of yet, and the regular read that found each.
+  readonly #untoldGaps = new Map<string, number>();
+  readonly #recovery: Recovery;
   // When the home last received a live event from a camera or hub.
   #lastRingEventAt: number | undefined;
   readonly #readsRunning = new Set<TimedChange[]>();
@@ -202,6 +250,10 @@ export class Ingest {
   // True from a session's start until its "everything is due again" step is done: nothing is sent
   // meanwhile, so a send step queued before the session cannot overtake older unacked messages.
   #sessionStarting = false;
+  // Whether a send step waits its turn already: it covers every change until it runs.
+  #sendQueued = false;
+  #stopped = false;
+  #cancelResend: Cancel = () => undefined;
 
   constructor(options: IngestOptions) {
     this.#paired = options.pairedCameras ?? [];
@@ -214,19 +266,70 @@ export class Ingest {
     this.#logger = options.logger.with({ component: "ingest" });
     this.#pushOn = options.pushOn ?? false;
     this.#history = options.history;
+    this.#ruleHistory = new RuleHistory(async (signal) => {
+      const saved = await options.outbox.earlierEventRules(signal);
+      return saved.map(({ until, rules }) => ({
+        until,
+        rules: mergeEventRules(options.eventRules, rules),
+      }));
+    });
+    this.#recovery = new Recovery({
+      pairs: this.#paired,
+      pairedHistory: options.pairedHistory,
+      outbox: options.outbox,
+      clock: options.clock,
+      logger: this.#logger,
+      view: () => this.#latest?.view,
+      keeps: (event, rules) => this.#keeps(event, undefined, rules),
+      ruleHistory: this.#ruleHistory,
+      count: (code) => {
+        this.#count(code);
+      },
+      step: (work) => this.#step(work),
+      readCommunity: (signal) => this.#readCommunity(signal),
+      communityDueAt: () => this.#communityDueAt,
+      isSessionOpen: () =>
+        this.#link.current !== undefined && !this.#sessionStarting,
+      isInventoryQueued: () => !this.#inventoryOwed,
+    });
   }
 
   /** Starts taking Ring's changes. The Host calls it before the first session starts. */
   start(): void {
+    void this.#notePairings();
     this.#stopWatching ??= this.#ring.watch((change) => {
       this.#received(change);
     });
+    void this.#trackHistory();
+  }
+
+  // If this cannot be written, the first recovery pass does it.
+  async #notePairings(): Promise<void> {
+    try {
+      await this.#recovery.notePairings(UNCANCELLED);
+    } catch (error) {
+      this.#outboxFailed("ingest_pairings_not_noted", error);
+    }
+  }
+
+  // Missed events are looked for from the first start on, so a stop before the first catch-up loses
+  // none. If this cannot be written, the first catch-up does it.
+  async #trackHistory(): Promise<void> {
+    if (this.#history === undefined) return;
+    const now = this.#clock.now();
+    try {
+      await this.#step(() => this.#outbox.startCatchup(now, UNCANCELLED));
+    } catch (error) {
+      this.#outboxFailed("ingest_catchup_not_started", error);
+    }
   }
 
   /** Stops taking Ring's changes and resolves once the work already accepted is done. */
   async stop(): Promise<void> {
     this.#stopWatching?.();
     this.#stopWatching = undefined;
+    this.#stopped = true;
+    this.#cancelResend();
     await this.flush();
   }
 
@@ -237,7 +340,8 @@ export class Ingest {
    */
   async sessionOpened(sessionId: string, signal: AbortSignal): Promise<void> {
     this.#sessionId = sessionId;
-    this.#lastCatchUpAt = undefined;
+    this.#recovery.sessionOpened();
+    this.#communityDueAt = this.#clock.now();
     this.#inventoryOwed = true;
     this.#sessionStarting = true;
     try {
@@ -276,7 +380,10 @@ export class Ingest {
       });
     } catch (error) {
       this.#outboxFailed("ingest_ack_not_recorded", error);
+      return;
     }
+    // The ack may have made room in the window, or freed the marker that waited for it (K14).
+    this.#continueSending();
   }
 
   /**
@@ -298,7 +405,7 @@ export class Ingest {
       !this.#usesCallback(normalized.event) &&
       this.#keeps(normalized.event, push.ownership)
     )
-      this.#queueEvent(normalized.event, receivedAt);
+      this.#queueEvent(normalized.event, receivedAt, "camera");
   }
 
   #usesCallback(event: NormalizedEvent) {
@@ -313,93 +420,195 @@ export class Ingest {
     );
   }
 
-  /** Acknowledge a signed callback only after its private reference and outbox entry are durable. */
-  async pairedRecording(
-    pair: CameraPair,
-    receipt: RecordingCallback,
-    remember: (id: string) => void,
-  ) {
+  /**
+   * Keeps a paired camera's signed callback. It resolves only when the callback's private
+   * reference and its event are durable, so Ring gets its 200 only then. One that a household rule
+   * drops is noted, so that Ring's history cannot bring it back. It throws when a later retry could
+   * succeed.
+   */
+  async pairedRecording(intake: CallbackIntake): Promise<void> {
     const now = this.#clock.now();
-    const view = this.#latest?.view;
-    if (!view) throw new Error("Waiting for home inventory.");
-    const device = view.device(pair.deviceId),
-      location = view.location(pair.locationId);
-    if (
-      !location ||
-      device?.location_id !== pair.locationId ||
-      (device.type !== "camera" && device.type !== "doorbell")
-    )
-      return;
-    const event: NormalizedEvent = {
-      event_id: recordingEventId({
-        householdId: pair.ringHouseholdId,
-        deviceId: receipt.deviceId,
-        eventId: receipt.eventId,
-      }),
-      location_id: location.location_id,
-      device_id: device.device_id,
-      device_type: device.type,
-      name: device.name,
-      occurred_at: receipt.time,
-      kind: receipt.kind === "ding" ? "doorbell.ding" : "motion",
-      ...(receipt.kind === "motion" &&
-        receipt.subType === "human" && { person: true }),
-      summary:
-        receipt.kind === "ding"
-          ? `The doorbell ${device.name} was pressed.`
-          : receipt.subType === "human"
-            ? `A person was seen by ${device.name}.`
-            : `Motion at ${device.name}.`,
-    };
-    if (eventAction(this.#eventRules, location.ownership, event) === "drop")
-      return;
-    await this.#step(async () => {
-      remember(event.event_id);
-      await this.#outbox.appendEvent(
-        event.event_id,
-        () => eventBody(event, now),
+    const { pair, receipt, eventId } = intake;
+    const camera = pairedCamera(this.#latest?.view, pair);
+    if (!camera) {
+      this.callbackDiscarded("camera_unknown");
+      throw new Error("The home does not list the camera yet.");
+    }
+    const { kind, time, subType } = receipt;
+    const event = pairedEvent(camera, { eventId, kind, at: time, subType });
+    const isKept = this.#keeps(event);
+    const delayed = now - time > CALLBACK_LIVE_FOR_MS;
+    const outcome = await this.#step(() =>
+      this.#outbox.recordings.storeCallback(
+        {
+          route: {
+            account: receipt.account,
+            linkedAt: intake.linkedAt,
+            householdId: pair.ringHouseholdId,
+            deviceId: receipt.deviceId,
+          },
+          kind,
+          sourceId: receipt.eventId,
+          at: time,
+          lens: onlyLens(receipt.components),
+          delayed,
+          event: isKept
+            ? {
+                eventId,
+                body: eventBody(event, now),
+                remember: intake.remember,
+              }
+            : undefined,
+        },
         UNCANCELLED,
-      );
-    });
+      ),
+    );
+    if (!isKept) {
+      this.callbackDiscarded("dropped_by_rule");
+      return;
+    }
     this.#lastRingEventAt = now;
-    this.#continueSending(UNCANCELLED);
+    this.#logger.info("ingest_callback_kept", {
+      event_id: eventId,
+      device_id: pair.deviceId,
+      outcome,
+    });
+    if (delayed && outcome === "written") this.#recovery.batchOpened();
+    this.#continueSending();
+  }
+
+  /** A signed callback the home could not keep: counted and logged by its reason alone (K8). */
+  callbackDiscarded(reason: CallbackDiscard): void {
+    this.#count("callback_" + reason);
+    this.#logger.warn("ingest_callback_discarded", { error_code: reason });
   }
 
   /**
-   * Catch-up when it is due: at the first check of a process, then at most once an hour. The
-   * scheduler calls it on a short tick; it never throws.
+   * Recovery when it is due (recovery.ts keeps the times). The scheduler calls it on a short tick.
    */
   async catchUpIfDue(signal: AbortSignal): Promise<void> {
+    if (await this.#recovery.runIfDue(signal)) {
+      await this.#sendDueSafely(signal);
+    }
+  }
+
+  // The community history's part of a recovery pass.
+  async #readCommunity(signal: AbortSignal): Promise<CommunityRead> {
     const now = this.#clock.now();
-    if (
-      this.#lastCatchUpAt !== undefined &&
-      now - this.#lastCatchUpAt < CATCHUP_EVERY_MS
-    ) {
-      return;
-    }
-    this.#lastCatchUpAt = now;
-    const result = await this.catchUp(signal);
+    const isRegular = now >= this.#communityDueAt;
+    if (isRegular) this.#communityDueAt = now + COMMUNITY_EVERY_MS;
+    const result = await this.catchUp(signal, isRegular);
     if (result.outcome === "outbox_unavailable") {
-      this.#lastCatchUpAt = undefined;
-      return;
+      if (isRegular) this.#communityDueAt = now;
+      return { state: "outbox_unavailable", missedCameras: [] };
     }
-    try {
-      await this.#step(() => this.#outbox.finishCatchup(signal));
-    } catch (error) {
-      signal.throwIfAborted();
-      this.#lastCatchUpAt = undefined;
-      this.#outboxFailed("ingest_recovery_marker_failed", error);
-      return;
+    const missed =
+      result.outcome === "ring_unavailable"
+        ? this.#unpairedCameras()
+        : result.outcome === "recovered"
+          ? result.incompleteCameras
+          : [];
+    const isBeforeInventory =
+      result.outcome === "ring_unavailable" && this.#latest === undefined;
+    return {
+      // Without an unpaired camera, nothing depends on this history.
+      state: missed.length > 0 || isBeforeInventory ? "failed" : "read",
+      missedCameras: missed.map((cameraId) => ({
+        cameraId,
+        locationId: this.#latest?.view.device(cameraId)?.location_id,
+      })),
+      readAgainAt:
+        result.outcome === "recovered" ? result.readAgainAt : undefined,
+    };
+  }
+
+  // Only a regular read moves the place. What Ring lists late is then found from the same place under
+  // other settings too, however many reads were in between.
+  async #moveCheckpoints(
+    { entries, completeCameras }: CameraHistoryRead,
+    { now, floor, checkpoints, plans, hasOtherRules }: RegularRead,
+    signal: AbortSignal,
+  ): Promise<void> {
+    const pastWindow = completeCameras.filter(
+      (id) => !this.#isPaired(id) && (checkpoints.get(id) ?? floor) < floor,
+    );
+    await this.#reportGaps(pastWindow, signal);
+    this.#untoldGaps.clear();
+    for (const cameraId of completeCameras) {
+      // Its household is not known yet, so nobody was told of its gap.
+      if (
+        pastWindow.includes(cameraId) &&
+        !this.#latest?.view.device(cameraId)
+      ) {
+        this.#untoldGaps.set(cameraId, now);
+        continue;
+      }
+      const ringKeys = entries
+        .filter((entry) => entry.device_id === cameraId)
+        .flatMap((entry) => historyEvent(entry) ?? [])
+        .map(ringEventKey);
+      const plan = plans.get(cameraId);
+      // Without the plan, the next read goes back to this one's end and no further.
+      const left =
+        plan && !hasOtherRules(cameraId) ? { ...plan, ringKeys } : undefined;
+      await this.#outbox.checkpointCamera(cameraId, now, signal, left);
     }
-    await this.#sendDueSafely(signal);
+  }
+
+  // A gap whose household was not known at the regular read: told now, as of that read.
+  async #settleUntold(signal: AbortSignal): Promise<void> {
+    for (const [cameraId, readAt] of this.#untoldGaps) {
+      if (!this.#latest?.view.device(cameraId)) continue;
+      await this.#reportGaps([cameraId], signal);
+      await this.#outbox.checkpointCamera(cameraId, readAt, signal);
+      this.#untoldGaps.delete(cameraId);
+    }
+  }
+
+  // Tells the households of these cameras that more than 24 hours passed since their last read.
+  async #reportGaps(
+    cameraIds: readonly string[],
+    signal: AbortSignal,
+  ): Promise<void> {
+    const parts = {
+      clock: this.#clock,
+      logger: this.#logger,
+      keeps: (event: NormalizedEvent) => this.#keeps(event),
+    };
+    for (const household of new Set(this.#householdsOf(cameraIds))) {
+      const report = incompleteHistoryReport(household, parts);
+      if (report)
+        await this.#step(() => this.#outbox.reportInBatch(report, signal));
+    }
+  }
+
+  #householdsOf(cameraIds: readonly string[]): readonly string[] {
+    return cameraIds.flatMap(
+      (id) => this.#latest?.view.device(id)?.location_id ?? [],
+    );
+  }
+
+  #isPaired(cameraId: string): boolean {
+    return this.#paired.some((pair) => pair.deviceId === cameraId);
+  }
+
+  #unpairedCameras(): readonly string[] {
+    const cameras = this.#latest?.view.cameraIds() ?? [];
+    return cameras.filter((id) => !this.#isPaired(id));
   }
 
   /**
    * Reads Ring's camera history from the catch-up mark and queues what the gap lost as late
    * events. With no mark it only starts tracking. It never throws: Ring's and the outbox's failures
    * are logged and returned, and change nothing the next run cannot repeat.
+   *
+   * A read between two regular ones only looks for a press sooner: it moves no camera's place, and it
+   * leaves a press of the last 15 minutes to its push, which is told as live.
    */
-  async catchUp(signal: AbortSignal): Promise<CatchUpOutcome> {
+  async catchUp(
+    signal: AbortSignal,
+    isRegular = true,
+  ): Promise<CatchUpOutcome> {
     const history = this.#history;
     if (history === undefined) {
       return { outcome: "no_history" };
@@ -411,13 +620,33 @@ export class Ingest {
         await this.#outbox.startCatchup(now, signal);
         return { outcome: "started" };
       }
-      const floor = now - CATCHUP_WINDOW_MS;
+      const floor = now - HISTORY_WINDOW_MS;
+      const rules = this.#eventRules;
+      const changesBefore = this.#ruleChanges;
+      const hasOtherRules = (cameraId: string) =>
+        (this.#rulesChangedAt.get(cameraId) ?? 0) > changesBefore;
       const checkpoints = await this.#outbox.cameraCheckpoints(signal);
+      const rereads = await this.#outbox.cameraRereads(signal);
+      const plans = new Map<string, RereadPlan>();
       let oldest = now;
-      const read = await history.cameraHistory((cameraId) => {
-        const since = checkpoints.get(cameraId) ?? mark;
+      const read = await history.cameraHistory((cameraId, household) => {
+        const checkpoint = checkpoints.get(cameraId);
+        const since = checkpoint ?? mark;
         oldest = Math.min(oldest, since);
-        return Math.max(since, floor);
+        // Ring lists some events late, so a part is read again (K16).
+        const plan = planReread({
+          ...{ now, mark, checkpoint, saved: rereads.get(cameraId) },
+          settings: cameraSettings(
+            { id: cameraId, household },
+            this.#paired,
+            rules,
+          ),
+        });
+        plans.set(cameraId, plan);
+        return {
+          from: Math.max(plan.from, floor),
+          needed: Math.max(since, floor),
+        };
       }, signal);
       const limited = oldest < floor || read.truncated;
       if (limited) {
@@ -428,6 +657,7 @@ export class Ingest {
       }
       let recovered = 0;
       let duplicates = 0;
+      let readAgainAt: number | undefined;
       for (const found of [...read.entries].sort(
         (a, b) => a.occurred_at - b.occurred_at,
       )) {
@@ -436,11 +666,39 @@ export class Ingest {
           this.#count("push_unusable");
           continue;
         }
+        // Ring may still change a motion's label.
+        if (!isRegular && event.kind !== "doorbell.ding") continue;
         if (this.#usesCallback(event) || !this.#keeps(event, found.ownership))
           continue;
+        const ringKey = ringEventKey(event);
+        const isReread =
+          found.occurred_at <= (checkpoints.get(found.device_id) ?? mark);
+        // The rules before the change may have dropped it. Only a regular read tells it then.
+        const isExtraAfterChange =
+          !isRegular && plans.get(found.device_id)?.isSame !== true;
+        const isChanged = isExtraAfterChange || hasOtherRules(found.device_id);
+        if ((isReread || !isRegular) && isChanged) continue;
+        // Ring may give it another label now, and with that another event ID.
+        if (
+          (isReread || !isRegular) &&
+          (await this.#outbox.hasSeenRingEvent(ringKey, signal))
+        ) {
+          duplicates += 1;
+          continue;
+        }
+        const pushUntil = found.occurred_at + PUSH_EXPECTED_FOR_MS;
+        if (!isRegular && pushUntil > now) {
+          readAgainAt = Math.min(readAgainAt ?? Infinity, pushUntil);
+          continue;
+        }
         const body = eventBody(event, now, true);
         const written = await this.#step(() =>
-          this.#outbox.appendEvent(body.event_id, () => body, signal),
+          this.#outbox.appendCameraEvent(
+            body.event_id,
+            body,
+            { recovered: true, ringKey },
+            signal,
+          ),
         );
         if (written === "written") {
           recovered += 1;
@@ -449,14 +707,29 @@ export class Ingest {
         }
       }
       // All entries are durable before any checkpoint moves, including same-time siblings.
-      for (const cameraId of read.completeCameras) {
-        await this.#outbox.checkpointCamera(cameraId, now, signal);
-      }
+      if (isRegular)
+        await this.#moveCheckpoints(
+          read,
+          { now, floor, checkpoints, plans, hasOtherRules },
+          signal,
+        );
+      else await this.#settleUntold(signal);
       if (recovered + duplicates > 0) {
         this.#logger.info("ingest_catchup_done", { recovered, duplicates });
         await this.#sendDueSafely(signal);
       }
-      return { outcome: "recovered", recovered, duplicates, limited };
+      // A paired camera's press comes from its callback or its official history, not from here.
+      const incompleteCameras = (read.incompleteCameras ?? []).filter(
+        (id) => !this.#isPaired(id),
+      );
+      return {
+        outcome: "recovered",
+        recovered,
+        duplicates,
+        limited,
+        incompleteCameras,
+        readAgainAt,
+      };
     } catch (error) {
       signal.throwIfAborted();
       if (error instanceof RingAdapterError) {
@@ -475,16 +748,24 @@ export class Ingest {
     }
   }
 
-  #keeps(event: NormalizedEvent, ownership?: "shared"): boolean {
+  #keeps(
+    event: NormalizedEvent,
+    ownership?: "shared",
+    rules = this.#eventRules,
+  ): boolean {
     const source =
       ownership ??
       this.#latest?.view.location(event.location_id)?.ownership ??
       "owned";
-    return eventAction(this.#eventRules, source, event) !== "drop";
+    return eventAction(rules, source, event) !== "drop";
   }
 
   // Writes an event to the outbox under its id, then sends what is due. It never throws.
-  #queueEvent(event: NormalizedEvent, receivedAt: number): void {
+  #queueEvent(
+    event: NormalizedEvent,
+    receivedAt: number,
+    from: "camera" | "hub" = "hub",
+  ): void {
     this.#lastRingEventAt = receivedAt;
     const body = eventBody(event, receivedAt);
     const fields: LogFields = {
@@ -493,9 +774,16 @@ export class Ingest {
       location_id: event.location_id,
       kind: body.kind,
     };
-    void this.#step(() =>
-      this.#outbox.appendEvent(body.event_id, () => body, UNCANCELLED),
-    ).then(
+    const append = () =>
+      from === "camera"
+        ? this.#outbox.appendCameraEvent(
+            body.event_id,
+            body,
+            { recovered: false, ringKey: ringEventKey(event) },
+            UNCANCELLED,
+          )
+        : this.#outbox.appendEvent(body.event_id, () => body, UNCANCELLED);
+    void this.#step(append).then(
       (written) => {
         this.#logger.info("ingest_event_queued", {
           ...fields,
@@ -844,10 +1132,28 @@ export class Ingest {
   // own failure is logged here; anything else passes to the caller.
   async #sendDueSafely(signal: AbortSignal): Promise<void> {
     try {
-      await this.#step(() => this.#sendDue(signal));
+      await this.#step(async () => {
+        await this.#sendDue(signal);
+        await this.#timeResend(signal);
+      });
     } catch (error) {
       this.#outboxFailed("ingest_not_sent", error);
     }
+  }
+
+  // What is not acked goes again when its own wait ends. The 10 s tick alone would send it up to
+  // 10 s later (K14).
+  async #timeResend(signal: AbortSignal): Promise<void> {
+    this.#cancelResend();
+    if (this.#stopped || this.#link.current === undefined) return;
+    const dueAt = await this.#outbox.nextResendAt(signal);
+    if (dueAt === undefined) return;
+    this.#cancelResend = this.#clock.schedule(
+      Math.max(MIN_RESEND_WAIT_MS, dueAt - this.#clock.now()),
+      () => {
+        this.#continueSending();
+      },
+    );
   }
 
   // One message at a time: each is taken from the outbox, and so stamped as sent, only when the
@@ -877,7 +1183,7 @@ export class Ingest {
       }
       await this.#outbox.markWritten(item.messageId, signal);
     }
-    this.#continueSending(signal);
+    this.#continueSending();
   }
 
   // The events due, within the outbox's window, before any state message: an event's own body is
@@ -902,8 +1208,14 @@ export class Ingest {
     return "sent";
   }
 
-  #continueSending(signal: AbortSignal): void {
-    this.#sendDueSafely(signal).catch((error: unknown) => {
+  #continueSending(): void {
+    if (this.#sendQueued) return;
+    this.#sendQueued = true;
+    void this.#step(() => {
+      this.#sendQueued = false;
+      return Promise.resolve();
+    });
+    this.#sendDueSafely(UNCANCELLED).catch((error: unknown) => {
       this.#count("internal");
       this.#logger.error("ingest_not_sent", { error_code: "internal" }, error);
     });
@@ -1019,31 +1331,6 @@ function inventoryDraft(
     kind: "inventory",
     body: view.inventory(versions, sessionId()),
   });
-}
-
-// The link's `event` message for a normalized push, received at `receivedAt` on the home's clock.
-function eventBody(
-  event: NormalizedEvent,
-  receivedAt: number,
-  fromHistory = false,
-): EventMessage {
-  return {
-    event_id: event.event_id,
-    location_id: event.location_id,
-    kind: event.kind,
-    occurred_at: formatUtc(event.occurred_at),
-    received_at: formatUtc(receivedAt),
-    ...(event.device_id === undefined ? {} : { device_id: event.device_id }),
-    ...(event.device_type === undefined
-      ? {}
-      : { device_type: event.device_type }),
-    summary: event.summary,
-    from_history: fromHistory,
-    ...(event.name === undefined ? {} : { name: event.name }),
-    ...(event.person === undefined ? {} : { person: event.person }),
-    ...(event.data === undefined ? {} : { data: { ...event.data } }),
-    ...(event.armed === undefined ? {} : { armed: event.armed }),
-  };
 }
 
 function ringFailure(error: unknown): InventoryOutcome {

@@ -13,11 +13,47 @@
 - **The pain:** agents learn about events at home late (today through Ring notification emails that an agent reads). They get no device or sensor state and cannot act. Today's workaround is the Ring app by hand, voice-assistant announcements and those emails.
 - **The job:** let any MCP-capable AI agent know what is happening at home (doorbell, motion, sensors, alarm, flood) in real time, reason about it, and act within safe limits.
 - **People affected beyond the user:** the household (a wrong arm or disarm, a missed alert), owners of shared Ring locations (privacy and consent), visitors and passers-by on camera (privacy), and the Ring account itself (the risk of being blocked on the unofficial path).
-- **Outcomes:** a high-priority event (flood, alarm, doorbell) reaches the agent within 10 seconds, with a snapshot where one applies; the bridge runs a week without a manual re-login; no high-risk action ever runs without human confirmation; a new open-source user reaches their first event within 15 minutes of cloning.
+- **Outcomes:** a high-priority event (flood, alarm, doorbell) reaches the agent within 10 seconds, with a snapshot where one applies; the bridge runs a week without a manual re-login; every Disarm requires explicit owner approval, and an agent may arm automatically within the owner's authorization; a new open-source user reaches their first event within 15 minutes of cloning.
 - **Non-goals for v1:** face recognition or identifying people; a hosted multi-user service; changing Ring settings (motion zones, schedules, notifications); two-way audio; continuous recording; panic or emergency dispatch; non-Ring devices; a built-in automation rules engine (vision, not v1).
 - **Vision:** the home as a safe, queryable, event-driven MCP surface that any AI agent can use.
 
+## Amendment for iteration 004 — 3 December 2026
+
+Alon's decisions below are quoted from his timestamped messages. All times are Israel time (UTC+02:00) on 3 December.
+
+| Time | Owner's words | Effect |
+| --- | --- | --- |
+| 00:24:36 | “we are talking about Camera lights, smart home lights are not part of Ring” | FR-022 limits light control to a supported Ring camera's built-in light. |
+| 00:28:25 | “PIN just for DISARM” | The bridge PIN applies only to Disarm. |
+| 01:22:31 | “he can either ask me or do it for me” | The agent can recognize a missed arming and ask or act. The example illustrates agent judgment. |
+| 01:23:40 | “PIN and confirm is required for disarming” | Every Disarm needs the owner's explicit approval. At this point the owner also required a PIN. |
+| 22:06:56 | “Yes, arm can be happened automatically, but disarm requires user approval and preferable a pin code” | FR-023 permits authorized automatic arming. Disarm approval remains mandatory. The 4 December clarification below resolves the PIN question. |
+
+The 4 December clarifications establish automatic arming eligibility, notification timing, the exit delay and who assesses possible occupancy.
+
 ## Clarifications
+
+### Session 2026-12-14
+
+- **Alon, undelivered Disarm lockout alerts.** “Agree” to less frequent retries after the lock expires, stopping on confirmed loss of ownership or after 30 days of unknown ownership, and retaining the undelivered outcome in the one-year security audit. A missing household alone does not confirm loss.
+
+### Session 2026-12-07
+
+- **01:08:58 Israel time (UTC+02:00), Alon, Arm Home while Away.** “Require confirmation for Away to Home”. The owner must explicitly approve this transition for the named household. The bridge must verify that the owner approved the named household and transition. Only Disarm requires the bridge PIN.
+
+### Session 2026-12-04
+
+- **16:37:02 Israel time (UTC+02:00), Alon, driving scenario.** After hearing which sensor triggered the alarm, the owner wants to request Disarm hands-free: “I tell it, OK, disarm the alarm. I can't get into a web site while driving”. The interaction must be usable without looking at or touching a screen. The later decision below sets the PIN requirement.
+- **16:40:10 Israel time (UTC+02:00), Alon, existing Alexa workflow.** “it asks for a PIN, I give it and it does it.” Alon reports that he can choose a separate Alexa PIN or reuse his Ring alarm PIN. This is a reference for the hands-free interaction. This example preceded the PIN decision below.
+- **16:41:18 Israel time (UTC+02:00), Alon, proposed PIN setup.** “Maybe in the Ring MCP management page we will set a specific PIN for the disarming”. FR-039 already provides owner-only PIN setup and change. The proposed credential is specific to bridge Disarm. The owner subsequently confirmed the per-request rule below.
+- **16:56:44 Israel time (UTC+02:00), Alon, Disarm authorization.** “Require the bridge PIN every time, in Dot on a voice call, I will give it verbaly or in typing”. Every Disarm requires explicit owner approval and the dedicated bridge PIN for that request. The desired Dot experience supports spoken or typed PIN entry during the call. A protected Dot input path satisfying FR-028 remains to be verified.
+- **18:28:11 Israel time (UTC+02:00), Alon, automatic arming.** “Anyway connecting an MCP to an agent requires a login, so I think having an agent connected is enough to let it approve”. The owner wants to rely on the signed-in connection without a second automatic-arming enrollment. FR-030 currently distinguishes control, read and media permissions. The subsequent answer settles the scope exception.
+- **18:32:39 Israel time (UTC+02:00), Alon, arming eligibility.** “Any signed-in connection may arm, including media-only”. A valid signed-in MCP connection is sufficient client authorization to arm an owned household in Home or Away mode, including automatic arming. No additional control grant or arming enrollment is required. Shared households remain read-only.
+- **18:56:38 Israel time (UTC+02:00), Alon, automatic arming notifications.** “Both before and after”. Notify the owner before sending an automatic arming command and afterwards with the outcome defined in FR-024.
+- **19:20:13 Israel time (UTC+02:00), Alon, exit delay.** “Anyway the arming takes time, I thin 30 seconds, so why do we need another delay?” The bridge can send the first notice and issue the command without adding its own countdown. This proposal leaves no guaranteed opportunity to cancel before dispatch. Ring applies the exit delay configured for the selected mode. The owner's actual setting has not been verified.
+- **19:42:04 Israel time (UTC+02:00), Alon, automatic arming delay.** “Use only Ring’s exit delay”. After the advance notice, send the authorized arming command without a bridge countdown or cancellation window. Ring applies its configured exit delay for the requested mode.
+- **19:51:14 Israel time (UTC+02:00), Alon, occupancy and professional monitoring.** “No, I leave it to the agent, it is not the responsibility to the MCP bridge”. The agent decides whether to request Arm Away or ask the owner when someone may still be home, including when professional monitoring is on. The bridge reports the monitoring state during preparation. It does not infer occupancy or require extra confirmation on that basis.
+- **19:53:19 Israel time (UTC+02:00), Alon, failed advance notice.** “Arm even if the notice fails”. The bridge must attempt the advance notice. Failure of that attempt does not block an otherwise authorized arming command. The bridge must still attempt the outcome notice.
 
 ### Session 2026-11-01
 
@@ -74,34 +110,38 @@ An agent asks for the latest frame from a camera, a short burst of frames, or th
 
 **Acceptance Scenarios**:
 
-1. **Given** a camera with media allowed, **When** an agent asks for a frame no older than 60 s, **Then** it receives one image of at most 1280 px, with when it was taken, its age and where it came from (cached, event, forced or live).
+1. **Given** a camera with media allowed, **When** an agent asks for a frame no older than 60 s, **Then** it receives one image of at most 1280 px on its longest edge, in the camera's own proportions, with when it was taken, its age and where it came from (cached, event, forced or live).
 2. **Given** a battery camera that has reached its hourly cap of fresh frames, **When** an agent asks for a fresh frame, **Then** the request is refused with a battery-guard error that points to the cached frame.
 3. **Given** an event with a recorded clip, **When** an agent asks for the clip, **Then** it receives a link the agent reads using its own authorization, plus a few key frames the model can see. There is no public or pre-signed link. With one camera approval for a service, the agent can share both a selected photo and a selected clip. The service fetches each with its own identity and an item-specific grant.
 4. **Given** the owner switched off media for a camera, **When** an agent asks for its frame or clip, **Then** no media is returned.
+5. **Given** a receiving service that the owner marked as an external service and approved for a camera, **When** an agent shares an event photo of that camera with it, **Then** the service can fetch a larger photo with its own identity and the item's grant. No agent receives that photo at the larger size, inline or by link. If the owner removes the mark or the approval, the service can no longer fetch it.
 
 ---
 
 ### User Story 4 - Arm the alarm or switch a light, safely (Priority: P2)
 
-An agent asks to arm the alarm (Home or Away) or to switch a floodlight on or off, optionally with an automatic switch-off time. The bridge first says exactly what will happen, including the consequence (for example, that after the exit delay any opened contact sounds the alarm, and whether professional monitoring is on). The action runs only after the human confirms. Every action and confirmation is audited.
+An agent asks to arm the alarm (Home or Away) or to switch a supported Ring camera's built-in light on or off, optionally with an automatic switch-off time. The bridge first says exactly what will happen, including the consequence (for example, that after the exit delay any opened contact sounds the alarm, and whether professional monitoring is on). An authorized agent may arm automatically without asking on each occasion. Individually requested arming and camera-light actions use explicit confirmation. Every action and confirmation is audited.
 
 **Why this priority**: control is valuable but risky; it comes after the read and event paths are proven.
 
-**Independent Test**: prepare and confirm each action against the simulated home, including expired, reused and foreign confirmations, a timeout, and a refusal by Ring.
+**Independent Test**: exercise confirmed arming, authorized automatic arming and confirmed camera-light actions against the simulated home, including expired, reused and foreign confirmations, a timeout, and a refusal by Ring.
 
 **Acceptance Scenarios**:
 
-1. **Given** an agent asks to arm Away, **When** it prepares the action, **Then** it receives a plain description of what will happen and the consequence, plus a one-time confirmation valid for 2 minutes, bound to that user, that client and that exact plan.
+1. **Given** an agent asks for individually confirmed arming in Away mode, **When** it prepares the action, **Then** it receives a plain description of what will happen and the consequence, plus a one-time confirmation valid for 2 minutes, bound to that user, that client and that exact plan.
 2. **Given** a valid confirmation, **When** the human confirms (in the client, or by the agent after showing the summary), **Then** the action runs exactly once, and the reply states its outcome (done, not done or unknown).
 3. **Given** a confirmation that has expired, was already used, or belongs to another client, **When** it is used, **Then** nothing runs, and the reply says the confirmation is invalid.
 4. **Given** an action that does not finish within 60 s, **When** the deadline passes, **Then** the outcome is reported as unknown, the action is never retried automatically, and the agent is told to check the state first.
-5. **Given** a light switched on with a 10-minute auto-off, **When** 10 minutes pass, **Then** the light is switched off, and both steps appear in the audit.
+5. **Given** a supported Ring camera's built-in light switched on with a 10-minute auto-off, **When** 10 minutes pass, **Then** the light is switched off, and both steps appear in the audit.
+6. **Given** an owned household and a valid signed-in MCP connection with only media or read scope, **When** the agent requests Arm Home or Arm Away and the existing bridge control checks pass, **Then** the bridge must attempt the advance notice and may then send the prepared command once without an extra countdown, control grant or per-request confirmation. A failed advance notice does not block the command. The bridge must audit the outcome and attempt the outcome notice, including an unknown outcome on timeout. An unauthenticated request or a request to arm a shared household is refused.
+   - If professional monitoring is on and occupancy is uncertain, the agent decides whether to request Arm Away. Occupancy uncertainty alone must not trigger an extra bridge confirmation.
+7. **Given** a target without a supported built-in Ring camera light, **When** an agent requests light control, **Then** the bridge refuses before sending a command.
 
 ---
 
-### User Story 5 - Disarm only with a PIN that never passes through the model (Priority: P3)
+### User Story 5 - Disarm only with explicit owner approval (Priority: P3)
 
-Disarm exists in v1 but is off by default. When the owner turns it on, an agent may ask to disarm only from a client that supports the current MCP protocol's human-input flow. The human then confirms on the bridge's own confirm page, after a fresh sign-in, by entering a PIN. The PIN never passes through the agent or the model.
+Disarm exists in v1 but is off by default. When the owner turns it on, an agent may ask to disarm only from a client that supports the current MCP protocol's human-input flow. After fresh sign-in the owner explicitly approves the specific Disarm and supplies the dedicated bridge PIN each time. The private bridge confirmation page supports typed entry. The owner also wants spoken or typed entry during a Dot call, with hands-free spoken entry while driving. Dot support requires verification that the PIN stays outside the agent, model and conversation transcript.
 
 **Why this priority**: Ring enforces no PIN for disarm, so a mistaken disarm is the highest-impact risk. It ships last, switched off, behind the strongest gate.
 
@@ -111,9 +151,10 @@ Disarm exists in v1 but is off by default. When the owner turns it on, an agent 
 
 1. **Given** disarm is switched off, **When** any agent asks to disarm, **Then** the request is refused with "action disabled".
 2. **Given** disarm is on and the client lacks the current protocol's human-input flow, **When** it asks to disarm, **Then** the request is refused with "action disabled".
-3. **Given** disarm is on and the client supports it, **When** the agent asks to disarm, **Then** the human is sent to the bridge's confirm page, signs in again as the same user, sees a countdown and a plain description, and enters the PIN. Only then does the disarm run.
+3. **Given** disarm is on and the client supports it, **When** the agent asks to disarm, **Then** the bridge identifies the specific request to the same freshly signed-in owner, including its expiry, and requires explicit approval and the dedicated bridge PIN through protected input. The private page shows a countdown. A hands-free Dot flow must convey the request without requiring the owner to look at a screen. Only then does the disarm run.
 4. **Given** 5 wrong PIN entries, **When** the fifth fails, **Then** disarm is locked for 15 minutes and a HIGH event is raised. The tries and the lock survive a restart.
 5. **Given** a pending disarm when the bridge restarts, **When** it comes back, **Then** the pending disarm is cancelled.
+6. **Given** an owner already approved a previous Disarm, **When** another Disarm is requested, **Then** the bridge requires explicit approval and a valid bridge PIN again before sending that command. Missing or incorrect PIN entry leaves the alarm untouched.
 
 ---
 
@@ -146,7 +187,7 @@ Another Ring owner clones the public project and runs it in one of two ways. In 
 
 1. **Given** a clean machine and a Ring account, **When** a user follows the README for all-in-one mode, **Then** an MCP client receives its first event within 15 minutes of cloning.
 2. **Given** all-in-one mode, **When** a local MCP client exercises reads, events and media, **Then** they behave as in the author's deployment.
-3. **Given** all-in-one mode with default configuration, **When** a local agent asks to arm or switch a light, **Then** the request is refused with "action disabled". After the owner switches control on in configuration, the same request goes through the normal prepare and confirm steps. Disarm is always refused with "action disabled" in this mode.
+3. **Given** all-in-one mode with default configuration, **When** a local agent asks to arm or switch a light, **Then** the request is refused with "action disabled". After the owner switches control on in configuration, the same request follows the applicable authorization steps in FR-023. Disarm is always refused with "action disabled" in this mode.
 4. **Given** all-in-one mode, **When** the bridge starts, **Then** it prints a one-time link that opens the admin page, which is served on localhost only.
 5. **Given** a user with their own cloud subscription, **When** they deploy hybrid by following the README, **Then** cloud agents such as ChatGPT and Claude can connect and sign in as in the author's deployment.
 
@@ -204,13 +245,13 @@ Ring sharing grants the account read access. For each household the user can sel
 - **FR-010**: The system MUST push HIGH and MEDIUM events in real time to every connected agent client, at least once, deduplicated by event id. Each client MUST be able to set which sensors and priorities it receives (opt-ins for events not pushed by default).
 - **FR-011**: The system MUST let an agent read events after a cursor, with filters and a next cursor. The cursor MUST never skip and MUST survive restarts. The log is the source of truth, and push is a hint.
 - **FR-012**: The system MUST deliver push both to clients on the current MCP protocol version and to clients on the earlier version, including a local relay that brings events to a desktop coding agent.
-- **FR-013**: The system MUST store events that arrive late (recovered after a gap of up to 24 hours, or held at home for more than 2 minutes) with a late marker and their priority. It MUST NOT push them one by one, and MUST instead push one recovery summary with the count, the time range, the sequence range and the highest priority among them.
+- **FR-013**: The system MUST store events that arrive late (recovered after a gap of up to 24 hours, held at home for more than 2 minutes, or reported by a signed Ring callback more than 3 minutes after they happened) with a late marker and their priority. It MUST NOT push them one by one, and MUST instead push one recovery summary with the count, the time range, the sequence range and the highest priority among them.
 - **FR-014**: The system MUST never delay an event for a snapshot. An event carries a frame link only if a frame was already captured.
 - **FR-015**: The system MUST raise a HIGH health event when the Ring connection is down for more than 2 minutes, and a recovery event when it returns.
 
 **Media**
 
-- **FR-016**: The system MUST return a single camera frame (an image of at most 1280 px) with when it was taken, its age and its source (forced, cached, event or live), honouring a requested maximum age or a request for a fresh frame.
+- **FR-016**: The system MUST return a single camera frame (an image of at most 1280 px on its longest edge) with when it was taken, its age and its source (forced, cached, event or live), honouring a requested maximum age or a request for a fresh frame. Every photo an agent receives, inline or by link, MUST stay within that limit. A larger event photo MUST go only to a service that the owner marked as an external service and approved for that camera (FR-020), through the item grant of FR-018. A receiver without that mark counts as an agent. Event photos MUST keep the camera's own proportions. If the camera does not state them, the bridge asks for 1280 by 720.
 - **FR-017**: The system MUST return a burst of 5 to 8 frames from one short live session.
 - **FR-018**: The system MUST return a short clip (of an event, or N seconds live) as an authenticated link, plus a few key frames. The requesting agent MUST use its own authorization. To share selected media, it MAY request a short-lived grant bound to that item and a service approved under FR-020. The receiving service MUST authenticate as itself. It MUST never issue public or pre-signed links.
 - **FR-019**: The system MUST cap fresh frames and live sessions on battery cameras per hour (configurable), MUST never start live view on a battery camera unprompted, and MUST point to the cached frame when the cap is reached.
@@ -219,21 +260,22 @@ Ring sharing grants the account read access. For each household the user can sel
 
 **Control**
 
-- **FR-022**: The v1 control actions MUST be: arm Home, arm Away, light on and light off (with an optional auto-off time), and disarm (see FR-027). The system MUST NOT offer sirens, panic or emergency dispatch, or changes to Ring settings in v1.
-- **FR-023**: Every control action MUST be prepared first. The prepare step states what will happen and its consequence (for arming: the exit-delay rule and the monitoring state) and issues a one-time confirmation that is valid for 2 minutes and bound to the user, the client and the exact plan. Where the client can ask the human directly, the bridge asks; otherwise the agent shows the summary and then confirms.
+- **FR-022**: The v1 control actions MUST be: arm Home, arm Away, a supported Ring camera's built-in light on or off (with an optional auto-off time), and disarm (see FR-027). The system MUST NOT offer sirens, panic or emergency dispatch, or changes to Ring settings in v1.
+- **FR-023**: Every control action MUST be prepared first. The prepare step states what will happen and its consequence (for arming: the exit-delay rule and the monitoring state) and identifies the exact action. Any signed-in MCP connection, including one with only read or media scope, MAY request automatic arming of an owned household without individual confirmation, subject to the existing household, configuration and single-instance checks. For interactive and automatic Arm Home, the bridge MUST bind the household, source mode and requested mode at prepare, recheck at confirmation and verify fresh mode at the connector immediately before dispatch. A changed, unknown or stale source mode invalidates the plan. If the household is Away, the bridge MUST obtain the owner's explicit confirmation of the Away to Home transition for that household. The agent decides whether to request Arm Away when someone may still be home. Even with professional monitoring on, the bridge MUST NOT infer occupancy or impose an additional confirmation because of possible occupancy. For automatic arming the bridge MUST attempt to notify the owner before sending the command. A failed notice MUST NOT block otherwise authorized arming. The bridge MUST also attempt to notify the owner of the FR-024 outcome. It MUST use only Ring's configured exit delay for the requested mode and MUST NOT add a pre-dispatch cancellation window. Every Disarm and camera-light request, and each individually confirmed arm request, MUST have the owner's approval for that action. For these requests the bridge issues a one-time confirmation that is valid for 2 minutes and bound to the user, the client and the exact plan. For Away to Home, the bridge MUST verify an explicit response attributable to the owner independently of the agent. If the client cannot provide one, the owner confirms on the authenticated private bridge page. An agent-held token alone cannot authorize this transition. Other interactive Arm and light requests retain their existing confirmation flow. Disarm follows FR-027 and FR-028.
 - **FR-024**: Each command MUST run at most once, under a unique command id. It MUST never be retried automatically, and MUST report its outcome as done, not done or unknown (unknown on timeout, after a 60-second deadline).
 - **FR-025**: The system MUST refuse control when the confirmation is invalid (expired, used or from another client), when the action is switched off in configuration, or when the single-instance guarantee is not held (fail closed).
 - **FR-026**: The system MUST enforce configurable per-agent rate limits (defaults: control 20 an hour, counted on confirm; reads 600 an hour; fresh frames and bursts 60 an hour; clips 20 an hour). It MUST also limit its outgoing calls to Ring through one shared limiter with backoff, with no polling bursts.
 
 **Disarm**
 
-- **FR-027**: Disarm MUST be off by default. When it is on, it MUST be offered only to clients that support the current MCP protocol's multi-round human-input flow with a link to a page. Every other client MUST receive "action disabled". In all-in-one mode disarm MUST never be offered (FR-045).
-- **FR-028**: The PIN MUST be entered by the human on the bridge's own confirm page, after a fresh sign-in by the same user who started the request, and MUST never pass through the agent, the client or the model. The PIN MUST be stored only as a slow one-way hash. Five wrong tries MUST lock disarm for 15 minutes and raise a HIGH event, and the tries and the lock MUST survive restarts. A pending disarm MUST be cancelled on restart.
+- **FR-027**: Disarm MUST be off by default. When it is on, it MUST be offered only to clients that support the current MCP protocol's multi-round human-input flow with a protected confirmation path meeting FR-028 (the private bridge page, or a verified in-call equivalent). Every other client MUST receive "action disabled". In all-in-one mode disarm MUST never be offered (FR-045).
+- **FR-028**: Every Disarm MUST have the owner's explicit approval after fresh sign-in. The same owner who started the request MUST supply the dedicated bridge Disarm PIN for that request through protected input. The bridge's private confirmation page is one such entry point. Any spoken or typed input during a Dot call MUST preserve the same separation from the agent, model, MCP tool arguments and conversation transcript. The PIN MUST be stored only as a slow one-way hash. Five wrong tries MUST lock disarm for 15 minutes and raise a HIGH event, and the tries and the lock MUST survive restarts. A pending disarm MUST be cancelled on restart.
+  - For a pending HIGH lockout notice, the bridge MUST reduce delivery retries after the lock expires. It MUST stop on confirmed loss of ownership or when ownership remains unknown 30 days after lockout. It MUST record the undelivered outcome in the one-year security audit before removing the notice. The timeout applies only to unknown ownership. Publish only to an owned household.
 
 **Access and security**
 
 - **FR-029**: Remote agents MUST authenticate through MCP's standard authorization, with the bridge as its own issuer and only listed agent clients allowed. The human MUST sign in with their organization identity. Access lasts 1 hour; refresh rotates and ends after 30 days unused or 90 days at most.
-- **FR-030**: The system MUST grant the scopes read, media and control per client, and configuration switches MUST override scopes. Defaults: control for the chosen chat and coding agents; read-only for the local desktop relay; read and media for cloud-hosted agents acting under their own identity.
+- **FR-030**: The system MUST grant the scopes read, media and control per client, and configuration switches MUST override scopes. Arm Home and Arm Away are exceptions to the control-scope requirement: any valid signed-in MCP connection is eligible to arm an owned household. All callers remain subject to the Away to Home confirmation in FR-023. This grants no other control capability. Defaults: control for the chosen chat and coding agents; read-only for the local desktop relay; read and media for cloud-hosted agents acting under their own identity.
 - **FR-031**: The owner MUST be able to revoke one client or all clients at once.
 - **FR-032**: The Ring login token, push credentials and the home part's key MUST stay only at home, encrypted at rest, and MUST never appear in any reply, log or tool. The home part MUST only connect out. It MUST enroll with its own key pair and a one-time code checked by the owner, and a new enrollment MUST revoke the old one (one home part per Ring account).
 - **FR-033**: The system MUST treat Ring-sourced text (device names, event text) and image content as untrusted data, MUST never act on instructions found in them, and MUST mark them as untrusted in its tool descriptions and schemas.
@@ -258,7 +300,7 @@ Ring sharing grants the account read access. For each household the user can sel
 - **FR-043**: The system MUST alert the owner out of band, by email and SMS, when no heartbeat is seen for 10 minutes, the home is offline for more than 10 minutes, the Ring session is lost, the audit chain does not match, or the audit's write-once copy is more than 1 hour behind. These out-of-band alerts apply to hybrid mode; all-in-one mode has no outside watcher (FR-045).
 - **FR-044**: The system MUST guarantee a single active instance per Ring account. An instance that cannot hold the guarantee MUST NOT control anything.
 - **FR-045**: The same product MUST run in two modes: hybrid (a cloud part that serves agents, plus a home part that alone talks to Ring) and all-in-one (one machine at home, serving local MCP clients only). Any owner MUST be able to deploy hybrid on their own cloud subscription with the project's infrastructure code and README. In all-in-one mode:
-  - arm and lights MUST be off by default and switched on only in configuration; when on, they use the same prepare and confirm steps as hybrid (FR-023 to FR-025);
+  - arm and lights MUST be off by default and switched on only in configuration; when on, they use the applicable control authorization steps in FR-023 (FR-023 to FR-025);
   - disarm MUST never be offered;
   - the admin page MUST be served on localhost only and opened with a one-time link printed at startup, and risky admin actions MUST need a typed confirmation;
   - the out-of-band alerts (FR-043) and the audit's write-once copy (FR-035) are not provided, because the home machine cannot report its own outage and there is no cloud store.
@@ -302,8 +344,8 @@ Ring sharing grants the account read access. For each household the user can sel
 - **Cursor**: an agent's position in a location's event log. It never skips and has an epoch, so sequence numbers are never reused.
 - **Push filter**: per client, which sensors and priorities are pushed beyond the defaults.
 - **Media item**: a frame or clip, with its source, capture time, age, camera and retention expiry.
-- **Action plan and confirmation**: what a control action will do, plus a one-time confirmation bound to the user, the client and the plan, valid for 2 minutes.
-- **Command**: one execution of a confirmed action, with a command id and an outcome (done, not done, unknown).
+- **Action plan and confirmation**: what a control action will do and, for individually confirmed actions, a one-time confirmation bound to the user, the client and the plan, valid for 2 minutes.
+- **Command**: one execution of an authorized action, with a command id and an outcome (done, not done, unknown).
 - **Audit entry**: one control, confirmation, media access, security event or configuration change, linked in a tamper-evident chain.
 - **Agent client and grant**: an MCP client allowed to connect, with its scopes, rate limits and revocation state.
 - **Home part enrollment**: the trusted home part's identity, one per Ring account.
@@ -317,7 +359,7 @@ Ring sharing grants the account read access. For each household the user can sel
 - **SC-001**: A HIGH event reaches every connected agent within 10 seconds of the device triggering (the acceptance ceiling). The goal is 5 seconds at the 95th percentile, measured in a pilot log. A MEDIUM event reaches agents within 30 seconds. The bridge's own processing takes at most 0.5 seconds at the 95th percentile, checked automatically on every change.
 - **SC-002**: No HIGH event is lost. In a kill-and-restart test and across a dropped home link, 100% of events are readable from the agent's cursor, with none skipped and no repeats beyond the same event id.
 - **SC-003**: The bridge runs at least 7 consecutive days with no manual Ring re-login, recorded in a pilot journal.
-- **SC-004**: 0 high-risk actions run without a valid human confirmation. 100% of attempts with a missing, expired, reused or foreign confirmation are refused, and every disarm attempt is refused while disarm is off.
+- **SC-004**: 0 Disarm or camera-light actions run without valid individual approval. Every arming command requires valid individual confirmation or valid authorization for automatic arming. For actions requiring individual confirmation, 100% of attempts with a missing, expired, reused or foreign confirmation are refused, and every Disarm attempt is refused while Disarm is off or when the request lacks a correct bridge PIN.
 - **SC-005**: A lost Ring connection is shown as stale within 2 minutes, and agents receive a HIGH health event.
 - **SC-006**: The default overview and device-list replies for a home of about 100 devices stay within about 8,000 tokens.
 - **SC-007**: A new open-source user goes from clone to their first event in an MCP client within 15 minutes, in all-in-one mode.

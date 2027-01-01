@@ -1,4 +1,7 @@
-import type { DirectRead } from "../../../connector/clients/core-link/messages/index.ts";
+import {
+  SERVICE_STILL_CAPABLE,
+  type DirectRead,
+} from "../../../connector/clients/core-link/messages/index.ts";
 import { randomUUID } from "node:crypto";
 import type {
   LinkConnection,
@@ -23,10 +26,24 @@ interface Incoming {
   item?: { bytes: Buffer; capturedAt: number };
 }
 
+/** Named one by one: an older home drops a request with a field it does not know. */
+function mediaFields(key: Parameters<EventMediaSource>[0]) {
+  const { householdId, cameraId, eventId, kind, hasSound, variant } = key;
+  return {
+    householdId,
+    cameraId,
+    eventId,
+    kind,
+    hasSound,
+    ...(variant && { variant }),
+  };
+}
+
 /** Frames are admitted only after the session proves its key. No partial buffer leaves this session. */
 export class MediaTransfer {
   directCapable = false;
   capable = false;
+  serviceStillCapable = false;
   private incoming: Incoming | undefined;
   private readonly link: LinkConnection;
   constructor(link: LinkConnection) {
@@ -34,6 +51,7 @@ export class MediaTransfer {
     link.onClose(() => {
       this.directCapable = false;
       this.capable = false;
+      this.serviceStillCapable = false;
       this.fail();
     });
   }
@@ -64,7 +82,10 @@ export class MediaTransfer {
     try {
       void this.link.send({
         type: "read" in key ? "direct_read" : "media_request",
-        body: { requestId: id, ...key },
+        body:
+          "read" in key
+            ? { requestId: id, read: key.read }
+            : { requestId: id, ...mediaFields(key) },
       });
       return await wait.promise;
     } finally {
@@ -84,6 +105,10 @@ export class MediaTransfer {
   receive(frame: LinkFrame): boolean {
     if (frame.kind === "message" && frame.type === "direct_capable") {
       this.directCapable = mediaCapable.safeParse(frame.body).success;
+      return true;
+    }
+    if (frame.kind === "message" && frame.type === SERVICE_STILL_CAPABLE) {
+      this.serviceStillCapable = mediaCapable.safeParse(frame.body).success;
       return true;
     }
     if (frame.type === "media_capable" && frame.kind === "message") {

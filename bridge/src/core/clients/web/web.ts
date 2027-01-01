@@ -38,6 +38,7 @@ import type {
   InquiryManager,
   OwnerHealth,
 } from "../../managers/inquiry/index.ts";
+import type { Control } from "../../managers/control/index.ts";
 import { AdminSignIns } from "./admin-sign-ins.ts";
 import {
   cameraAnchor,
@@ -50,7 +51,7 @@ import {
   MediaDenied,
   MediaSettingsUnavailable,
 } from "../../managers/media/index.ts";
-import type { Section } from "./admin-sign-ins.ts";
+import type { AdminSignIn, Section } from "./admin-sign-ins.ts";
 import {
   clearCookie,
   readCookie,
@@ -60,11 +61,14 @@ import {
 } from "./cookies.ts";
 import { healthPanel, timeIn, UNREADABLE_PANEL } from "./health-panel.ts";
 import type { HealthPanel } from "./health-panel.ts";
+import { connectionCards, historyPage } from "./connection-pages.ts";
 import { OwnerSessions } from "./owner-sessions.ts";
 import type { Notice, OwnerSession } from "./owner-sessions.ts";
 import { pageScript } from "./page-script.ts";
 import {
   adminPage,
+  armConfirmationPage,
+  disarmSettings,
   CONFIRMATION_MAX_LENGTH,
   MEDIA_DELETE_CONFIRMATION,
   healthSection,
@@ -120,6 +124,8 @@ const TIME_ZONE_MAX_LENGTH = 64;
 const TIME_ZONE_CHOICES: readonly string[] = Intl.supportedValuesOf("timeZone");
 /** The largest form body taken [P]: the forms hold a few short fields. */
 const FORM_BODY_LIMIT_BYTES = 4 * 1024;
+// A camera row can include the URL of each approved receiving service.
+const CAMERA_FORM_BODY_LIMIT_BYTES = 256 * 1024;
 
 const HTTP_SEE_OTHER = 303;
 const HTTP_UNAUTHORIZED = 401;
@@ -184,11 +190,28 @@ export interface WebSettings {
 
 /** What Web is wired with. */
 export interface WebDependencies {
+  readonly control?: Pick<Control, "ownerRequest" | "decide"> & {
+    readonly disarm?: Control["disarm"];
+    readonly disarmCapable?: boolean;
+    readonly armCapable?: boolean;
+    readonly lightCapable?: boolean;
+  };
+  readonly households?: (s: AbortSignal) => Promise<
+    readonly {
+      location_id: string;
+      name: string;
+      ownership: string;
+      alarm_mode?: string;
+      as_of?: number;
+    }[]
+  >;
   readonly admin: Pick<
     AdminManager,
     "pendingEnrollment" | "approveEnrollment" | "setLocationTimeZone"
   > &
-    Partial<Pick<AdminManager, "deleteCachedMedia">>;
+    Partial<
+      Pick<AdminManager, "deleteCachedMedia" | "connections" | "manageAccess">
+    > & { readonly activity?: AdminManager["activity"] };
   readonly inquiry: Pick<InquiryManager, "getOwnerHealth">;
   readonly ownerSignIn: OwnerSignIn;
   readonly media?: CameraAdmin;
@@ -252,14 +275,19 @@ export class Web {
       const id = context.req.param("id");
       if (!this.#dependencies.playClip || !PLAYBACK_ID.test(id))
         return context.notFound();
-      if (!this.#session(context)) return this.#startSignIn(context, id);
+      if (!this.#session(context))
+        return this.#startSignIn(context, { playbackId: id });
       return this.#dependencies.playClip(id, context.req.raw);
     });
+    app.get("/admin/confirm/:id", (context) => this.#armPage(context));
     app.get(ADMIN_PATH, (context) => this.#page(context));
     app.get(ADMIN_PATHS.signIn, (context) => this.#startSignIn(context));
     app.get(SIGN_IN_RETURN_PATH, (context) => this.#finishSignIn(context));
     app.get(HEALTH_PATH, (context) => this.#health(context));
     for (const path of [
+      "/admin/confirm/:id",
+      "/admin/disarm",
+      "/admin/connections",
       ADMIN_PATHS.approve,
       ADMIN_PATHS.timeZone,
       ADMIN_PATHS.signOut,
@@ -271,7 +299,10 @@ export class Web {
       app.use(
         path,
         bodyLimit({
-          maxSize: FORM_BODY_LIMIT_BYTES,
+          maxSize:
+            path === MEDIA_SETTINGS
+              ? CAMERA_FORM_BODY_LIMIT_BYTES
+              : FORM_BODY_LIMIT_BYTES,
           onError: (context) =>
             this.#refuse(context, "This form is too large.", {
               status: HTTP_PAYLOAD_TOO_LARGE,
@@ -280,6 +311,11 @@ export class Web {
         }),
       );
     }
+    app.post("/admin/connections", (context) =>
+      this.#manageConnection(context),
+    );
+    app.post("/admin/disarm", (context) => this.#manageDisarm(context));
+    app.post("/admin/confirm/:id", (context) => this.#armDecision(context));
     app.post(DELETE_MEDIA, (context) => this.#deleteMedia(context));
     app.post("/admin/event-rule", (context) => this.#eventRule(context));
     app.post(MEDIA_SETTINGS, (context) => this.#cameraChange(context));
@@ -506,6 +542,185 @@ export class Web {
       HTTP_SEE_OTHER,
     );
   }
+  async #manageConnection(context: WebContext) {
+    const checked = await this.#sessionForm(
+      context,
+      SESSION_FORM.extend({
+        operation: z.enum(["control", "service", "revoke", "all"]),
+        client: z.string().max(400),
+        confirmation: z.string().max(16),
+        enabled: z.literal("yes").optional(),
+      }).strict(),
+    );
+    if (checked instanceof Response) return checked;
+    const { form, session } = checked;
+    const phrase = {
+      control: "SAVE",
+      service: "SAVE",
+      revoke: "REVOKE",
+      all: "REVOKE ALL",
+    }[form.operation];
+    const isRevocation =
+      form.operation === "revoke" || form.operation === "all";
+    if (
+      !session.subject ||
+      !this.#fresh(session) ||
+      !this.#dependencies.serving() ||
+      form.confirmation !== phrase ||
+      (form.operation === "all") !== (form.client === "") ||
+      (isRevocation && form.enabled !== undefined)
+    )
+      return this.#refuse(
+        context,
+        "Sign in again and type the security confirmation exactly.",
+      );
+    const change =
+      form.operation === "all"
+        ? { kind: "all" as const }
+        : form.operation === "revoke"
+          ? { kind: "revoke" as const, client: form.client }
+          : {
+              kind: form.operation,
+              client: form.client,
+              enabled: form.enabled === "yes",
+            };
+    if (
+      !(await this.#dependencies.admin.manageAccess?.(
+        change,
+        AbortSignal.timeout(MANAGER_TIMEOUT_MS),
+      ))
+    )
+      return this.#refuse(
+        context,
+        "The connection or permission is unavailable. Refresh before retrying.",
+      );
+    return context.redirect(ADMIN_PATH + "#connections", HTTP_SEE_OTHER);
+  }
+  async #activity(context: WebContext) {
+    const read = this.#dependencies.admin.activity;
+    if (!read) return undefined;
+    const filter = z
+      .object({
+        client: z.string().max(400).default(""),
+        category: z
+          .enum(["commands", "audit-90d", "audit-1y"])
+          .default("commands"),
+        outcome: z
+          .string()
+          .regex(/^[a-z_]{0,64}$/)
+          .default(""),
+        at: z.coerce.number().int().nonnegative().optional(),
+        id: z
+          .union([z.uuid(), z.string().regex(/^[1-9][0-9]{0,14}$/)])
+          .optional(),
+      })
+      .safeParse(context.req.query());
+    if (!filter.success) return undefined;
+    const { client, outcome, at, id, category } = filter.data;
+    if (id && (category === "commands") !== id.includes("-")) return undefined;
+    const page = await read(
+      {
+        client,
+        category,
+        outcome,
+        ...(at !== undefined && id && { before: { id, at } }),
+      },
+      AbortSignal.timeout(MANAGER_TIMEOUT_MS),
+    );
+    return historyPage(page, client, outcome, !!id, category);
+  }
+  async #connections(session: OwnerSession) {
+    const { admin, control } = this.#dependencies;
+    if (!session.subject || !admin.connections) return undefined;
+    const signal = AbortSignal.timeout(MANAGER_TIMEOUT_MS);
+    const list = await admin.connections(signal);
+    const status = await control?.disarm?.status(session.subject, signal);
+    const eligible = !!(
+      status?.enabled.length &&
+      status.lockedUntil <= this.#dependencies.clock.now() &&
+      control?.disarmCapable
+    );
+    return connectionCards(
+      list,
+      session.formToken,
+      this.#fresh(session),
+      control?.armCapable === true,
+      control?.lightCapable === true,
+      eligible,
+    );
+  }
+  async #manageDisarm(context: WebContext) {
+    const checked = await this.#sessionForm(
+      context,
+      SESSION_FORM.extend({
+        operation: z.enum(["pin", "enable", "disable"]),
+        confirmation: z.string().max(12),
+        home: z.string().min(1).max(400).optional(),
+        pin: z
+          .string()
+          .regex(/^\d{6,8}$/)
+          .optional(),
+        repeat: z.string().max(8).optional(),
+      }).strict(),
+    );
+    if (checked instanceof Response) return checked;
+    const { session, form } = checked;
+    const { control, households } = this.#dependencies;
+    const policy = control?.disarm;
+    const owner = session.subject;
+    if (
+      !owner ||
+      !policy ||
+      !households ||
+      !this.#fresh(session) ||
+      !this.#dependencies.serving() ||
+      form.confirmation !== form.operation.toUpperCase()
+    )
+      return this.#refuse(
+        context,
+        "Sign in again and type the confirmation exactly.",
+      );
+    const signal = AbortSignal.timeout(MANAGER_TIMEOUT_MS);
+    if (form.operation === "pin") {
+      if (
+        !form.pin ||
+        form.repeat !== form.pin ||
+        !(await policy.setPin(owner, form.pin, signal))
+      )
+        return this.#refuse(context, "PIN was not saved. Check both entries.");
+    } else {
+      const home = form.home;
+      const enable = form.operation === "enable";
+      if (
+        !home ||
+        (enable &&
+          (!control.disarmCapable ||
+            !(await households(signal)).some(
+              (h) => h.location_id === home && h.ownership === "owned",
+            ))) ||
+        !(await policy.setEnabled(owner, home, enable, signal))
+      )
+        return this.#refuse(
+          context,
+          "This change is unavailable. Check the household, connector and PIN setup.",
+        );
+    }
+    return context.redirect(ADMIN_PATH + "#disarm", HTTP_SEE_OTHER);
+  }
+  async #disarmSettings(session: OwnerSession) {
+    const { control, households } = this.#dependencies;
+    if (!session.subject || !control?.disarm || !households) return undefined;
+    const signal = AbortSignal.timeout(MANAGER_TIMEOUT_MS);
+    const status = await control.disarm.status(session.subject, signal);
+    return disarmSettings({
+      ...status,
+      locked: status.lockedUntil > this.#dependencies.clock.now(),
+      homes: await households(signal),
+      token: session.formToken,
+      capable: control.disarmCapable === true,
+      fresh: this.#fresh(session),
+    });
+  }
   async #page(context: WebContext): Promise<Response> {
     const theme = themeOf(context);
     const session = this.#session(context);
@@ -530,6 +745,9 @@ export class Web {
         theme,
         formToken: session.formToken,
         health: panel,
+        disarm: await this.#disarmSettings(session).catch(() => undefined),
+        connections: await this.#connections(session).catch(() => undefined),
+        activity: await this.#activity(context).catch(() => undefined),
         enroll,
         timeZone: zonePanel,
         ...(this.#dependencies.media && {
@@ -559,9 +777,96 @@ export class Web {
     return context.html(healthSection(panel, ADMIN_PATHS));
   }
 
+  async #armPage(context: WebContext) {
+    const id = context.req.param("id");
+    const control = this.#dependencies.control;
+    if (!id || !PLAYBACK_ID.test(id) || !control) return context.notFound();
+    const session = this.#session(context);
+    if (session?.armDecision?.id !== id || !this.#fresh(session))
+      return this.#startSignIn(context, { armRequestId: id });
+    const target = await control.ownerRequest(
+      id,
+      session.armDecision.subject,
+      context.req.raw.signal,
+    );
+    if (!target)
+      return context.text("This request is unavailable or has expired.", 410);
+    return context.html(
+      armConfirmationPage({
+        paths: ADMIN_PATHS,
+        theme: themeOf(context),
+        formToken: session.formToken,
+        disarm: target.disarm === true,
+        client: target.client,
+        expiresAt: target.expiresAt,
+        remainingMs: Math.max(
+          0,
+          target.expiresAt - this.#dependencies.clock.now(),
+        ),
+        home: target.home,
+        name: target.name,
+      }),
+    );
+  }
+  async #armDecision(context: WebContext) {
+    const checked = await this.#sessionForm(
+      context,
+      SESSION_FORM.extend({
+        decision: z.enum(["approve", "decline"]),
+        pin: z.string().max(64).optional(),
+      }),
+    );
+    if (checked instanceof Response) return checked;
+    const id = context.req.param("id");
+    const bound = checked.session.armDecision;
+    if (
+      !id ||
+      bound?.id !== id ||
+      !this.#fresh(checked.session) ||
+      !this.#dependencies.serving()
+    )
+      return this.#refuse(
+        context,
+        "Sign in again from the link for this request.",
+      );
+    const approved = checked.form.decision === "approve";
+    const saved = await this.#dependencies.control?.decide(
+      id,
+      bound.subject,
+      approved,
+      context.req.raw.signal,
+      checked.form.pin,
+    );
+    if (saved === "invalid_pin")
+      return context.text(
+        "Enter your bridge PIN on the approval page. No attempt was counted.",
+        400,
+      );
+    if (saved === "busy")
+      return context.text(
+        "Another PIN operation is in progress. Refresh the approval page to check the request before retrying.",
+        409,
+      );
+    if (typeof saved === "object")
+      return context.text(
+        saved.remaining === 0
+          ? "Disarm is locked for 15 minutes."
+          : "Incorrect PIN. Attempts remaining: " +
+              String(saved.remaining) +
+              ". Return to the approval page to retry.",
+        403,
+      );
+    if (saved !== true)
+      return context.text("This request is unavailable or has expired.", 410);
+    return context.text(
+      approved
+        ? "Approved. Return to your agent to finish this request."
+        : "Declined. This request is closed.",
+    );
+  }
   async #startSignIn(
     context: WebContext,
-    playbackId?: string,
+    target?: Pick<AdminSignIn, "playbackId" | "armRequestId">,
   ): Promise<Response> {
     const section = context.req.query("then");
     const then: Section =
@@ -585,7 +890,7 @@ export class Web {
     this.#signIns.add({
       pending: redirect.pending,
       binding: sha256(binding),
-      ...(playbackId && { playbackId }),
+      ...target,
       then,
     });
     context.header(
@@ -638,7 +943,13 @@ export class Web {
       this.#logger.warn("web_sign_in_refused", { error_code: problem });
       return toSignInPage(context, problem);
     }
-    const session = this.#sessions.open(owner.authenticatedAt);
+    const session = this.#sessions.open(
+      owner.authenticatedAt,
+      signIn.armRequestId
+        ? { id: signIn.armRequestId, subject: owner.subject }
+        : undefined,
+      owner.subject,
+    );
     this.#logger.info("web_owner_signed_in");
     context.header(
       "set-cookie",
@@ -648,6 +959,11 @@ export class Web {
       }),
       { append: true },
     );
+    if (signIn.armRequestId)
+      return context.redirect(
+        "/admin/confirm/" + signIn.armRequestId,
+        HTTP_SEE_OTHER,
+      );
     return context.redirect(
       signIn.playbackId
         ? "/admin/play/" + signIn.playbackId

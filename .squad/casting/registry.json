@@ -2,33 +2,33 @@
   "agents": {
     "spec-steward": {
       "role": "Spec Steward",
+      "status": "baseline",
       "name": "Spec Steward",
-      "charter": ".squad/agents/spec-steward/charter.md",
-      "status": "baseline"
+      "charter": ".squad/agents/spec-steward/charter.md"
     },
     "planner": {
       "role": "Planner",
+      "status": "baseline",
       "name": "Planner",
-      "charter": ".squad/agents/planner/charter.md",
-      "status": "baseline"
+      "charter": ".squad/agents/planner/charter.md"
     },
     "implementer": {
       "role": "Implementer",
+      "status": "baseline",
       "name": "Implementer",
-      "charter": ".squad/agents/implementer/charter.md",
-      "status": "baseline"
+      "charter": ".squad/agents/implementer/charter.md"
     },
     "reviewer": {
       "role": "Reviewer",
+      "status": "baseline",
       "name": "Reviewer",
-      "charter": ".squad/agents/reviewer/charter.md",
-      "status": "baseline"
+      "charter": ".squad/agents/reviewer/charter.md"
     },
     "retro-facilitator": {
       "role": "Retro Facilitator",
+      "status": "baseline",
       "name": "Retro Facilitator",
-      "charter": ".squad/agents/retro-facilitator/charter.md",
-      "status": "baseline"
+      "charter": ".squad/agents/retro-facilitator/charter.md"
     }
   }
 }

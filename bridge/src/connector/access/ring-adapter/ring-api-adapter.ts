@@ -34,13 +34,16 @@ import type { Cancel, Clock } from "../../../utilities/clock/index.ts";
 import type { Logger } from "../../../utilities/logging/index.ts";
 import { Secret } from "../../../utilities/security/index.ts";
 import { AlarmDevices } from "./alarm-devices.ts";
+import { armPanel } from "./arm-panel.ts";
 import { HubSessions } from "./hub-sessions.ts";
 import { RING_CALL_LIMITS } from "./call-limits.ts";
-import type { RingCallGate } from "./call-limits.ts";
+import type { RingCallGate, RingCallPriority } from "./call-limits.ts";
+import { HistoryProgress } from "./history-progress.ts";
 import { RingAdapterError } from "./ring-adapter-error.ts";
 import type {
   RingClient,
   RingClientCamera,
+  RingClientCameraEvents,
   RingClientDevice,
   RingClientDeviceData,
   RingClientLocation,
@@ -59,6 +62,9 @@ import type {
   RingDevice,
   RingLocation,
   RingHistoryEntry,
+  CameraHousehold,
+  HistoryStart,
+  WantedHistory,
   RingHistoryPort,
   RingHistoryRead,
   RingPort,
@@ -96,6 +102,11 @@ const SECURITY_PANEL = "security-panel";
 /** How many history events one page asks for, and how many pages one camera is read for. */
 const HISTORY_PAGE_SIZE = 50;
 const HISTORY_MAX_PAGES = 20;
+/**
+ * An empty page can have a next one with an event. Ring does not say how a quiet camera's history
+ * ends, so this many empty pages in a row count as the end [P].
+ */
+const EMPTY_PAGES_AT_END = 3;
 /** A read the library answers from its own memory: `#call`'s `reachesRing` set to false. */
 const FROM_MEMORY = false;
 /** A room list's answer, or its absence, says nothing about Ring: `reachesRing` set to false. */
@@ -105,6 +116,12 @@ const NO_ROOM_LIST = Symbol("no room list");
 const NO_ANSWER = "Ring did not answer in time.";
 const EARLIER_CALL_RUNNING =
   "Ring has not yet answered an earlier call, so no new call was made.";
+
+/** One camera's history, and whether its place may move although something may be missing. */
+interface CameraPagesRead extends RingHistoryRead {
+  readonly canMoveOn: boolean;
+  readonly failure?: RingAdapterError;
+}
 
 /** What the adapter needs; the Host's connector wiring builds it. */
 export interface RingApiAdapterOptions {
@@ -489,6 +506,7 @@ export class RingApiAdapter implements RingPort, RingPushPort, RingHistoryPort {
     signal: AbortSignal,
     work: () => Promise<T>,
     reachesRing = true,
+    priority: RingCallPriority = "normal",
   ): Promise<T> {
     if (this.#lost) {
       throw sessionLost();
@@ -497,7 +515,7 @@ export class RingApiAdapter implements RingPort, RingPushPort, RingHistoryPort {
       const value = await this.#gate.call(
         signal,
         () => this.#attempt(signal, work),
-        reachesRing,
+        { reachesRing, priority },
       );
       if (reachesRing) {
         this.#callSucceeded();
@@ -776,8 +794,8 @@ export class RingApiAdapter implements RingPort, RingPushPort, RingHistoryPort {
   /**
    * The owned cameras' history newer than `sinceMs`, newest first (T053). Each page is one call
    * through the gate, so history never reaches Ring faster than the other reads. A camera's
-   * history ends at the first event not newer than `sinceMs`; a camera that still has newer events
-   * after `maxPages` pages makes the read `truncated`. An event with no usable id or time is left
+   * history ends with the page that reaches `sinceMs`, if that page runs from new to old; a camera
+   * that still has newer events after `maxPages` pages makes the read `truncated`. An event with no usable id or time is left
    * out.
    */
   async directCamera(home: string, id: string, signal: AbortSignal) {
@@ -791,6 +809,130 @@ export class RingApiAdapter implements RingPort, RingPushPort, RingHistoryPort {
   }
   directCall<T>(signal: AbortSignal, work: () => Promise<T>) {
     return this.#call(signal, work);
+  }
+
+  // Validate the target inside the shared gate: reads, backoff and an earlier pending call
+  // can consume the deadline or change the source after Execute's initial checks.
+  async #controlWrite(
+    signal: AbortSignal,
+    deadline: number,
+    select: () => ((bounded: AbortSignal) => Promise<boolean>) | undefined,
+  ) {
+    const attempt = { started: false };
+    try {
+      return await this.#call(
+        signal,
+        async () => {
+          const remaining = deadline - this.#clock.now();
+          if (
+            remaining <= 0 ||
+            signal.aborted ||
+            this.#closing.signal.aborted ||
+            this.#status !== "ok"
+          )
+            return false;
+          const write = select();
+          if (!write) return false;
+          const bounded = AbortSignal.any([
+            signal,
+            this.#closing.signal,
+            AbortSignal.timeout(Math.min(remaining, this.#timeoutMs)),
+          ]);
+          attempt.started = true;
+          return write(bounded);
+        },
+        false,
+      );
+    } catch (error) {
+      if (
+        !attempt.started ||
+        (error instanceof RingAdapterError && error.httpStatus === 429)
+      )
+        return false;
+      throw error;
+    }
+  }
+
+  arm(
+    home: string,
+    destination: "home" | "away" | "disarmed",
+    signal: AbortSignal,
+    source: NonNullable<RingLocation["alarm_mode"]>,
+    deadline: number,
+  ) {
+    return this.#controlWrite(signal, deadline, () => {
+      const location = this.#locations.get(home);
+      const panel = location?.securityPanel;
+      if (
+        !location ||
+        !panel ||
+        !this.#owns(location) ||
+        !location.hasAlarmBaseStation ||
+        location.onConnected.value !== true ||
+        !location.receivedAssetDeviceLists?.includes(panel.assetId) ||
+        location.offlineAssets?.includes(panel.assetId) !== false ||
+        alarmModeOf(panel.data.mode) !== source
+      )
+        return;
+      const listed = this.#alarmDevices.get(home)?.listed();
+      if (
+        !listed?.includes(panel) ||
+        (destination !== "disarmed" &&
+          listed.some((device) => {
+            const entry = deviceEntry(device.data, home);
+            return (
+              entry?.type === "contact" &&
+              (!entry.online || entry.state.open !== false)
+            );
+          }))
+      )
+        return;
+      return async (bounded) => {
+        await armPanel(
+          panel,
+          destination === "disarmed"
+            ? "none"
+            : destination === "home"
+              ? "some"
+              : "all",
+          bounded,
+        );
+        return true;
+      };
+    });
+  }
+
+  async setCameraLight(
+    home: string,
+    device: string,
+    on: boolean,
+    signal: AbortSignal,
+    deadline = this.#clock.now() + this.#timeoutMs,
+  ) {
+    const location = this.#locations.get(home);
+    if (!location || !this.#owns(location) || !this.#client.prepareLightWrite)
+      return false;
+    const prepare = this.#client.prepareLightWrite.bind(this.#client);
+    let camera: RingClientCamera | undefined;
+    let write: Awaited<ReturnType<typeof prepare>>;
+    try {
+      camera = await this.directCamera(home, device, signal);
+      if (!camera?.hasLight || camera.isOffline) return false;
+      write = await this.#call(signal, prepare, FROM_MEMORY);
+    } catch {
+      return false;
+    }
+    // After dispatch, a lost reply must reach Execute as an unknown outcome.
+    return this.#controlWrite(signal, deadline, () => {
+      if (
+        !this.#owns(location) ||
+        camera.isOffline ||
+        !camera.hasLight ||
+        camera.data?.led_status !== (on ? "off" : "on")
+      )
+        return;
+      return (bounded) => write(camera.id, on, bounded);
+    });
   }
   async cameraHistoryPage(
     home: string,
@@ -820,76 +962,104 @@ export class RingApiAdapter implements RingPort, RingPushPort, RingHistoryPort {
     return this.#call(signal, () => history({ limit: 100, offset }));
   }
   async cameraHistory(
-    sinceMs: number | ((cameraId: string) => number),
+    sinceMs: number | HistoryStart,
     signal: AbortSignal,
     options: { readonly maxPages?: number } = {},
   ): ReturnType<RingHistoryPort["cameraHistory"]> {
     const completeCameras: string[] = [];
+    const incompleteCameras: string[] = [];
     if (this.#locations.size === 0) {
       await this.locations(signal);
     }
     const maxPages = options.maxPages ?? HISTORY_MAX_PAGES;
     const entries: RingHistoryEntry[] = [];
-    let truncated = false;
+    const failures: RingAdapterError[] = [];
     for (const location of this.#locations.values()) {
       for (const camera of location.cameras) {
         if (!this.#cameraEnabled(location, camera)) continue;
+        const household: CameraHousehold = {
+          location_id: location.id,
+          ...(!this.#owns(location) && { ownership: "shared" }),
+        };
         const found = await this.#cameraPages(
           camera,
           location.id,
-          typeof sinceMs === "number" ? sinceMs : sinceMs(String(camera.id)),
+          typeof sinceMs === "number"
+            ? { from: sinceMs, needed: sinceMs }
+            : sinceMs(String(camera.id), household),
           maxPages,
           signal,
         );
         entries.push(
-          ...(this.#owns(location)
-            ? found.entries
-            : found.entries.map((entry) => ({
-                ...entry,
-                ownership: "shared" as const,
-              }))),
+          ...found.entries.map((entry) => ({ ...entry, ...household })),
         );
-        if (!found.truncated) completeCameras.push(String(camera.id));
-        truncated ||= found.truncated;
+        if (found.canMoveOn) completeCameras.push(String(camera.id));
+        if (found.truncated) incompleteCameras.push(String(camera.id));
+        if (found.failure) failures.push(found.failure);
       }
     }
+    // One camera's failure keeps what the others gave. When none gave anything, Ring is the cause.
+    const [failure] = failures;
+    const isAllFailed = failures.length === incompleteCameras.length;
+    if (failure && isAllFailed && !completeCameras.length && !entries.length)
+      throw failure;
+    const truncated = incompleteCameras.length > 0;
     entries.sort((a, b) => b.occurred_at - a.occurred_at);
-    return { entries, truncated, completeCameras };
+    return { entries, truncated, completeCameras, incompleteCameras };
   }
 
   async #cameraPages(
     camera: RingClientCamera,
     locationId: string,
-    sinceMs: number,
+    wanted: WantedHistory,
     maxPages: number,
     signal: AbortSignal,
-  ): Promise<RingHistoryRead> {
-    const entries: RingHistoryEntry[] = [];
+  ): Promise<CameraPagesRead> {
+    const progress = new HistoryProgress(wanted);
+    const { entries } = progress;
+    const endOf = (isAtEnd: boolean) => ({
+      entries,
+      canMoveOn: isAtEnd || progress.canMoveOn,
+      truncated: !(isAtEnd || progress.hasNeeded) || progress.isUnreadable,
+    });
     let key: string | undefined;
+    let emptyPages = 0;
     for (let page = 0; page < maxPages; page += 1) {
-      const answer = await this.#call(signal, () =>
-        camera.getEvents({
-          limit: HISTORY_PAGE_SIZE,
-          ...(key === undefined ? {} : { pagination_key: key }),
-        }),
+      const pageKey = key;
+      let answer: RingClientCameraEvents;
+      try {
+        answer = await this.#call(
+          signal,
+          () =>
+            camera.getEvents({
+              limit: HISTORY_PAGE_SIZE,
+              ...(pageKey === undefined ? {} : { pagination_key: pageKey }),
+            }),
+          true,
+          "background",
+        );
+      } catch (error) {
+        signal.throwIfAborted();
+        if (!(error instanceof RingAdapterError)) throw error;
+        this.#logger.warn("ring_camera_history_not_read", {
+          device_id: String(camera.id),
+          error_code: error.kind,
+        });
+        const read = endOf(false);
+        return progress.hasNeeded ? read : { ...read, failure: error };
+      }
+      const isDone = progress.addPage(
+        answer.events.map((event) => historyEntry(event, camera, locationId)),
       );
-      let reached = answer.events.length === 0;
-      for (const event of answer.events) {
-        const entry = historyEntry(event, camera, locationId);
-        if (entry !== undefined && entry.occurred_at <= sinceMs) {
-          reached = true;
-          break;
-        }
-        if (entry !== undefined) {
-          entries.push(entry);
-        }
-      }
       key = answer.meta?.pagination_key;
-      if (reached || key === undefined || key === "") {
-        return { entries, truncated: false };
-      }
+      const isEmpty = answer.events.length === 0;
+      emptyPages = isEmpty ? emptyPages + 1 : 0;
+      const isAtEnd =
+        !key ||
+        (isEmpty && (key === pageKey || emptyPages === EMPTY_PAGES_AT_END));
+      if (isDone || isAtEnd) return endOf(true);
     }
-    return { entries, truncated: true };
+    return endOf(false);
   }
 
   #cameraEnabled(

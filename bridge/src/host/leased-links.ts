@@ -7,6 +7,8 @@
 //   When it is lost, Connector Link closes every link (`core_stopping`) and finishes their last
 //   steps, then Event stops. Connector Link's stop is final, hence a new pair for each term. A new
 //   term starts only once the last one has ended.
+// - **Before a term**: `prepareTerm` runs first, and a failure is tried again at the next check.
+//   Until it succeeds, the instance serves no link.
 // - **The write point**: Event's intake also checks the lease on each message, so between the hold
 //   ending and the next check (at most `LEASE_CHECK_MS`) nothing is written. The refused message
 //   stays unacked, and the home sends it again.
@@ -41,10 +43,17 @@ export interface LeasedLinksOptions {
   readonly lease: Pick<Lease, "held">;
   readonly clock: Clock;
   readonly logger: Logger;
+  /** Finishes what a term needs from the database before its first event. It may run again. */
+  readonly prepareTerm: (signal: AbortSignal) => Promise<void>;
   /** A new Event manager for a term. */
   readonly newEvent: () => EventManager;
   /** Connector Link's options other than its intake, which the gate supplies. */
   readonly link: Omit<ConnectorLinkOptions, "intake">;
+}
+
+interface Preparation {
+  readonly abort: AbortController;
+  readonly done: Promise<void>;
 }
 
 /** Connector Link and Event, while the lease is held. One per core process. */
@@ -52,6 +61,8 @@ export class LeasedLinks {
   readonly #options: LeasedLinksOptions;
   #term: LinkTerm | undefined;
   #ending: Promise<void> | undefined;
+  #preparing: Preparation | undefined;
+  #preparationFailed = false;
   #watch: Cancel | undefined;
   #stopped = false;
 
@@ -59,6 +70,13 @@ export class LeasedLinks {
     this.#options = options;
   }
 
+  /** The term this instance serves now: a new object for each, and none without the lease. */
+  get currentTerm(): object | undefined {
+    return this.#options.lease.held ? this.#term : undefined;
+  }
+  get activeEvents() {
+    return this.#options.lease.held ? this.#term?.event : undefined;
+  }
   get pairedSession() {
     return this.#options.lease.held
       ? this.#term?.link.currentSession
@@ -104,6 +122,8 @@ export class LeasedLinks {
     this.#watch?.();
     this.#watch = undefined;
     this.#endTerm();
+    this.#preparing?.abort.abort();
+    await this.#preparing?.done;
     await this.#ending;
   }
 
@@ -112,13 +132,43 @@ export class LeasedLinks {
       return;
     }
     const held = this.#options.lease.held;
-    if (held && this.#term === undefined && this.#ending === undefined) {
-      this.#term = this.#newTerm();
-      this.#options.logger.info("core_lease_acquired");
+    if (!held) this.#preparing?.abort.abort();
+    if (
+      held &&
+      this.#term === undefined &&
+      this.#ending === undefined &&
+      this.#preparing === undefined
+    ) {
+      this.#prepare();
     } else if (!held && this.#term !== undefined) {
       this.#options.logger.warn("core_lease_lost");
       this.#endTerm();
     }
+  }
+
+  #prepare(): void {
+    const abort = new AbortController();
+    const done = this.#options
+      .prepareTerm(abort.signal)
+      .then(() => {
+        this.#preparing = undefined;
+        this.#preparationFailed = false;
+        if (abort.signal.aborted || !this.#options.lease.held) return;
+        this.#term = this.#newTerm();
+        this.#options.logger.info("core_lease_acquired");
+      })
+      .catch((error: unknown) => {
+        this.#preparing = undefined;
+        // It is tried again every second. One line for each run of failures is enough.
+        if (abort.signal.aborted || this.#preparationFailed) return;
+        this.#preparationFailed = true;
+        this.#options.logger.error(
+          "core_lease_term_preparation_failed",
+          undefined,
+          error,
+        );
+      });
+    this.#preparing = { abort, done };
   }
 
   #newTerm(): LinkTerm {
@@ -182,6 +232,8 @@ export function leasedIntake(
           ),
         );
   return {
+    controlResult: (result, at, session, signal) =>
+      leased(() => event.controlResult(result, at, session, signal)),
     catchupDone: (marker, session, signal) =>
       leased(() => event.catchupDone(marker, session, signal)),
     homeSessionOpened: (session, signal) =>

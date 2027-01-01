@@ -9,7 +9,7 @@ roles:
   - name: "Spec Steward"
     type: "baseline"
     assigned_to: "unassigned"  # Assign to agent name or human
-    preferred_agent: "codex"
+    preferred_agent: "claude"
     responsibilities: >-
       Maintains spec integrity, detects drift, reconciles deviations.
       Reviews all changes for spec compliance.
@@ -25,7 +25,7 @@ roles:
   - name: "Implementer"
     type: "baseline"
     assigned_to: "unassigned"
-    preferred_agent: "codex"
+    preferred_agent: "claude"
     responsibilities: >-
       Executes tasks from the iteration plan. Implements features,
       writes tests, and produces deliverables per spec.
@@ -33,7 +33,7 @@ roles:
   - name: "Reviewer"
     type: "baseline"
     assigned_to: "unassigned"
-    preferred_agent: "claude"
+    preferred_agent: "codex"
     responsibilities: >-
       Conducts Review/Demo ceremony. Assigns verdicts to tasks.
       Verifies deliverables meet acceptance criteria.

@@ -1,3 +1,9 @@
+import {
+  controlCommand,
+  RESULT_ACK_CAPABILITY,
+  type ExecuteControl,
+} from "./messages/arm-command.ts";
+import { SERVICE_STILL_CAPABLE } from "./messages/media-request.ts";
 import type { DirectHomeRead } from "./home-media.ts";
 // One connection of Core Link (CP-09, T016): from the first message to the link's close.
 //
@@ -61,6 +67,7 @@ export interface CoreLinkIdentity {
 
 /** What one session works with. */
 export interface HomeSessionContext {
+  readonly executeControl?: ExecuteControl | undefined;
   readonly directRead?: DirectHomeRead | undefined;
   readonly mediaSource?: HomeMediaSource | undefined;
   readonly partner?: PartnerHandler | undefined;
@@ -90,6 +97,7 @@ export class HomeSession {
   #phase: Phase;
   readonly #partner: HomePartner | undefined;
   #opened = false;
+  readonly #disconnected = new AbortController();
   readonly #media: HomeMedia | undefined;
   #cancelHandshake: Cancel = () => undefined;
 
@@ -116,6 +124,7 @@ export class HomeSession {
       });
       link.onClose((closed) => {
         this.#cancelHandshake();
+        this.#disconnected.abort();
         this.#media?.close();
         this.#context.slot.clear(link);
         resolve(this.#ended(closed));
@@ -154,6 +163,37 @@ export class HomeSession {
       (this.#media?.receive(frame) || this.#partner?.receive(frame))
     )
       return;
+    if (
+      this.#phase === "open" &&
+      frame.kind === "message" &&
+      frame.type === "cmd" &&
+      this.#context.executeControl
+    ) {
+      const parsed = controlCommand.safeParse(frame.body);
+      if (parsed.success) {
+        const cmd = parsed.data;
+        void this.#context.executeControl
+          .run(cmd, AbortSignal.any([signal, this.#disconnected.signal]))
+          .then(async (outcome) => {
+            if (cmd.ack_result) {
+              await this.#context.ingest.sendDue(signal);
+              return;
+            }
+            await this.#context.link.send({
+              type: "result",
+              body: {
+                command_id: cmd.command_id,
+                outcome,
+                as_of: new Date(this.#context.clock.now()).toISOString(),
+              },
+            });
+          })
+          .catch(() => {
+            this.#context.link.close("core_unavailable");
+          });
+      }
+      return;
+    }
     const message = readCoreMessage(frame);
     if (message === undefined) {
       this.#logger.warn("core_link_message_refused", {
@@ -232,8 +272,14 @@ export class HomeSession {
   }
 
   #sendHello(): void {
+    const { executeControl } = this.#context;
+    // An older core closes the link on a field that it does not know. Only controls, which the
+    // owner turns on, may add one here. Other capabilities follow `hello_ok`.
     const hello: HelloMessage = {
       version: LINK_PROTOCOL_VERSION,
+      ...(executeControl && {
+        control_actions: [...executeControl.actions, RESULT_ACK_CAPABILITY],
+      }),
       key_id: this.#context.keyId,
       connector_version: this.#context.identity.connectorVersion,
       session_id: this.#context.sessionId,
@@ -294,8 +340,10 @@ export class HomeSession {
       void this.#context.link.send({ type: "event_rules_request", body: {} });
     if (this.#context.directRead)
       void this.#context.link.send({ type: "direct_capable", body: {} });
-    if (this.#context.mediaSource)
+    if (this.#context.mediaSource) {
       void this.#context.link.send({ type: "media_capable", body: {} });
+      void this.#context.link.send({ type: SERVICE_STILL_CAPABLE, body: {} });
+    }
     this.#context.slot.put(this.#context.link);
     this.#logger.info("core_link_session_open");
     this.#settle(

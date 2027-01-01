@@ -225,11 +225,17 @@ export function adminPage(view: {
   readonly health: HealthPanel;
   readonly enroll: EnrollPanel;
   readonly timeZone: TimeZonePanel;
+  readonly disarm?: Html | undefined;
+  readonly connections?: Html | undefined;
+  readonly activity?: Html | undefined;
   readonly cameras?: Html;
   readonly mediaDelete?: { readonly action: string; readonly fresh: boolean };
   readonly notice: Notice | undefined;
 }): Html {
   const mediaLinks = html`
+    ${view.connections ? html`<li><a href="${view.paths.page}#connections">Connections</a></li>` : ""}
+    ${view.activity ? html`<li><a href="${view.paths.page}#activity">Control activity</a></li>` : ""}
+    ${view.disarm ? html`<li><a href="${view.paths.page}#disarm">Alarm controls</a></li>` : ""}
     ${view.cameras !== undefined ? html`<li><a href="${view.paths.page}#cameras">Camera permissions</a></li>` : ""}
     ${view.mediaDelete ? html`<li><a href="${view.paths.page}#media-storage">Cached camera media</a></li>` : ""}
   `;
@@ -252,6 +258,7 @@ export function adminPage(view: {
           ${healthSection(view.health, view.paths)}
           ${enrollSection(view.enroll, view.formToken, view.paths)}
           ${timeZoneSection(view.timeZone, view.formToken, view.paths)}
+          ${view.disarm ?? ""} ${view.connections ?? ""} ${view.activity ?? ""}
           ${view.cameras ?? ""}
           ${
             view.mediaDelete
@@ -337,6 +344,178 @@ export function signedOutHealth(paths: PagePaths): Html {
       </p>
     </div>
   </section>`;
+}
+
+/** The bridge PIN applies to the owner. Enabling Disarm is per owned household. */
+export function disarmSettings(view: {
+  token: string;
+  configured: boolean;
+  enabled: readonly string[];
+  locked: boolean;
+  fresh: boolean;
+  capable: boolean;
+  homes: readonly {
+    name: string;
+    ownership: string;
+    location_id: string;
+    alarm_mode?: string;
+    as_of?: number;
+  }[];
+}): Html {
+  const field = (operation: string) =>
+    html`<input type="hidden" name="form_token" value="${view.token}" /><input
+        type="hidden"
+        name="operation"
+        value="${operation}"
+      /><label
+        >Type <strong>${operation.toUpperCase()}</strong> to confirm<input
+          name="confirmation"
+          autocomplete="off"
+          required
+      /></label>`;
+  const title = view.configured ? "Change PIN" : "Set PIN";
+  return html`<section
+    id="disarm"
+    class="card owner-access"
+    aria-labelledby="control-title"
+  >
+    <h2 id="control-title">Alarm controls</h2>
+    <p>
+      Automatic arm requests are available to signed-in connections for owned
+      homes with arming enabled. Disarm requires control access, a supported
+      private confirmation prompt and your bridge PIN every time.
+    </p>
+    ${view.locked ? html`<p role="alert">Disarm locked after five incorrect PINs. Try again after 15 minutes.</p>` : ""}
+    ${!view.fresh ? html`<p><a href="/admin/sign-in">Sign in again</a> to make security changes.</p>` : ""}
+    ${view.homes.map((h) => {
+      const enabled = view.enabled.includes(h.location_id);
+      const owned = h.ownership === "owned";
+      const reason = !owned
+        ? "Shared · Read only"
+        : !view.configured
+          ? "Set your bridge PIN first"
+          : !view.capable
+            ? "Connector offline or Disarm disabled on the connector"
+            : view.locked
+              ? "Temporarily locked"
+              : enabled
+                ? "Enabled for eligible connections"
+                : "Off";
+      return html`<article>
+        <h3>${h.name} · ${owned ? "Owned" : "Shared"}</h3>
+        <p class="hint">
+          <bdi>${h.location_id}</bdi> · Alarm: ${h.alarm_mode ?? "unknown"}
+          ${h.as_of ? new Date(h.as_of).toISOString() : ""}
+        </p>
+        <p>Disarm · ${reason}</p>
+        ${owned ? html`<a href="#connections">Review connection permissions</a>` : html`<p>Alarm and light controls unavailable.</p>`}
+        ${
+          owned && view.fresh && (enabled || (view.configured && view.capable))
+            ? html`<form method="post" action="/admin/disarm">
+                <input
+                  type="hidden"
+                  name="home"
+                  value="${h.location_id}"
+                />${field(enabled ? "disable" : "enable")}
+                <button type="submit">
+                  ${enabled ? "Disable" : "Enable"} Disarm for ${h.name}
+                </button>
+              </form>`
+            : ""
+        }
+      </article>`;
+    })}
+    <h3>Bridge PIN · ${view.configured ? "Set" : "Not set"}</h3>
+    ${
+      view.fresh
+        ? html`<details>
+            <summary>${title}</summary>
+            <form method="post" action="/admin/disarm" autocomplete="off">
+              <p>
+                Choose 6 to 8 digits, different from your Ring PIN. Changing
+                this PIN switches Disarm off for all homes. Enable each home
+                separately afterwards.
+              </p>
+              <label
+                >New bridge PIN<input
+                  type="password"
+                  name="pin"
+                  autocomplete="new-password"
+                  inputmode="numeric"
+                  pattern="[0-9]{6,8}"
+                  required
+              /></label>
+              <label
+                >Repeat PIN<input
+                  type="password"
+                  name="repeat"
+                  autocomplete="new-password"
+                  inputmode="numeric"
+                  pattern="[0-9]{6,8}"
+                  required
+              /></label>
+              ${field("pin")}<button type="submit">${title}</button>
+            </form>
+          </details>`
+        : ""
+    }
+  </section>`;
+}
+/** The freshly signed-in owner chooses one transition for the household shown. */
+export function armConfirmationPage(view: {
+  disarm?: boolean;
+  client: string;
+  expiresAt: number;
+  remainingMs: number;
+  paths: PagePaths;
+  theme: Theme;
+  formToken: string;
+  name: string;
+  home: string;
+}): Html {
+  return frame({
+    ...view,
+    title: view.disarm
+      ? "Confirm Disarm · Ring MCP Bridge"
+      : "Confirm Away to Home · Ring MCP Bridge",
+    body: html`<main id="main" class="signed-out">
+      <section class="card" aria-labelledby="arm-title">
+        <h1 id="arm-title">
+          ${view.disarm ? "Disarm this household?" : "Change from Away to Home?"}
+        </h1>
+        <p>${view.name} (${view.home})</p>
+        <p>Requested by <bdi>${view.client}</bdi></p>
+        <p>
+          Expires at <time>${new Date(view.expiresAt).toISOString()}</time> ·
+          <span role="timer" data-remaining-ms="${view.remainingMs}"
+            >${Math.ceil(view.remainingMs / 1000)} seconds left</span
+          >
+        </p>
+        <p>
+          ${view.disarm ? "This stops alarm protection and may not cancel a monitoring response." : "Home mode can leave some sensors unarmed."}
+          Approving lets the requesting agent make this change once before the
+          request expires.
+        </p>
+        <form method="post">
+          <input
+            type="hidden"
+            name="form_token"
+            value="${view.formToken}"
+          />${view.disarm ? html`<label>Bridge PIN<input type="password" name="pin" inputmode="numeric" autocomplete="off" maxlength="8" required /></label>` : ""}<button
+            type="submit"
+            formnovalidate
+            name="decision"
+            value="decline"
+          >
+            Decline
+          </button>
+          <button type="submit" name="decision" value="approve">
+            ${view.disarm ? "Approve Disarm" : "Approve Away to Home"}
+          </button>
+        </form>
+      </section>
+    </main>`,
+  });
 }
 
 /** A page for a request the admin page cannot take, such as a form from another site. */

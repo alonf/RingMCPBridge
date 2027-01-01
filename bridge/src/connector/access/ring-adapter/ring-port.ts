@@ -167,6 +167,26 @@ export interface RingHistoryRead {
   readonly truncated: boolean;
 }
 
+/** The household a camera is in when its history is read. */
+export type CameraHousehold = Pick<
+  RingHistoryEntry,
+  "location_id" | "ownership"
+>;
+
+/** From when one camera's history is wanted. It is asked for each camera that is read. */
+export type HistoryStart = (
+  cameraId: string,
+  household: CameraHousehold,
+) => WantedHistory;
+
+/** How far back a camera's history is read. */
+export interface WantedHistory {
+  /** Where the read may stop. */
+  readonly from: number;
+  /** What is newer than this must be read. The part before it is read only if Ring gives it. */
+  readonly needed: number;
+}
+
 /** Ring's history of its cameras, apart from `RingPort` so a reader of state need not carry it. */
 export interface RingHistoryPort {
   /**
@@ -174,10 +194,21 @@ export interface RingHistoryPort {
    * Throws `RingAdapterError` as `RingPort.locations` does.
    */
   cameraHistory(
-    sinceMs: number | ((cameraId: string) => number),
+    sinceMs: number | HistoryStart,
     signal: AbortSignal,
     options?: { readonly maxPages?: number },
-  ): Promise<RingHistoryRead & { readonly completeCameras: readonly string[] }>;
+  ): Promise<
+    RingHistoryRead & {
+      /** The cameras whose place in the history may move to the time of this read. */
+      readonly completeCameras: readonly string[];
+      /**
+       * The cameras of which something may be missing (K16): the history stopped short, or an entry
+       * could not be read. Their history is read again soon. One can be among the complete ones too:
+       * once Ring's list reached the camera's place, waiting there would do more harm than good.
+       */
+      readonly incompleteCameras?: readonly string[];
+    }
+  >;
 }
 
 /** Ring's push notifications, apart from `RingPort` so a reader of state need not carry it. */

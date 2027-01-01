@@ -227,6 +227,19 @@ function motionDescribed(push: DingV2, name: string | undefined): Described {
 }
 
 /**
+ * What Ring calls one event of a camera, whatever label it gives a motion. One Ring ID covers a
+ * whole visit (DRIFT-002-17), so the kind is part of it.
+ */
+export function ringEventKey(event: {
+  readonly event_id: string;
+  readonly device_id?: string;
+  readonly kind: string;
+}): string {
+  const ringId = event.event_id.slice(0, event.event_id.lastIndexOf("-"));
+  return JSON.stringify([event.device_id, event.kind, ringId]);
+}
+
+/**
  * The bridge's event for one push, or why there is none. `receivedAtMs` is when the home
  * received it, the time used when Ring gives none. It never throws, whatever Ring sent.
  */

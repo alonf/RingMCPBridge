@@ -9,7 +9,9 @@ effort_unit: "story_points"
 # Maximum effort units per iteration (capacity)
 # Default: 20 story points
 # Adjust based on team velocity and calibration data
-capacity_per_iteration: 42
+# Raised from 42 to 53, then to 57, 66, 77, 83, 89, 95, 98, 104, 108, 112 and 113 for iteration 005 by the owner, from 2026-12-28 to 2026-12-31
+# 42 for iteration 006, then 46 after the hardening review. The owner agreed to both on 2026-12-31
+capacity_per_iteration: 46
 
 # Iteration bounding strategy
 # - scope: Iteration completes when planned tasks are done (time varies)

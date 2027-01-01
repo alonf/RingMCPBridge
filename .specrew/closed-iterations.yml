@@ -11,3 +11,11 @@ closed:
   - feature: 001-ring-mcp-bridge
     iteration: 003
     closed_at: 2026-12-02T15:48:56Z
+  - feature: 001-ring-mcp-bridge
+    iteration: 004
+    closed_at: 2026-12-26T20:16:07Z
+    closed_at_source: closeout
+  - feature: 001-ring-mcp-bridge
+    iteration: 005
+    closed_at: 2026-12-31T15:17:38Z
+    closed_at_source: closeout

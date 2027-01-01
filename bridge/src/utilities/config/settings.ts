@@ -47,6 +47,7 @@ export interface CommonSettings {
   readonly logLevel: SettingsLogLevel;
   /** Read tool calls allowed per agent per hour (FR-026, SC6). */
   readonly readsPerHour: number;
+  readonly controlsPerHour?: number;
   readonly clipsPerHour?: number;
   readonly framesPerHour?: number;
   /** A battery at or below this percentage is low (FR-001, FR-007). */
@@ -80,6 +81,7 @@ export const SETTING_VARIABLES = {
   mode: "BRIDGE_MODE",
   logLevel: "BRIDGE_LOG_LEVEL",
   readsPerHour: "BRIDGE_READS_PER_HOUR",
+  controlsPerHour: "BRIDGE_CONTROLS_PER_HOUR",
   clipsPerHour: "BRIDGE_CLIPS_PER_HOUR",
   framesPerHour: "BRIDGE_FRAMES_PER_HOUR",
   batteryThresholdPct: "BRIDGE_BATTERY_THRESHOLD_PCT",
@@ -119,6 +121,7 @@ const COMMON_SCHEMA = z
       })
       .pipe(z.record(z.string().min(1), z.int().min(0).max(100)))
       .optional(),
+    controlsPerHour: wholeNumber(20, 1, MAX_READS_PER_HOUR),
     clipsPerHour: wholeNumber(20, 1, MAX_READS_PER_HOUR),
     framesPerHour: wholeNumber(60, 1, MAX_READS_PER_HOUR),
     mediaRetentionDays: wholeNumber(7, 1, MAX_RETENTION_DAYS),

@@ -198,6 +198,29 @@ describe("OutboxStore", () => {
     await after.saveEventRules([], signal);
     expect(await after.savedEventRules(signal)).toEqual([]);
   });
+  it("keeps the rules that held before, across a restart and for two days", async () => {
+    const path = join(folder, "outbox.db");
+    const before = await open(path);
+    const rules = [
+      { location_id: "house", camera_id: "camera", action: "drop" },
+    ] as const;
+    const set = clock.now();
+    await before.saveEventRules(rules, signal);
+    await before.saveEventRules(rules, signal);
+    await clock.advance(1000);
+    await before.saveEventRules([], signal);
+    await before.close();
+    const after = await open(path);
+    expect(await after.earlierEventRules(signal)).toEqual([
+      { until: set, rules: [] },
+      { until: set + 1000, rules },
+    ]);
+    await clock.advance(2 * 86_400_000);
+    await after.saveEventRules(rules, signal);
+    expect(await after.earlierEventRules(signal)).toEqual([
+      { until: clock.now(), rules: [] },
+    ]);
+  });
   it("keeps state versions increasing across a restart", async () => {
     const path = join(folder, "outbox.db");
     const before = await open(path);
