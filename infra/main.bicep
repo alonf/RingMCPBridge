@@ -177,7 +177,7 @@ module appService 'modules/app-service.bicep' = {
     entraTenantId: entraTenantId
     entraClientId: entraClientId
     ownerObjectId: ownerObjectId
-    eventRules: empty(eventRules) ? '[]' : eventRules
+    eventRules: eventRules
     agents: agents
     registrationsPerHour: registrationsPerHour
     mediaRetentionDays: mediaRetentionDays
