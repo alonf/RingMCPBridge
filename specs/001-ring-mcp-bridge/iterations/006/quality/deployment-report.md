@@ -1,9 +1,26 @@
 # Deployment Report: Iteration 006
 
-**Status**: draft for the owner, 1 January 2027. **The commit to deploy is not decided yet.** The preview of `a7e9360` stopped, because a newer Bicep tool rejects the template. A first correction failed during the deployment of `c3aa4ff` on 1 January 2027. The core was not touched and stayed on `77cf043`. The second correction gives the same compiled template as before (DRIFT-006-04). What follows is about `a7e9360`. Codex reviewed exactly this commit. Its program code is the same as at `b0ecbbf`, where all tests ran. Later commits change only documents. All checks of GitHub passed on it in draft pull request 3, on 1 January 2027.
+**Status**: **deployed on 1 January 2027, commit `80fdfc2`**, with the owner's approval. The proof with real doorbell presses (V02) is still open. The sections after the result were written before the deployment and are about `a7e9360`, which Codex reviewed. The program in `80fdfc2` is the same, only two comment lines in the infrastructure template and some documents differ.
+
+## Result of the deployment
+
+| Step | Result |
+| --- | --- |
+| Preview of `a7e9360` | Stopped. A newer Bicep tool rejects the template (DRIFT-006-04) |
+| Deployment of `c3aa4ff` | Failed before the core. The network, the database settings, the storage and the alert were deployed. The core stayed on `77cf043` |
+| Checks and preview of `80fdfc2` | Passed, without an unexpected change |
+| Deployment of `80fdfc2` to Azure | Successful. The new core waited for the old one and took the lease 8 seconds after the old one had stopped. The home was connected again 13 seconds later |
+| Proof of the new core | The log has `core_lease_acquired`, then `bridge_health_sample` with `audit_mismatch` 0 |
+| Update of the home connector | Successful. The link was open again after about 4 seconds |
+| Events after the restart of the home | The home sent 88 known events again, and the core recognised all of them as duplicates |
+| First hour | No warning and no error on either side, no mismatch in the audit |
+| Real doorbell press | Open |
+
+## The report before the deployment
+
 **Measured on**: `821c30a`, 31 December 2026. After that only six source files changed, for the corrections from the two code reviews. They decide whether a push goes out. Migrations, queries, the audit and the home did not change, so those results stand. The saved push and the mixed versions ran again on `b0ecbbf`.
 **Version in use**: `77cf043`, the release of 2 December 2026. It is also the image to go back to.
-**Nothing has been deployed.** All results come from test data on one PC. Azure was not touched.
+**Nothing had been deployed when the following was written.** All results come from test data on one PC. Azure had not been touched.
 
 ## In short
 

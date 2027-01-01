@@ -206,3 +206,7 @@ The Implementer reproduced `8a2e1c82` in a temporary test, which is not committe
 `8a2e1c82` needs all of this together: a saved summary that could not be sent, a health read that is still open while the inventory is stored, a reconnect before the next try one minute later, no new inventory from Ring for about four minutes, and a household that became shared in that time. The summary then goes out about one minute too early. After the full 5 minutes it goes out in any case, by the approved rule.
 
 **The owner's decision, 1 January 2027**: all open findings move to iteration 007 and stand in its [seed](../../../iteration-007-seed.md). So RW ends without another correction. The formal record of this decision belongs to the sign-off, which opens after the field evidence (V02).
+
+### V02: field evidence, started
+
+Commit `80fdfc2` runs in Azure and at home since 1 January 2027. The [deployment report](deployment-report.md) has the results of the deployment. Still open: the timed doorbell presses (SC-001), one outage of the core and one dropped home link (SC-002), and the real alerts (FR-043).
