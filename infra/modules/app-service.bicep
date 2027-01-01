@@ -120,7 +120,7 @@ var settings = [
   { name: 'BRIDGE_ENTRA_TENANT_ID', value: entraTenantId }
   { name: 'BRIDGE_ENTRA_CLIENT_ID', value: entraClientId }
   { name: 'BRIDGE_OWNER_OBJECT_ID', value: ownerObjectId }
-  { name: 'BRIDGE_EVENT_RULES', value: empty(eventRules) ? '[]' : eventRules }
+  { name: 'BRIDGE_EVENT_RULES', value: eventRules }
   { name: 'BRIDGE_MEDIA_RETENTION_DAYS', value: mediaRetentionDays }
   { name: 'BRIDGE_AGENTS', value: agents }
 ]
