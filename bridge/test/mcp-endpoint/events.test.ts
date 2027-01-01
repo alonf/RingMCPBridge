@@ -159,6 +159,7 @@ async function start(
     answer: Harness["answer"];
   } = { answer: echo };
   const delivery = new Delivery({
+    leaseTerm: () => undefined,
     subscriptions: new SubscriptionsStore({
       store: layer,
       key: new DeliveryKeySource({ secrets }),

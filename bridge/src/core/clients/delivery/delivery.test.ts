@@ -113,6 +113,7 @@ async function harness(
       | "clientAllowed"
       | "clientWants"
       | "pushFinished"
+      | "leaseTerm"
     >
   > = {},
 ): Promise<Harness> {
@@ -129,8 +130,10 @@ async function harness(
     key: new DeliveryKeySource({ secrets: new MemorySecrets() }),
     clock,
   });
+  const onlyTerm = {};
   const delivery = new Delivery({
     subscriptions,
+    leaseTerm: () => onlyTerm,
     transport: (request, signal) => {
       sent.push(request);
       return (answers.get(request.url.pathname) ?? echo)(request, signal);
@@ -457,6 +460,69 @@ describe("Delivery: a kept push (K12)", () => {
     await expect.poll(() => test.eventsTo("/hook").length).toBe(1);
     await test.delivery.stop();
     expect(finished).toEqual([]);
+  });
+
+  it.each([
+    ["another core has the lease", () => undefined],
+    ["this core has it again", () => ({})],
+  ])(
+    "is not tried again when its lease term has ended and %s (006, RW)",
+    async (_name, nextTerm) => {
+      let term: object | undefined = {};
+      const { test, finished } = await keeping({ leaseTerm: () => term });
+      test.answers.set("/hook", () =>
+        Promise.resolve({ status: 503, body: "" }),
+      );
+      test.delivery.eventStored(summary);
+      await expect.poll(() => test.eventsTo("/hook").length).toBe(1);
+      term = nextTerm();
+      test.answers.set("/hook", echo);
+      for (const delay of RETRY_DELAYS_MS) {
+        await test.clock.advance(delay);
+        await settle();
+      }
+      expect(test.eventsTo("/hook")).toHaveLength(1);
+      expect(finished).toEqual([]);
+
+      term = {};
+      test.delivery.eventStored(summary);
+      await expect.poll(() => finished).toEqual(["summary"]);
+      expect(test.eventsTo("/hook")).toHaveLength(2);
+    },
+  );
+
+  it("reaches no stream and no webhook when the term ends during the last check (006, RW)", async () => {
+    let term: object | undefined = {};
+    let checks = 0;
+    const { test, finished } = await keeping({
+      leaseTerm: () => term,
+      pushedFrom: () => {
+        checks += 1;
+        if (checks === 2) term = undefined;
+        return Promise.resolve("allowed");
+      },
+    });
+    const heard = vi.fn();
+    test.delivery.listen(heard);
+    test.delivery.eventStored({ ...summary, action: "push" });
+    await settle();
+    expect(checks).toBeGreaterThan(1);
+    expect(heard).not.toHaveBeenCalled();
+    expect(test.eventsTo("/hook")).toHaveLength(0);
+    expect(finished).toEqual([]);
+  });
+
+  it("leaves a live press alone: no other core offers it, so its tries go on without the lease (006, RW)", async () => {
+    let term: object | undefined = {};
+    const test = await harness({ leaseTerm: () => term });
+    await test.subscribe("/hook");
+    test.answers.set("/hook", () => Promise.resolve({ status: 503, body: "" }));
+    test.delivery.eventStored({ event: stored(), epoch: 1 });
+    await expect.poll(() => test.eventsTo("/hook").length).toBe(1);
+    term = undefined;
+    test.answers.set("/hook", echo);
+    await test.clock.advance(RETRY_DELAYS_MS[0] ?? 0);
+    await expect.poll(() => test.eventsTo("/hook").length).toBe(2);
   });
 
   it("stays kept for the subscription that could not be looked up, and then arrives once everywhere", async () => {

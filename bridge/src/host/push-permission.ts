@@ -27,6 +27,8 @@ export interface PushPermissionOptions {
   readonly state: Pick<StateStore, "health" | "location">;
   /** Tells when an inventory that was waited for is stored. */
   readonly events: Pick<PubSub<EventTopics>, "subscribe">;
+  /** The lease term this core serves now, a new object for each. */
+  readonly leaseTerm: () => object | undefined;
   readonly priorityPolicy: PriorityPolicy;
   readonly clock: Clock;
   readonly homeOfflineAfterMs: number;

@@ -70,6 +70,10 @@ export class LeasedLinks {
     this.#options = options;
   }
 
+  /** The term this instance serves now: a new object for each, and none without the lease. */
+  get currentTerm(): object | undefined {
+    return this.#options.lease.held ? this.#term : undefined;
+  }
   get activeEvents() {
     return this.#options.lease.held ? this.#term?.event : undefined;
   }

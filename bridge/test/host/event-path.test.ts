@@ -272,6 +272,7 @@ it.each([0, 1, 2])(
     const samples: number[] = [];
     const received = new Set<string>();
     const delivery = new Delivery({
+      leaseTerm: () => undefined,
       subscriptions: new SubscriptionsStore({
         store: test.layer,
         clock: test.clock,
@@ -406,6 +407,7 @@ describe("the event path, home to core", () => {
     const slowReaderEvents: string[] = [];
     const fastReaderEvents: string[] = [];
     const delivery = new Delivery({
+      leaseTerm: () => undefined,
       subscriptions: new SubscriptionsStore({
         store: test.layer,
         clock: test.clock,

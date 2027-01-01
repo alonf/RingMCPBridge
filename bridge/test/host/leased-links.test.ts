@@ -180,6 +180,28 @@ describe("the preparation of a lease term", () => {
     await test.links.stop();
   });
 
+  it("gives each term its own identity, and none without the lease (006, RW)", async () => {
+    const test = gate();
+    test.links.start();
+    expect(test.links.currentTerm).toBeUndefined();
+    test.attempts[0]?.resolve();
+    await settle();
+    const first = test.links.currentTerm;
+    expect(first).toBeDefined();
+
+    test.lease.held = false;
+    expect(test.links.currentTerm).toBeUndefined();
+    await test.clock.advance(LEASE_CHECK_MS);
+    await settle();
+    test.lease.held = true;
+    await test.clock.advance(LEASE_CHECK_MS);
+    test.attempts[1]?.resolve();
+    await settle();
+    expect(test.links.currentTerm).toBeDefined();
+    expect(test.links.currentTerm).not.toBe(first);
+    await test.links.stop();
+  });
+
   it("is aborted by a stop, which waits for it and starts no term", async () => {
     const test = gate();
     test.links.start();

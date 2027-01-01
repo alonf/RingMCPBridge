@@ -179,6 +179,7 @@ export async function startCoreService(
   const pushPermissions = new PushPermissions({
     state: core.state,
     events: core.events,
+    leaseTerm: () => core.links.currentTerm,
     priorityPolicy: core.priorityPolicy,
     clock,
     homeOfflineAfterMs: settings.staleAfterMs,
@@ -228,6 +229,7 @@ export async function startCoreService(
       }),
     allowedHosts: settings.core.callbackHosts,
     pushedFrom: (origin, read) => pushPermissions.ask(origin, read),
+    leaseTerm: () => core.links.currentTerm,
     clientWants: (client, event, fallback, signal) =>
       clientWantsEvent(store, client, event, fallback, signal),
     clientAllowed: (clientId, read) => issuer.allowsClient(clientId, read),

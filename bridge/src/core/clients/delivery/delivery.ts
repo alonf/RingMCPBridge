@@ -177,6 +177,11 @@ export interface DeliveryOptions {
     clientId: string,
     signal: AbortSignal,
   ) => Promise<boolean>;
+  /**
+   * The lease term this core serves now, a new object for each, or `undefined` without the lease.
+   * A kept push belongs to the term it was offered in: the next holder offers it again.
+   */
+  readonly leaseTerm: () => object | undefined;
   /** Takes the end of a kept push: each subscription accepted it or finally failed (K12). */
   readonly pushFinished?: (
     eventId: string,

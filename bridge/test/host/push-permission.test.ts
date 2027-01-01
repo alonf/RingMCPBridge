@@ -61,6 +61,7 @@ function answer(test: Case) {
         ),
     },
     events: new PubSub<EventTopics>(() => undefined),
+    leaseTerm: () => signal,
     priorityPolicy: POLICY,
     clock: new FakeClock(NOW),
     homeOfflineAfterMs: OFFLINE_AFTER_MS,
@@ -129,17 +130,37 @@ function connectedHome() {
   let health: HealthView = afterRefresh(
     afterSessionOpened(undefined, "1.0.0", NOW),
   );
-  const events = new PubSub<EventTopics>(() => undefined);
-  const permissions = new PushPermissions({
-    events,
-    state: {
-      health: () => Promise.resolve(health),
-      location: () => Promise.resolve({ ownership: "owned" } as LocationState),
-    },
-    priorityPolicy: POLICY,
-    clock,
-    homeOfflineAfterMs: OFFLINE_AFTER_MS,
-  });
+  /** A core on the same database, with messages and lease terms of its own. */
+  const core = () => {
+    const events = new PubSub<EventTopics>(() => undefined);
+    let term: object | undefined = {};
+    const permissions = new PushPermissions({
+      events,
+      leaseTerm: () => term,
+      state: {
+        health: () => Promise.resolve(health),
+        location: () =>
+          Promise.resolve({ ownership: "owned" } as LocationState),
+      },
+      priorityPolicy: POLICY,
+      clock,
+      homeOfflineAfterMs: OFFLINE_AFTER_MS,
+    });
+    return {
+      ask: () => permissions.ask({ ...ORIGIN, isSaved: true }, signal),
+      storeInventory: () => {
+        health = afterRefresh(health);
+        events.publish("inventory.paid", {});
+        return events.drain();
+      },
+      endTerm: () => {
+        term = undefined;
+      },
+      startTerm: () => {
+        term = {};
+      },
+    };
+  };
   const beat = (ringSession: "ok" | "unavailable" = "ok") => {
     health = afterHeartbeat(
       health,
@@ -148,18 +169,16 @@ function connectedHome() {
     );
   };
   return {
-    ask: () => permissions.ask({ ...ORIGIN, isSaved: true }, signal),
-
+    ...core(),
+    /** Another core, which takes the lease over. */
+    nextCore: core,
+    /** Time passes without a sign of life. */
+    silence: (ms: number) => clock.advance(ms),
     reconnect: () => {
       // As the Event manager does it: from the view as of now.
       const now = clock.now();
       const view = asOf(health, now, { homeOfflineAfterMs: OFFLINE_AFTER_MS });
       health = afterSessionOpened(view, "1.0.0", now);
-    },
-    storeInventory: () => {
-      health = afterRefresh(health);
-      events.publish("inventory.paid", {});
-      return events.drain();
     },
     /** Time passes with a heartbeat every 15 seconds. */
     pass: async (ms: number, ringSession?: "ok" | "unavailable") => {
@@ -210,3 +229,29 @@ it.each(["ok", "unavailable"] as const)(
     expect(await home.ask()).toBe("unknown");
   },
 );
+
+it("waits again when the core gets the lease back after another one had it (RW)", async () => {
+  const first = connectedHome();
+  first.reconnect();
+  expect(await first.ask()).toBe("unknown");
+  first.endTerm();
+  const second = first.nextCore();
+  await second.storeInventory();
+  await first.pass(6 * 60_000);
+  second.endTerm();
+  first.startTerm();
+  first.reconnect();
+  expect(await first.ask()).toBe("unknown");
+  await first.storeInventory();
+  expect(await first.ask()).toBe("allowed");
+});
+
+it("waits again when the home comes back after it was offline (RW)", async () => {
+  const home = connectedHome();
+  home.reconnect();
+  expect(await home.ask()).toBe("unknown");
+  await home.silence(6 * 60_000);
+  expect(await home.ask()).toBe("allowed");
+  home.reconnect();
+  expect(await home.ask()).toBe("unknown");
+});
