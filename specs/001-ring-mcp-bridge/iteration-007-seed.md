@@ -44,7 +44,7 @@ The owner had the other two, `0a357d40` and `e1b94c2b`, corrected in 006.
 | Migration 28 can pass the 15 seconds for a statement on very slow storage. The second start finishes it | 2 |
 | Both versions report `0.1.0`, so `get_health` cannot tell which one runs | 1 |
 | The workflow cannot build an image without deploying it | 2 |
-| The workflow uses the Bicep version of the machine it gets. It needs a fixed one (DRIFT-006-04) | 1 |
+| The workflow uses the Bicep version of the machine it gets. It needs a fixed one, and a test that compares the compiled template with the last one that was deployed (DRIFT-006-04) | 2 |
 
 ## Dependency updates
 

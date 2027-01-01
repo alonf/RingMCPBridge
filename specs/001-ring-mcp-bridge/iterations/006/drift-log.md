@@ -56,8 +56,9 @@
 - **Observed**: The preview of `a7e9360` stopped before it reached Azure. Bicep 0.50.24 reports `use-secure-value-for-secure-inputs` for the setting `eventRules` in `infra/main.bicep`. Older versions accept the same line, which did not change since `77cf043`. The machines of GitHub have different versions now, so the result depended on the machine. Two checks of 31 December 2026 had failed for the same reason, and the Implementer had not followed them up.
 - **Requirement citation**: FR-045, any owner can deploy with the project's infrastructure code. The way back in the deployment report needs it too.
 - **Effect**: A deployment could stop before it changes anything. Going back to the released version could stop in the same way, because it uses the same workflow.
-- **Resolution**: fixed. The default value for an empty setting moved from `main.bicep` to `modules/app-service.bicep`. Bicep 0.41.2 and 0.50.24 both accept the template. The compiled template differs only in the place of that default, so Azure gets the same setting.
-- **Class closure**: NONE - the workflow still uses the version that the machine has. The seed of iteration 007 has the fixed version.
+- **First correction, wrong**: The default value for an empty setting moved into `modules/app-service.bicep` (`c3aa4ff`). Both Bicep versions and the preview accepted that. The deployment of 1 January 2027 then failed, because Azure cannot read the constant `'[]'` inside that module. The network, the database settings, the storage and the alert were deployed. The core was not touched and stayed on `77cf043`.
+- **Resolution**: fixed in the template, the next deployment has to show it. Both files have their old form again. One comment tells Bicep that the constant `'[]'` in `main.bicep` is no secret. Bicep 0.41.2 and 0.50.24 now give the same compiled template. Its part for the core is the same as in `77cf043`, which was deployed without a problem.
+- **Class closure**: NONE - the workflow still uses the version that the machine has, and neither the preview nor the validation of Azure shows such an error inside a module. The seed of iteration 007 has both.
 
 <!--
   Every new ### DRIFT-... event includes:
