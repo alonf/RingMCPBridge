@@ -615,7 +615,8 @@ export class Delivery {
       sharedAtIngest,
       isSaved,
     };
-    const permission = () => this.#options.pushedFrom(origin, signal);
+    const ask = () => this.#options.pushedFrom(origin, signal);
+    const permission = isSaved ? this.#duringThisTerm(ask) : ask;
     const context = await this.#retryLookup(
       event,
       "event_context",
@@ -719,6 +720,21 @@ export class Delivery {
       );
     }
     return true;
+  }
+
+  // Another core may have the lease once this term has ended, and then offers the push itself. So
+  // no try of this offer may follow, also not when this core gets the lease back.
+  #duringThisTerm(
+    ask: () => Promise<PushPermission>,
+  ): () => Promise<PushPermission> {
+    const term = this.#options.leaseTerm();
+    const hasEnded = () =>
+      term === undefined || this.#options.leaseTerm() !== term;
+    return async () => {
+      if (hasEnded()) return "unknown";
+      const answer = await ask();
+      return hasEnded() ? "unknown" : answer;
+    };
   }
 
   async #deliverWebhooks(push: Push, body: string): Promise<boolean> {

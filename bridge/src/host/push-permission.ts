@@ -39,12 +39,13 @@ export class PushPermissions {
   readonly #options: PushPermissionOptions;
   // When a push first waited for the inventory owed now. The times of the link and of the debt do
   // not tell it: a quick reconnect, or a Ring session that stays down, can leave them as they were.
-  #waitingSince: number | undefined;
+  // Another core can store that inventory, so a wait counts only in the lease term it began in.
+  #wait: { readonly term: unknown; readonly from: number } | undefined;
 
   constructor(options: PushPermissionOptions) {
     this.#options = options;
     options.events.subscribe("inventory.paid", () => {
-      this.#waitingSince = undefined;
+      this.#wait = undefined;
     });
   }
 
@@ -64,13 +65,17 @@ export class PushPermissions {
   }
 
   async #awaitsInventory(signal: AbortSignal): Promise<boolean> {
-    const { state, clock, homeOfflineAfterMs } = this.#options;
+    const { state, clock, homeOfflineAfterMs, leaseTerm } = this.#options;
     const stored = await state.health(signal);
     if (stored?.refresh_owed_since === undefined) return false;
     const now = clock.now();
-    if (asOf(stored, now, { homeOfflineAfterMs }).home_link_status !== "up")
+    if (asOf(stored, now, { homeOfflineAfterMs }).home_link_status !== "up") {
+      this.#wait = undefined;
       return false;
-    this.#waitingSince ??= now;
-    return now - this.#waitingSince < INVENTORY_WAIT_MS;
+    }
+    const term = leaseTerm();
+    if (this.#wait?.term !== term) this.#wait = undefined;
+    this.#wait ??= { term, from: now };
+    return now - this.#wait.from < INVENTORY_WAIT_MS;
   }
 }
