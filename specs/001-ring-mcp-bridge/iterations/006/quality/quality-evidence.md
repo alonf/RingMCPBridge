@@ -152,3 +152,20 @@ The Implementer disputes none of the findings. Each was compared with `77cf043` 
 - Mixed versions: new core with the released home, 22 passed and 2 skipped. Released core with the new home, 48 passed, 2 skipped and the 2 intended failures that the deployment report names.
 - The rehearsal of the saved push gave the same result as before: refused once, left alone by the released core, sent once by the new core after the second upgrade. No press arrived twice.
 - After that only documents changed.
+
+### RV: second and last code review, 1 January 2027
+
+Codex reviewed `31fea84` in run `run-20261231-235042424-b8abfce4`, tree `fffd6ba46035107d766026812afd5fe9da8552d6`, tag `specrew-reviewed/run-20261231-235042424-b8abfce4`. The run is complete and current. The verdict is `findings`. Codex read code and ran no tests. Specrew's controller ran the seven verification commands, and all passed. Both approved rounds are used.
+
+Codex confirms that `79ff79a8` and `53c44e17` are settled. Four findings of the first round are still open, as planned for iteration 007. There are four new ones. The Implementer checked `0a357d40` and `e1b94c2b` by reading the code, and did not reproduce them in a test.
+
+| Finding | Worse than `77cf043`? | Result |
+| --- | --- | --- |
+| `0a357d40` (blocking) A core that lost the lease and gets it back can reuse an old wait. A saved summary can then go out before the home says that the household is shared now | **Yes**, by the letter of the owner's rule | **The owner decides** |
+| `e1b94c2b` (major) A core that lost the lease can go on with the retries of a saved summary that the next core has already sent | **Yes**, by the letter of the rule. Both sends carry the same event ID, which FR-010 allows | **The owner decides** |
+| `de3dbf2a` (major) Damage in the event audit also raises the notice that the copy is late | No, the released version has neither notice | Iteration 007 |
+| `53b5ea65` (minor) An escaped pipe in a task title gets past the check of the actual effort | No, it is a tool of this project | Iteration 007 |
+
+Both open cases need two cores that run at the same time, and the first one must lose the lease without being stopped. The template runs one instance, so two cores overlap only while Azure replaces one. `0a357d40` also needs a summary that could not be sent and a household that became shared while its home was offline.
+
+By the owner's rule, work on the code stops here.
