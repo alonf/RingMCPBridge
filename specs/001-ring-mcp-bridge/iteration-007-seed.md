@@ -34,6 +34,10 @@ The owner had the other two, `0a357d40` and `e1b94c2b`, corrected in 006.
 | Both versions report `0.1.0`, so `get_health` cannot tell which one runs | 1 |
 | The workflow cannot build an image without deploying it | 2 |
 
+## For the plan
+
+Add the section `Review budget` to the feature plan before the owner approves the implementation. It names the number of reviews and a second reviewer after Codex. Without it nobody can take the place of Codex, see DRIFT-006-03.
+
 ## Moved from iteration 006
 
 `cfa2c62b`, the camera frames that stay in memory at home. The [hardening gate](iterations/006/quality/hardening-gate.md#why-f03-moves-to-iteration-007) names what a safe fix needs.

@@ -33,7 +33,7 @@ roles:
   - name: "Reviewer"
     type: "baseline"
     assigned_to: "unassigned"
-    preferred_agent: "copilot"
+    preferred_agent: "codex"
     responsibilities: >-
       Conducts Review/Demo ceremony. Assigns verdicts to tasks.
       Verifies deliverables meet acceptance criteria.

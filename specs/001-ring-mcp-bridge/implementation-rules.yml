@@ -614,10 +614,10 @@ dependency_policy:
       test_implications: "a deliberately planted test secret checks it (assumed)"
 reviewer_preference:
   mode: "human-selected"
-  host: "copilot"
+  host: "codex"
   source: "code-implementation-workshop"
-  authorization_ref: "owner-copilot-reviewer-2027-01-01"
-  rationale: "The owner switched the roles on 2026-12-28, when the project moved from Codex to Claude. Claude writes the code and Codex independently reviews it. On 2027-01-01 the owner asked for the last review of iteration 006 to run through Copilot, because OpenAI's safety filter had stopped Codex without a result. The model is Gemini, which comes neither from the maker of the code writer nor from the maker of Codex."
+  authorization_ref: "owner-reviewer-switch-2026-12-28"
+  rationale: "The owner switched the roles on 2026-12-28, when the project moved from Codex to Claude. Claude writes the code and Codex independently reviews it using the configured host default."
 provenance:
   confirmation: "human-confirmed"
   confirmation_scope: "lens-question"

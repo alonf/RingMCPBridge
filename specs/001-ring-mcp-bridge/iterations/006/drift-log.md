@@ -22,9 +22,9 @@
 
 ## Summary
 
-**Total drift events**: 2
-**Resolution rate**: 50% (1/2 resolved)
-**Specification drift**: None. The first event refines an approved hazard control. The second one misses a limit of another control and waits for the owner.
+**Total drift events**: 3
+**Resolution rate**: 33% (1/3 resolved)
+**Specification drift**: None. The first event refines an approved hazard control. The second one misses a limit of another control and waits for the owner. The third one concerns the choice of the reviewer and waits for the owner too.
 
 ## Events
 
@@ -42,6 +42,14 @@
 - **Effect**: The slow part is a read before the chain is locked. The new core starts to serve later, and events wait at home. The limit protects against a wait of two minutes, after which an event becomes a late summary.
 - **Resolution**: open. The Implementer proposes to accept it. The owner decides together with the deployment.
 - **Class closure**: NONE - the time depends on the storage and on whether the database already has its statistics. An automated test on a fast database would not show it. The deployment report has the measurements.
+
+### DRIFT-006-03 — Another reviewer cannot take the place of Codex in this iteration
+
+- **Observed**: The provider of Codex stopped the third code review. The owner then asked for a review with Copilot. Specrew refused it twice with `review-host-not-current`, because the approved order has only Codex. Nothing was started or spent. `--remediate different-host` and a change of the reviewer in the project settings had no effect, and that change is taken back.
+- **Requirement citation**: FR-001 of Specrew. The approval to start the implementation fixes the order of the reviewers for the iteration. The feature plan has no section `Review budget`, so no second reviewer was approved.
+- **Effect**: A review with Copilot can only be an additional check outside the record of Specrew. It cannot be the review that the sign-off asks for.
+- **Resolution**: open. The owner decides how to check the last two corrections.
+- **Class closure**: NONE - it cannot be changed for iteration 006. The seed of iteration 007 asks for the section `Review budget` with a second reviewer before the implementation is approved.
 
 <!--
   Every new ### DRIFT-... event includes:
