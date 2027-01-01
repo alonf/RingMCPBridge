@@ -18,12 +18,10 @@ The [evidence of 006](iterations/006/quality/quality-evidence.md#rv-first-code-r
 
 ## New findings from the second code review of 006
 
-The owner decides whether the first two are corrected in 006 or here.
+The owner had the other two, `0a357d40` and `e1b94c2b`, corrected in 006.
 
 | Finding | Defect | Severity | Points |
 | --- | --- | --- | ---: |
-| `0a357d40` | A core that gets the lease back can send a saved summary before the home's new inventory | blocking | 1 |
-| `e1b94c2b` | A core that lost the lease can send a saved summary a second time | major | 3 |
 | `de3dbf2a` | Damage in the event audit also raises the notice that the copy is late | major | 1 |
 | `53b5ea65` | An escaped pipe in a task title gets past the effort check | minor | 1 |
 

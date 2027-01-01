@@ -161,11 +161,25 @@ Codex confirms that `79ff79a8` and `53c44e17` are settled. Four findings of the 
 
 | Finding | Worse than `77cf043`? | Result |
 | --- | --- | --- |
-| `0a357d40` (blocking) A core that lost the lease and gets it back can reuse an old wait. A saved summary can then go out before the home says that the household is shared now | **Yes**, by the letter of the owner's rule | **The owner decides** |
-| `e1b94c2b` (major) A core that lost the lease can go on with the retries of a saved summary that the next core has already sent | **Yes**, by the letter of the rule. Both sends carry the same event ID, which FR-010 allows | **The owner decides** |
+| `0a357d40` (blocking) A core that lost the lease and gets it back can reuse an old wait. A saved summary can then go out before the home says that the household is shared now | **Yes**, by the letter of the owner's rule | Corrected in RW, by the owner's decision |
+| `e1b94c2b` (major) A core that lost the lease can go on with the retries of a saved summary that the next core has already sent | **Yes**, by the letter of the rule. Both sends carry the same event ID, which FR-010 allows | Corrected in RW, by the owner's decision |
 | `de3dbf2a` (major) Damage in the event audit also raises the notice that the copy is late | No, the released version has neither notice | Iteration 007 |
 | `53b5ea65` (minor) An escaped pipe in a task title gets past the check of the actual effort | No, it is a tool of this project | Iteration 007 |
 
 Both open cases need two cores that run at the same time, and the first one must lose the lease without being stopped. The template runs one instance, so two cores overlap only while Azure replaces one. `0a357d40` also needs a summary that could not be sent and a household that became shared while its home was offline.
 
-By the owner's rule, work on the code stops here.
+By the owner's rule, work on the code stopped here. On 1 January 2027 the owner chose to correct both, with one more Codex review ("approved for allowance reset").
+
+### RW: the corrections after the second review
+
+- **`0a357d40`**: the failing tests are in `8e49676` and `4b58666`, the fixes are `0fa45fe` and `b0ecbbf`. A wait now belongs to one owed inventory, one lease term and one connection of the home. One test runs core A, then core B, then core A again on shared data. The Implementer also found two ways to the same defect with only one core, and corrected them: a home that was offline, and a health read that ends after the inventory was stored.
+- **`e1b94c2b`**: the failing tests are in `8e49676`, the fix is `0fa45fe`. A saved push belongs to the lease term in which it was offered. Before every send the core checks that this term still runs. If not, it sends nothing more and the push stays saved, also when the same core gets the lease back. A live press is not affected, because no other core offers it.
+- **Recording the end of a push has no such check, on purpose.** If the receiver accepts the push just after the term ended, the core must still record it. Otherwise the next core would repeat it. The last send begins while the lease is held and ends after 5 seconds at most. Another core can take the lease 15 seconds after the hold ends. A test in `4b58666` covers it.
+- **What remains**: a core can end after a receiver has accepted a summary and before that is recorded. This also holds when another receiver of the same summary still has to get it. The next core then sends it again with the same event ID. FR-010 allows that, and K12 of iteration 005 was approved with it. The released version saves no push.
+
+### Full tests at `b0ecbbf`, 1 January 2027
+
+- All 164 test files passed with SQL Server and Azurite: 2623 tests passed, 25 were skipped, and the known defect `ca9a6025` failed as expected.
+- Coverage is 95.8% of lines and 89.08% of branches. The 156 browser tests passed.
+- Mixed versions and the rehearsal of the saved push gave the same results as at `27cf72d`, with the same 2 intended failures. No press arrived twice.
+- After that only documents changed.

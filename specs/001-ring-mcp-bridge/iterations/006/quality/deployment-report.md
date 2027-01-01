@@ -1,7 +1,7 @@
 # Deployment Report: Iteration 006
 
-**Status**: draft for the owner, 1 January 2027. The code is `27cf72d`. After the second code review this report will name the one commit to deploy.
-**Measured on**: `821c30a`, 31 December 2026. After that only five source files changed, for the corrections from the first code review. They decide whether a push goes out. Migrations, queries, the audit and the home did not change, so those results stand. The saved push and the mixed versions ran again on `27cf72d`.
+**Status**: draft for the owner, 1 January 2027. The code is `b0ecbbf`. After the third and last code review this report will name the one commit to deploy.
+**Measured on**: `821c30a`, 31 December 2026. After that only six source files changed, for the corrections from the two code reviews. They decide whether a push goes out. Migrations, queries, the audit and the home did not change, so those results stand. The saved push and the mixed versions ran again on `b0ecbbf`.
 **Version in use**: `77cf043`, the release of 2 December 2026. It is also the image to go back to.
 **Nothing has been deployed.** All results come from test data on one PC. Azure was not touched.
 
@@ -141,13 +141,16 @@ Run the Deploy workflow with **deploy** and `image_tag` set to the full SHA of `
 
 ## Known limits of the new version
 
-The first code review found these. None loses, repeats or exposes an event that the released version handles better. They are on the [list for iteration 007](../../../iteration-007-seed.md).
+The code reviews found these. None loses, repeats or exposes an event that the released version handles better. They are on the [list for iteration 007](../../../iteration-007-seed.md).
 
 - **The notice that the audit started again can come twice**, if the core was offline within 24 hours after it (`14113cbd`). The owner's rule speaks of repeated alerts. The Implementer reads that as alerts about events in the home, not notices about the audit.
 - While the archive cannot be reached, damage in the current event audit raises no alert (`d3de856d`).
 - A check of the old audit section that never finishes holds back the restart notice and the write-once copy (`41d4d8ee`).
 - `/readyz` can be too early, see above (`03b2469e`).
+- Damage in the event audit also raises the notice that the copy is late (`de3dbf2a`).
 - Three minor ones: a saved push can go out some seconds after its 24 hours, an expired push leaves a small entry in memory, and the notice of automatic arming has no last household check.
+
+One more limit stays by design: a summary of missed events can arrive twice, with the same event ID. That happens if the core ends after the receiver accepted it and before that is recorded. The released version saves no push, so there an interrupted one is lost instead. The specification allows the repeat (FR-010). Live presses are not affected.
 
 ## Questions to the owner
 
