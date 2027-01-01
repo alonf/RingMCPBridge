@@ -1,6 +1,6 @@
 # Deployment Report: Iteration 006
 
-**Status**: draft for the owner, 1 January 2027. The code is `b0ecbbf`. After the third and last code review this report will name the one commit to deploy.
+**Status**: draft for the owner, 1 January 2027. **The commit to deploy is `a7e9360`.** Codex reviewed exactly this commit. Its program code is the same as at `b0ecbbf`, where all tests ran. Later commits change only documents.
 **Measured on**: `821c30a`, 31 December 2026. After that only six source files changed, for the corrections from the two code reviews. They decide whether a push goes out. Migrations, queries, the audit and the home did not change, so those results stand. The saved push and the mixed versions ran again on `b0ecbbf`.
 **Version in use**: `77cf043`, the release of 2 December 2026. It is also the image to go back to.
 **Nothing has been deployed.** All results come from test data on one PC. Azure was not touched.
@@ -95,7 +95,7 @@ Migration 28 did not run with an empty cache next to live presses, because of th
 
 Each step needs the owner's approval of the deployment first.
 
-1. The CI passes on the final commit, and Codex has reviewed that commit.
+1. The CI passes on `a7e9360`. The workflow deploys the last commit of a branch, so this commit needs a branch of its own.
 2. Run the Deploy workflow with **preview** and read the list of changes. Expected are the new image, two write-once containers for the audit copies with a deletion rule, and the changed alert.
 3. Run it with **deploy**. The core changes first. The home stays on the released version.
 4. Check the core, see below.
@@ -141,18 +141,22 @@ Run the Deploy workflow with **deploy** and `image_tag` set to the full SHA of `
 
 ## Known limits of the new version
 
-The code reviews found these. None loses, repeats or exposes an event that the released version handles better. They are on the [list for iteration 007](../../../iteration-007-seed.md).
+The code reviews found these. The first one is worse than the released version by the letter of the owner's rule, in a rare case. The others are not. The owner moved them all to [iteration 007](../../../iteration-007-seed.md).
 
+- **A saved summary can go out about one minute too early** after a home reconnects (`8a2e1c82`). If the household became shared in that time, the summary goes out although it should have waited. This needs several rare things together. The [evidence](quality-evidence.md#rv-repeated-code-review-1-january-2027) lists them.
 - **The notice that the audit started again can come twice**, if the core was offline within 24 hours after it (`14113cbd`). The owner's rule speaks of repeated alerts. The Implementer reads that as alerts about events in the home, not notices about the audit.
 - While the archive cannot be reached, damage in the current event audit raises no alert (`d3de856d`).
 - A check of the old audit section that never finishes holds back the restart notice and the write-once copy (`41d4d8ee`).
 - `/readyz` can be too early, see above (`03b2469e`).
 - Damage in the event audit also raises the notice that the copy is late (`de3dbf2a`).
+- The daily audit check can report damage that does not exist, if old entries are deleted at the same moment (`ec691c6f`). Because of this, a single `audit_mismatch` is a reason to look for the cause, not a proof of damage.
+- While Azure replaces the core, a connected reader can stay on the old one and get no live events there (`af188887`). The released version has this too.
+- Offering many saved summaries again delays the live events behind them (`4f9b7c53`).
 - Three minor ones: a saved push can go out some seconds after its 24 hours, an expired push leaves a small entry in memory, and the notice of automatic arming has no last household check.
 
 One more limit stays by design: a summary of missed events can arrive twice, with the same event ID. That happens if the core ends after the receiver accepted it and before that is recorded. The released version saves no push, so there an interrupted one is lost instead. The specification allows the repeat (FR-010). Live presses are not affected.
 
 ## Questions to the owner
 
-1. **Now**: a draft pull request, because the CI runs only for a pull request or on `main`. It starts the checks and deploys nothing.
+1. **Now**: a draft pull request from a new branch at `a7e9360`, because the CI runs only for a pull request or on `main`. It starts the checks and deploys nothing.
 2. **With the deployment**: accept the missed limit of 5 seconds (DRIFT-006-02), and confirm that a second notice about the audit does not block the release (`14113cbd`).

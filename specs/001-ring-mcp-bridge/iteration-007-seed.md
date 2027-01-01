@@ -1,6 +1,6 @@
 # Iteration 007 seed
 
-This page lists what iteration 006 adds to the list of open work. The findings from iteration 005 stay in the [006 seed](iteration-006-seed.md), with their proposed places. The owner chooses the scope later. Nothing here authorizes work, a deployment, a pull request or a merge.
+This page lists what iteration 006 adds to the list of open work. On 1 January 2027 the owner decided that all open findings of 006 move to iteration 007. The findings from iteration 005 stay in the [006 seed](iteration-006-seed.md), with their proposed places. The owner chooses the scope later. Nothing here authorizes work, a deployment, a pull request or a merge.
 
 ## Findings from the code review of 006
 
@@ -27,10 +27,11 @@ The owner had the other two, `0a357d40` and `e1b94c2b`, corrected in 006.
 
 ## New findings from the repeated code review of 006
 
-`8a2e1c82` waits for the owner's decision and is not in this list.
+`8a2e1c82` is the only one that is worse than the released version by the letter of the owner's rule. The owner saw that and moved it here.
 
 | Finding | Defect | Severity | Points |
 | --- | --- | --- | ---: |
+| `8a2e1c82` | A slow health read can bring back a wait that a stored inventory has ended, so a saved summary can go out about one minute too early | blocking | 1 |
 | `af188887` | An event stream stays connected to a core that has lost the lease, and gets no events there | major | 2 |
 | `ec691c6f` | A deletion of expired entries during the audit check can report damage that does not exist | major | 1 |
 | `4f9b7c53` | Offering many saved summaries again delays the live events behind them | minor | 1 |

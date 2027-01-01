@@ -42,7 +42,7 @@ Goal: the owner can decide on the deployment with full information, and the real
 
 ## Rework
 
-- [ ] RW [US2] [US6] [assigned_to: Implementer] [effort: 12] For each blocking finding, commit the failing test before the fix, rerun the affected and the full checks, and return the exact commit to RV. Record each result in `iterations/006/quality/quality-evidence.md`. Other findings go to the seed of the next iteration. If the work needs more than 12 points, stop and give the owner the choices with a range before more work. (Trace: FR-011, FR-013, FR-035, FR-043, FR-046)
+- [X] RW [US2] [US6] [assigned_to: Implementer] [effort: 12] For each blocking finding, commit the failing test before the fix, rerun the affected and the full checks, and return the exact commit to RV. Record each result in `iterations/006/quality/quality-evidence.md`. Other findings go to the seed of the next iteration. If the work needs more than 12 points, stop and give the owner the choices with a range before more work. (Trace: FR-011, FR-013, FR-035, FR-043, FR-046)
 
 ## Dependencies and acceptance
 

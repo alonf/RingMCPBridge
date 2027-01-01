@@ -1,7 +1,7 @@
 schema: "v1"
 feature: "001-ring-mcp-bridge"
 iteration: "006"
-updated_at: "2026-12-31T21:36:16Z"
+updated_at: "2027-01-01T11:57:21Z"
 tasks:
   P01:
     title: "Define the restart of the audit chain, the check for actual effort and the test set of Specrew's own run"
@@ -59,7 +59,7 @@ tasks:
     blocked_reason: ""
   RW:
     title: "Correct findings that block by the owner's rule and rerun the affected checks"
-    status: "pending"
-    started_at: ""
-    completed_at: ""
+    status: "done"
+    started_at: "2026-12-31T23:05:17Z"
+    completed_at: "2027-01-01T00:54:17Z"
     blocked_reason: ""
