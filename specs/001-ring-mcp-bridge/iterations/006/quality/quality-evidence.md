@@ -187,3 +187,20 @@ By the owner's rule, work on the code stopped here. On 1 January 2027 the owner 
 ### RV: third code review, 1 January 2027, without a result
 
 The owner approved one more Codex review. It started on `138472c` in run `run-20270101-005608313-90e1c9ab`. After 4.5 minutes the reviewer's provider stopped it with the message "This content was flagged for possible cybersecurity risk". The run is `incomplete` and has no findings. It says nothing about the code. So Codex has not reviewed the corrections of `0a357d40` and `e1b94c2b`.
+
+### RV: repeated code review, 1 January 2027
+
+Run `run-20270101-105839402-825e3bd2` by Codex on commit `a7e9360`, tree `1cae73e2`. The code is the same as at `b0ecbbf`. The review is complete and valid, with findings. The tree has the tag `specrew-reviewed/run-20270101-105839402-825e3bd2`.
+
+Codex confirms that `0a357d40` and `e1b94c2b` are settled. `d3de856d`, `41d4d8ee`, `14113cbd`, `03b2469e` and `de3dbf2a` are still open, as planned for iteration 007. There are four new findings:
+
+| Finding | Worse than the released version? | Result |
+| --- | --- | --- |
+| `8a2e1c82` (blocking) A slow health read can bring back a wait that a stored inventory has ended. The wait for the next inventory is then too short | **Yes**, by the letter of the owner's rule. The released version keeps no push for later | Waits for the owner's decision |
+| `af188887` (major) An event stream stays connected to a core that has lost the lease, and gets no events there | No, the released version has the same gap | Iteration 007 |
+| `ec691c6f` (major) A deletion of expired entries during the audit check can report damage that does not exist | No, the released version has no such check | Iteration 007 |
+| `4f9b7c53` (minor) Offering many saved summaries again delays the live events behind them | No alert is lost or sent twice. The released version has no saved summaries | Iteration 007 |
+
+The Implementer reproduced `8a2e1c82` in a temporary test, which is not committed: the summary was allowed 301 seconds after the first wait began, and only 241 seconds after the second one should have begun. The other three were checked by reading the code.
+
+`8a2e1c82` needs all of this together: a saved summary that could not be sent, a health read that is still open while the inventory is stored, a reconnect before the next try one minute later, no new inventory from Ring for about four minutes, and a household that became shared in that time. The summary then goes out about one minute too early. After the full 5 minutes it goes out in any case, by the approved rule.

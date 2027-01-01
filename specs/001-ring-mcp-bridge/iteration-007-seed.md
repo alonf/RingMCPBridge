@@ -25,6 +25,16 @@ The owner had the other two, `0a357d40` and `e1b94c2b`, corrected in 006.
 | `de3dbf2a` | Damage in the event audit also raises the notice that the copy is late | major | 1 |
 | `53b5ea65` | An escaped pipe in a task title gets past the effort check | minor | 1 |
 
+## New findings from the repeated code review of 006
+
+`8a2e1c82` waits for the owner's decision and is not in this list.
+
+| Finding | Defect | Severity | Points |
+| --- | --- | --- | ---: |
+| `af188887` | An event stream stays connected to a core that has lost the lease, and gets no events there | major | 2 |
+| `ec691c6f` | A deletion of expired entries during the audit check can report damage that does not exist | major | 1 |
+| `4f9b7c53` | Offering many saved summaries again delays the live events behind them | minor | 1 |
+
 ## Found in the rehearsal of the deployment
 
 | What | Points |
@@ -36,7 +46,7 @@ The owner had the other two, `0a357d40` and `e1b94c2b`, corrected in 006.
 
 ## For the plan
 
-Add the section `Review budget` to the feature plan before the owner approves the implementation. It names the number of reviews and a second reviewer after Codex. Without it nobody can take the place of Codex, see DRIFT-006-03.
+Add the section `Review budget` to the feature plan before the owner approves the implementation. It names the number of reviews and a second reviewer after Codex. Without it a second failure of Codex stops the review until the owner allows another reviewer, see DRIFT-006-03.
 
 ## Moved from iteration 006
 

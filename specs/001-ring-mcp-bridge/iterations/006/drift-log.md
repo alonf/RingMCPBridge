@@ -23,8 +23,8 @@
 ## Summary
 
 **Total drift events**: 3
-**Resolution rate**: 33% (1/3 resolved)
-**Specification drift**: None. The first event refines an approved hazard control. The second one misses a limit of another control and waits for the owner. The third one concerns the choice of the reviewer and waits for the owner too.
+**Resolution rate**: 67% (2/3 resolved)
+**Specification drift**: None. The first event refines an approved hazard control. The second one misses a limit of another control and waits for the owner. The third one concerns the choice of the reviewer.
 
 ## Events
 
@@ -43,13 +43,13 @@
 - **Resolution**: open. The Implementer proposes to accept it. The owner decides together with the deployment.
 - **Class closure**: NONE - the time depends on the storage and on whether the database already has its statistics. An automated test on a fast database would not show it. The deployment report has the measurements.
 
-### DRIFT-006-03 — Another reviewer cannot take the place of Codex in this iteration
+### DRIFT-006-03 — The third code review ended without a result, and Copilot was refused at first
 
 - **Observed**: The provider of Codex stopped the third code review. The owner then asked for a review with Copilot. Specrew refused it twice with `review-host-not-current`, because the approved order has only Codex. Nothing was started or spent. `--remediate different-host` and a change of the reviewer in the project settings had no effect, and that change is taken back.
 - **Requirement citation**: FR-001 of Specrew. The approval to start the implementation fixes the order of the reviewers for the iteration. The feature plan has no section `Review budget`, so no second reviewer was approved.
-- **Effect**: A review with Copilot can only be an additional check outside the record of Specrew. It cannot be the review that the sign-off asks for.
-- **Resolution**: open. The owner decides how to check the last two corrections.
-- **Class closure**: NONE - it cannot be changed for iteration 006. The seed of iteration 007 asks for the section `Review budget` with a second reviewer before the implementation is approved.
+- **Correction**: The first text of this entry said that no other reviewer can take the place of Codex in this iteration. The owner corrected that. After a second failure of Codex in a row, the same command opens a stop, and the owner can allow another reviewer there. A failed run uses no review round. This way was not needed and is not tested here.
+- **Resolution**: resolved. On the owner's instruction Codex ran once more. That review is complete, see `run-20270101-105839402-825e3bd2` in the quality evidence.
+- **Class closure**: NONE - a provider can stop a review at any time. The seed of iteration 007 asks for the section `Review budget` with a second reviewer, so that Specrew can go on to that one without a stop.
 
 <!--
   Every new ### DRIFT-... event includes:
