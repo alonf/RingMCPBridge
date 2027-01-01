@@ -130,6 +130,14 @@ function connectedHome() {
   let health: HealthView = afterRefresh(
     afterSessionOpened(undefined, "1.0.0", NOW),
   );
+  const held = Promise.withResolvers<undefined>();
+  let isHealthHeld = false;
+  // The value is read at once. It arrives late when the test holds it back.
+  const readHealth = async () => {
+    const read = health;
+    if (isHealthHeld) await held.promise;
+    return read;
+  };
   /** A core on the same database, with messages and lease terms of its own. */
   const core = () => {
     const events = new PubSub<EventTopics>(() => undefined);
@@ -138,7 +146,7 @@ function connectedHome() {
       events,
       leaseTerm: () => term,
       state: {
-        health: () => Promise.resolve(health),
+        health: readHealth,
         location: () =>
           Promise.resolve({ ownership: "owned" } as LocationState),
       },
@@ -147,7 +155,10 @@ function connectedHome() {
       homeOfflineAfterMs: OFFLINE_AFTER_MS,
     });
     return {
-      ask: () => permissions.ask({ ...ORIGIN, isSaved: true }, signal),
+      ask: (options = { isHealthHeld: false }) => {
+        isHealthHeld = options.isHealthHeld;
+        return permissions.ask({ ...ORIGIN, isSaved: true }, signal);
+      },
       storeInventory: () => {
         health = afterRefresh(health);
         events.publish("inventory.paid", {});
@@ -170,6 +181,9 @@ function connectedHome() {
   };
   return {
     ...core(),
+    releaseHealth: () => {
+      held.resolve(undefined);
+    },
     /** Another core, which takes the lease over. */
     nextCore: core,
     /** Time passes without a sign of life. */
@@ -246,12 +260,26 @@ it("waits again when the core gets the lease back after another one had it (RW)"
   expect(await first.ask()).toBe("allowed");
 });
 
-it("waits again when the home comes back after it was offline (RW)", async () => {
+it("waits again when the home comes back after it was offline, also when no push asked meanwhile (RW)", async () => {
   const home = connectedHome();
   home.reconnect();
   expect(await home.ask()).toBe("unknown");
-  await home.silence(6 * 60_000);
+  await home.pass(5 * 60_000);
   expect(await home.ask()).toBe("allowed");
+  await home.silence(6 * 60_000);
+  home.reconnect();
+  expect(await home.ask()).toBe("unknown");
+});
+
+it("does not take a wait over to the next inventory when this one is stored during the question (RW)", async () => {
+  const home = connectedHome();
+  home.reconnect();
+  const answer = home.ask({ isHealthHeld: true });
+  await home.storeInventory();
+  home.releaseHealth();
+  expect(await answer).toBe("unknown");
+  expect(await home.ask()).toBe("allowed");
+  await home.pass(6 * 60_000);
   home.reconnect();
   expect(await home.ask()).toBe("unknown");
 });

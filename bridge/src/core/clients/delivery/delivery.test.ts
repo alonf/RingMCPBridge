@@ -491,6 +491,18 @@ describe("Delivery: a kept push (K12)", () => {
     },
   );
 
+  it("is finished when the callback accepts it just after the term ended (006, RW)", async () => {
+    let term: object | undefined = {};
+    const { test, finished } = await keeping({ leaseTerm: () => term });
+    const answer = Promise.withResolvers<CallbackResponse>();
+    test.answers.set("/hook", () => answer.promise);
+    test.delivery.eventStored(summary);
+    await expect.poll(() => test.eventsTo("/hook").length).toBe(1);
+    term = undefined;
+    answer.resolve({ status: 200, body: "" });
+    await expect.poll(() => finished).toEqual(["summary"]);
+  });
+
   it("reaches no stream and no webhook when the term ends during the last check (006, RW)", async () => {
     let term: object | undefined = {};
     let checks = 0;
