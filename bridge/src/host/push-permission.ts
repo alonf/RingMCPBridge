@@ -37,9 +37,9 @@ export interface PushPermissionOptions {
 /** Answers Delivery's question from State. */
 export class PushPermissions {
   readonly #options: PushPermissionOptions;
-  // When a push first waited for the inventory owed now. The times of the link and of the debt do
-  // not tell it: a quick reconnect, or a Ring session that stays down, can leave them as they were.
-  // Another core can store that inventory, so a wait counts only in the lease term it began in.
+  // The first time a push waited for the inventory owed now, and the lease term of that time. The
+  // times of the link and of the debt do not tell it: a quick reconnect, or a Ring session that
+  // stays down, can leave them as they were.
   #wait: { readonly term: unknown; readonly from: number } | undefined;
 
   constructor(options: PushPermissionOptions) {
@@ -67,15 +67,22 @@ export class PushPermissions {
   async #awaitsInventory(signal: AbortSignal): Promise<boolean> {
     const { state, clock, homeOfflineAfterMs, leaseTerm } = this.#options;
     const stored = await state.health(signal);
-    if (stored?.refresh_owed_since === undefined) return false;
-    const now = clock.now();
-    if (asOf(stored, now, { homeOfflineAfterMs }).home_link_status !== "up") {
+    if (stored?.refresh_owed_since === undefined) {
       this.#wait = undefined;
       return false;
     }
+    const now = clock.now();
+    const health = asOf(stored, now, { homeOfflineAfterMs });
+    if (health.home_link_status !== "up") return false;
+    // Another core can store the inventory in between. A home that was offline owes a new one.
     const term = leaseTerm();
-    if (this.#wait?.term !== term) this.#wait = undefined;
-    this.#wait ??= { term, from: now };
-    return now - this.#wait.from < INVENTORY_WAIT_MS;
+    const wait = this.#wait;
+    const isSameWait =
+      wait !== undefined &&
+      wait.term === term &&
+      wait.from >= (health.home_link_since ?? 0);
+    const from = isSameWait ? wait.from : now;
+    this.#wait = { term, from };
+    return now - from < INVENTORY_WAIT_MS;
   }
 }
