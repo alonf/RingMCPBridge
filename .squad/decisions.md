@@ -1107,3 +1107,54 @@ The four points were: fix `b78eca44` now, 113 points in total; accept what remai
 - **Task ID**: (none)
 - **Auth Commit Hash**: c2c440460f9a6e2d62efc606dc2e6c31042f58ed
 - **Recorded At**: 2026-12-31T18:49:53Z
+
+## 2027-01-02T20:10:41Z — Deferred finding finding-8a2e1c82f7a5a4fb to iteration 007 (typed at the review stop)
+
+- **Decision ID**: defer-finding-finding-8a2e1c82f7a5a4fb-a87d3ffc
+- **Type**: defer
+- **Affected Requirement**: (none)
+- **Affected Iteration**: specs\001-ring-mcp-bridge\iterations\006
+- **Approving Human**: the human, by typed line
+- **Recorded At**: 2027-01-02T20:10:41Z
+- **Next Action**: deferred to iteration 007
+- **Rationale**: the human typed this deferral at the review stop; Specrew wrote this entry from the captured line.
+- **Deferred Item**: finding finding-8a2e1c82f7a5a4fb
+- **Destination**: iteration 007
+- **Authorization Ref**: typed-stop-answer:a87d3ffc2b933af2e97d785848bec92b
+- **Authorization Fact**: .specrew/review/stop-answer/run-crew-6dccffdc1d1b9890f6d9/defer-a87d3ffc2b933af2.json
+- **Authorization Text**:
+> defer finding finding-8a2e1c82f7a5a4fb to iteration 007
+
+## 2027-01-02T20:10:41Z — Deferred finding finding-d3de856d494637dd to iteration 007 (typed at the review stop)
+
+- **Decision ID**: defer-finding-finding-d3de856d494637dd-c05bdc9b
+- **Type**: defer
+- **Affected Requirement**: (none)
+- **Affected Iteration**: specs\001-ring-mcp-bridge\iterations\006
+- **Approving Human**: the human, by typed line
+- **Recorded At**: 2027-01-02T20:10:41Z
+- **Next Action**: deferred to iteration 007
+- **Rationale**: the human typed this deferral at the review stop; Specrew wrote this entry from the captured line.
+- **Deferred Item**: finding finding-d3de856d494637dd
+- **Destination**: iteration 007
+- **Authorization Ref**: typed-stop-answer:c05bdc9be6537c0c86aa55216e21611f
+- **Authorization Fact**: .specrew/review/stop-answer/run-crew-6dccffdc1d1b9890f6d9/defer-c05bdc9be6537c0c.json
+- **Authorization Text**:
+> defer finding finding-d3de856d494637dd to iteration 007
+
+## 2027-01-02T20:10:41Z — Deferred finding finding-41d4d8ee0e439446 to iteration 007 (typed at the review stop)
+
+- **Decision ID**: defer-finding-finding-41d4d8ee0e439446-8d71c5ff
+- **Type**: defer
+- **Affected Requirement**: (none)
+- **Affected Iteration**: specs\001-ring-mcp-bridge\iterations\006
+- **Approving Human**: the human, by typed line
+- **Recorded At**: 2027-01-02T20:10:41Z
+- **Next Action**: deferred to iteration 007
+- **Rationale**: the human typed this deferral at the review stop; Specrew wrote this entry from the captured line.
+- **Deferred Item**: finding finding-41d4d8ee0e439446
+- **Destination**: iteration 007
+- **Authorization Ref**: typed-stop-answer:8d71c5ff94e936a9bfed4269cc4304dc
+- **Authorization Fact**: .specrew/review/stop-answer/run-crew-6dccffdc1d1b9890f6d9/defer-8d71c5ff94e936a9.json
+- **Authorization Text**:
+> defer finding finding-41d4d8ee0e439446 to iteration 007
