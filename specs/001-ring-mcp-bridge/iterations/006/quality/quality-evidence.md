@@ -207,7 +207,7 @@ The Implementer reproduced `8a2e1c82` in a temporary test, which is not committe
 
 **The owner's decision, 1 January 2027**: all open findings move to iteration 007 and stand in its [seed](../../../iteration-007-seed.md). So RW ends without another correction. The formal record of this decision belongs to the sign-off, which opens after the field evidence (V02).
 
-### V02: field evidence, started
+### V02: field evidence, 1 and 2 January 2027
 
 Commit `80fdfc2` runs in Azure and at home since 1 January 2027. The [deployment report](deployment-report.md) has the results of the deployment.
 
@@ -217,7 +217,9 @@ First day:
 - Door sensors: opening and closing two doors reached the home's log.
 - Time from the event to the accepted alert, first tries, all kinds of events: median 1.5 seconds and 95% within 8.6 seconds for 136 alerts of the new version. The released version had 2.4 and 8.7 seconds for 1982 alerts in the two weeks before.
 - Five of the 136 alerts needed more than 10 seconds (3.7%, the released version had 3.2%). In all five, the event reached the home late. The bridge then needed at most 1.5 seconds.
-- The bridge's own share, from the event at home to the accepted alert, for 71 camera events: median 0.8 seconds, 1.4 seconds at the 95th percentile, 3.4 seconds at most. This is within the new SC-001. The time before it had a median of 4.3 seconds, 8.7 seconds at the 95th percentile and 12.1 seconds at most.
+- None of the 136 alerts needed more than 12.8 seconds. So the MEDIUM alerts among them are within the 30 seconds of SC-001.
+- Ring's quicker notice came before the signed callback in 27 cases that could be matched: 2.0 seconds earlier in the median and 6.1 seconds at the 95th percentile.
+- The bridge's own share, from the event at home to the accepted alert, for 71 camera events: median 0.8 seconds, 1.4 seconds at the 95th percentile, 3.4 seconds at most. These numbers are within the new limits of SC-001. They do not prove SC-001 as a whole, see the table below. The time before it had a median of 4.3 seconds, 8.7 seconds at the 95th percentile and 12.1 seconds at most.
 
 On 2 January 2027 the owner changed SC-001, see DRIFT-006-05.
 
@@ -241,7 +243,11 @@ What the evidence does not show, by requirement:
 
 | Requirement | Shown | Not shown |
 | --- | --- | --- |
-| SC-001 | The bridge's share for 71 camera events, within the new limits. One live doorbell press | Ten live presses. Only one of the three test presses was live, the other two came late on purpose |
-| SC-002 | Both presses of the outage test were recovered, each once | The full list of each reader against the stored events |
+| SC-001 | The bridge's share for 71 camera events, within the new limits. MEDIUM within 30 seconds on the first day. One live doorbell press | Ten live presses. Only one of the three test presses was live, the other two came late on purpose |
+| SC-002 | Both presses of the outage test were recovered, and an alert went out after each recovery | That each reader can read each press exactly once. The full list of each reader against the stored events |
 | FR-043 | The alert and the SMS within 15 minutes | The email |
 | FR-042 | The catch-up after both gaps | Why the second one took an hour |
+
+### RV: third checkpoint, 2 January 2027
+
+Codex compared the field evidence at `f7b6c35` with its claims. It read files only and ran no tests. Its verdict is "consistent with corrections". It asked for narrower wording in three places, for the numbers behind the 27 cases, for a result on MEDIUM alerts, and for the exact checks of the readers' lists in the seed of iteration 007. All of this is corrected above and in the seed. It found nothing private in the files.

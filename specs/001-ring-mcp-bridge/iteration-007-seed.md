@@ -52,7 +52,7 @@ The owner had the other two, `0a357d40` and `e1b94c2b`, corrected in 006.
 | --- | ---: |
 | Ring often sends a quicker notice before its signed callback, about 2 seconds earlier in half of 27 cases. Find out whether the bridge can use it and still send one alert for each event | 3 |
 | After the home was away for 4 minutes, a press came back only one hour later, with the regular read of Ring's history. Ring's repeated callbacks did not arrive either. Find the cause, and recover such a press in the first hour. Check too that a press which Ring lists more than 15 minutes late cannot be missed for good | 3 |
-| Field evidence that 006 leaves open: ten live doorbell presses (SC-001), the full list of each reader (SC-002), the email of an alert (FR-043) | 2 |
+| Field evidence that 006 leaves open: ten live doorbell presses (SC-001), the full list of each reader for a named period against the stored events, with missing events named and no event under two IDs (SC-002), the email of an alert (FR-043) | 2 |
 
 ## Dependency updates
 
