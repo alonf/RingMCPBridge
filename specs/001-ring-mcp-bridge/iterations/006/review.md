@@ -67,7 +67,7 @@ The findings of iteration 005 that were not part of this iteration stay in the [
 - Run: run-20270101-105839402-825e3bd2 (harness codex-cli-file-primary)
 - Outcome: findings, complete, current, valid - 4 finding(s)
 - Reviewed tree: 1cae73e2554da80578ca277e91811949c1663e4a
-- Coverage: 104 source path(s) of 104 declared and checked against the frozen target.
+- Coverage: 81 source path(s) of 104 declared and checked against the frozen target.
 <!-- /SPECREW-DERIVED-INDEPENDENT-REVIEW -->
 
 Codex reviewed `a7e9360` in this run. Its verdict is `findings`, and Specrew records `can approve: false`. **This is not a clean pass.** The sign-off rests on the owner's decision about the open findings.
