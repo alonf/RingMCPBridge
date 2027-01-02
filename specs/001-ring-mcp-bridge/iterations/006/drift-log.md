@@ -22,9 +22,9 @@
 
 ## Summary
 
-**Total drift events**: 4
+**Total drift events**: 5
 **Resolution rate**: 75% (3/4 resolved)
-**Specification drift**: None. The first event refines an approved hazard control. The second one misses a limit of another control and waits for the owner. The third one concerns the choice of the reviewer. The fourth one is a template that a newer version of the Bicep tool rejects.
+**Specification drift**: One, the fifth event. The owner changed SC-001. The first event refines an approved hazard control. The second one misses a limit of another control and waits for the owner. The third one concerns the choice of the reviewer. The fourth one is a template that a newer version of the Bicep tool rejects.
 
 ## Events
 
