@@ -1,15 +1,15 @@
 # Current Architecture: 001-ring-mcp-bridge
 
-**Source Iteration Ref**: 005
-**Last Updated**: 2026-12-31T15:18:24+02:00
+**Source Iteration Ref**: 006
+**Last Updated**: 2027-01-02T20:23:52+02:00
 
 ## Summary
 
-- Latest reviewer snapshot: iterations/005/
-- Current reviewer index: specs\001-ring-mcp-bridge\iterations\005\reviewer-index.md
+- Latest reviewer snapshot: iterations/006/
+- Current reviewer index: specs\001-ring-mcp-bridge\iterations\006\reviewer-index.md
 - Security surface: not generated for this iteration (No security-focused team role and no security-keyword task title were found in the iteration plan.)
-- Review diagrams: specs\001-ring-mcp-bridge\iterations\005\review-diagrams.md
+- Review diagrams: specs\001-ring-mcp-bridge\iterations\006\review-diagrams.md
 
 ## Linked Current Diagrams
 
-- iterations\005\review-diagrams.md
+- iterations\006\review-diagrams.md

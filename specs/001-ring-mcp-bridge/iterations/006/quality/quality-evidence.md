@@ -243,7 +243,7 @@ What the evidence does not show, by requirement:
 
 | Requirement | Shown | Not shown |
 | --- | --- | --- |
-| SC-001 | The bridge's share for 71 camera events, within the new limits. MEDIUM within 30 seconds on the first day. One live doorbell press | Ten live presses. Only one of the three test presses was live, the other two came late on purpose |
+| SC-001 | The bridge's share for 71 camera events, within the new limits. MEDIUM within 30 seconds on the first day. One live doorbell press. The owner accepts this as enough and accepted SC-001 on 2 January 2027 | Ten live presses. Only one of the three test presses was live, the other two came late on purpose |
 | SC-002 | Both presses of the outage test were recovered, and an alert went out after each recovery. The owner accepts this as enough and approved SC-002 on 2 January 2027 | That each reader can read each press exactly once. The full list of each reader against the stored events |
 | FR-043 | The alert and the SMS within 15 minutes. The email with a test of the action group, after the address was verified | The email of a real alert |
 | FR-042 | The catch-up after both gaps | Why the second one took an hour |
