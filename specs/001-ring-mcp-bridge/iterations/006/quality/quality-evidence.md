@@ -209,7 +209,7 @@ The Implementer reproduced `8a2e1c82` in a temporary test, which is not committe
 
 ### V02: field evidence, started
 
-Commit `80fdfc2` runs in Azure and at home since 1 January 2027. The [deployment report](deployment-report.md) has the results of the deployment. 
+Commit `80fdfc2` runs in Azure and at home since 1 January 2027. The [deployment report](deployment-report.md) has the results of the deployment.
 
 First day:
 
