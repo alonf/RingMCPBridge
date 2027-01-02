@@ -235,7 +235,7 @@ Outage test, 2 January 2027, approved by the owner:
 - The cause of the hour is not known. Ring's repeated callbacks did not arrive either, although the home was connected again.
 - Ring's own history shows both presses of the test, each once. The owner read this. The owner's assistant reported one late event with exactly the time of the second press. So the press that came after an hour is the one of the test.
 - After the first part, the assistant reported the recovery, 18 late events and an empty backlog. These were messages in its chat. Nobody checked whether anything was announced aloud.
-- The SMS of the alert arrived 5 seconds after Azure had raised it, and a second SMS reported the end of the problem. The owner's assistant found no email in the mailboxes that it can search. **Email stays unverified.**
+- The SMS of the alert arrived 5 seconds after Azure had raised it, and a second SMS reported the end of the problem. No email arrived. Azure had run the action group for both, but it sends no alerts to an address that was never verified with its one-time code. The requests for that were in the mailbox, and the codes had expired. Later that day the owner verified the address and sent a test from the action group. The test SMS and the test email both arrived. The email was seen in the mailbox. So the email is shown with a test notification, not with a real alert.
 
 **The owner's decision, 2 January 2027**: the supervised test and its remaining limits are accepted, and iteration 006 is to be closed. The slow recovery is a known limitation and no reason to hold the release, because `77cf043` could not recover such a press at all.
 
@@ -244,8 +244,8 @@ What the evidence does not show, by requirement:
 | Requirement | Shown | Not shown |
 | --- | --- | --- |
 | SC-001 | The bridge's share for 71 camera events, within the new limits. MEDIUM within 30 seconds on the first day. One live doorbell press | Ten live presses. Only one of the three test presses was live, the other two came late on purpose |
-| SC-002 | Both presses of the outage test were recovered, and an alert went out after each recovery | That each reader can read each press exactly once. The full list of each reader against the stored events |
-| FR-043 | The alert and the SMS within 15 minutes | The email |
+| SC-002 | Both presses of the outage test were recovered, and an alert went out after each recovery. The owner accepts this as enough and approved SC-002 on 2 January 2027 | That each reader can read each press exactly once. The full list of each reader against the stored events |
+| FR-043 | The alert and the SMS within 15 minutes. The email with a test of the action group, after the address was verified | The email of a real alert |
 | FR-042 | The catch-up after both gaps | Why the second one took an hour |
 
 ### RV: third checkpoint, 2 January 2027

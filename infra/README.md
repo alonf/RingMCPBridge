@@ -136,7 +136,7 @@ Allow the tester account in the private app, select devices in Ring and complete
 | Event rules | Configure household rules in the core and connector. `push` stores and forwards, `store_only` makes events queryable without a push, and `drop` discards them. The camera page also offers a person-detection preference. [Rule examples](../README.md#events-from-shared-households) |
 | Monitoring tools | Use `get_overview`, `list_devices`, `get_device`, `get_events` and `get_health`. Keep the returned cursor to resume a paged read. ChatGPT can also expose event subscription actions. Alarm mode is available as a status read. |
 | Event recovery after a core restart | Each reader saves its own `next_cursor` for each household after processing a page. After a restart call `get_events` with that cursor and the same filters, process pages through `has_more: false`, and deduplicate by `event_id` across push and pull. A committed event can miss its webhook when the core stops. Webhook retries do not survive a restart. |
-| Operator alerts | Use Azure Monitor's **Test action group** and check receipt on each configured channel. Verify a real fired/resolved rule evaluation separately. |
+| Operator alerts | First verify the email address: Azure sends a one-time code that expires after 30 minutes, and an address that is not verified gets no alerts. The action group can show it as enabled all the same. Use **Resend** in the action group for a new code. Then use Azure Monitor's **Test action group** and check receipt on each configured channel. Verify a real fired/resolved rule evaluation separately. |
 
 ### Manage connections and investigate an action
 
