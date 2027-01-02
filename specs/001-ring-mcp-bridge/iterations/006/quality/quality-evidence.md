@@ -213,7 +213,7 @@ Commit `80fdfc2` runs in Azure and at home since 1 January 2027. The [deployment
 
 First day:
 
-- The first real doorbell press went out once. The receiving service accepted it 4.8 seconds after the press. The owner confirmed that one alert arrived.
+- The first real doorbell press went out once. The receiving service accepted it 4.8 seconds after the time that the bridge has for the press. Ring's history shows an earlier time for the same press, by about 5 seconds, and the same difference for the first press of the outage test. A recording can begin before the press, so it is not known which time is right. The bridge's own share does not depend on it. The owner confirmed that one alert arrived.
 - Door sensors: opening and closing two doors reached the home's log.
 - Time from the event to the accepted alert, first tries, all kinds of events: median 1.5 seconds and 95% within 8.6 seconds for 136 alerts of the new version. The released version had 2.4 and 8.7 seconds for 1982 alerts in the two weeks before.
 - Five of the 136 alerts needed more than 10 seconds (3.7%, the released version had 3.2%). In all five, the event reached the home late. The bridge then needed at most 1.5 seconds.
@@ -231,7 +231,17 @@ Outage test, 2 January 2027, approved by the owner:
 | Press while the home connector was stopped | Not found by the quicker reads in the first 15 minutes. The regular read found one press without a callback about one hour after the start, and an alert went out 44 seconds later |
 
 - The cause of the hour is not known. Ring's repeated callbacks did not arrive either, although the home was connected again.
-- That the late press is the one of the test is likely, but not proven: the logs do not show the time of the press.
-- Each press was recovered once. Whether each reader can read both presses from its cursor is not checked yet.
+- Ring's own history shows both presses of the test, each once. The owner read this. The owner's assistant reported one late event with exactly the time of the second press. So the press that came after an hour is the one of the test.
+- After the first part, the assistant reported the recovery, 18 late events and an empty backlog. These were messages in its chat. Nobody checked whether anything was announced aloud.
+- The SMS of the alert arrived 5 seconds after Azure had raised it, and a second SMS reported the end of the problem. The owner's assistant found no email in the mailboxes that it can search. **Email stays unverified.**
 
-Still open: the real doorbell presses up to ten (SC-001), the readers' lists (SC-002), and the arrival of the email and the SMS (FR-043).
+**The owner's decision, 2 January 2027**: the supervised test and its remaining limits are accepted, and iteration 006 is to be closed. The slow recovery is a known limitation and no reason to hold the release, because `77cf043` could not recover such a press at all.
+
+What the evidence does not show, by requirement:
+
+| Requirement | Shown | Not shown |
+| --- | --- | --- |
+| SC-001 | The bridge's share for 71 camera events, within the new limits. One live doorbell press | Ten live presses. Only one of the three test presses was live, the other two came late on purpose |
+| SC-002 | Both presses of the outage test were recovered, each once | The full list of each reader against the stored events |
+| FR-043 | The alert and the SMS within 15 minutes | The email |
+| FR-042 | The catch-up after both gaps | Why the second one took an hour |

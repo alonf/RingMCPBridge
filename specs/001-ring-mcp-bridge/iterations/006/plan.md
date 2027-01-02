@@ -42,7 +42,7 @@ The [hardening gate](quality/hardening-gate.md#size-and-scope) has the reasons. 
 | F01 | Keep an unsent recovery push while its household is missing | FR-013 | US2 | 3 | Implementer | bridge/src/core/clients/delivery/**, bridge/src/host/**, bridge/test/** | done | Claude | 0.3 h | — |
 | F02 | Never move a client's saved place back when two reads overlap | FR-011 | US2 | 2 | Implementer | bridge/src/core/access/subscriptions/**, bridge/test/** | done | Claude | 0.2 h | — |
 | V01 | Prepare the deployment: migrations on a filled database, speed on slow storage, both version orders, steps, way back with its photo limit, and stop conditions | FR-042, FR-045, FR-046, SC-011 | US2, US7 | 5 | Implementer | bridge/test/**, infra/**, specs/001-ring-mcp-bridge/iterations/006/quality/** | done | Claude | 1.5 h | — |
-| V02 | After an approved deployment, collect the field evidence with the owner | FR-042, FR-043, SC-001, SC-002 | US2, US6 | 5 | Implementer | specs/001-ring-mcp-bridge/iterations/006/quality/** | planned | Claude | — | — |
+| V02 | After an approved deployment, collect the field evidence with the owner | FR-042, FR-043, SC-001, SC-002 | US2, US6 | 5 | Implementer | specs/001-ring-mcp-bridge/iterations/006/quality/** | done | Claude | 2.4 h | — |
 | RV | Review the hardening controls before code, then the finished change in at most two rounds | FR-011, FR-013, FR-035, FR-043, FR-046 | US2, US6 | 4 | Reviewer | specs/001-ring-mcp-bridge/iterations/006/quality/** | planned | Codex | — | — |
 | RW | Correct findings that block by the owner's rule and rerun the affected checks | FR-011, FR-013, FR-035, FR-043, FR-046 | US2, US6 | 12 | Implementer | bridge/src/**, bridge/test/**, infra/** | done | Claude | 1.8 h | — |
 
