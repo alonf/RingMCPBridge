@@ -292,7 +292,7 @@ Every remote client signs in through the bridge's own Issuer at `https://<core-h
 
 The agent never runs the pilot. In iteration 001 the pilot is read-only. The owner:
 
-- **Records SC-001's end-to-end latency** (iteration 002) in a pilot journal: `pushed_at - ring_ts` at the 95th percentile, against the 5 s goal and the 10 s ceiling, and MEDIUM against 30 s. To do this, the owner triggers real HIGH events at home, such as the doorbell.
+- **Records SC-001's end-to-end latency** (iteration 002) in a pilot journal: for HIGH, the time from Ring's message at home to the accepted alert, against 2 s at the 95th percentile and 5 s in any case. `pushed_at - ring_ts` is recorded too, MEDIUM against 30 s. To do this, the owner triggers real HIGH events at home, such as the doorbell.
 - **Starts the SC-003 7-day Ring-session soak.**
 - **Fires one end-to-end test alert** by email and SMS (iteration 002).
 - **Checks App Service** health check and auto-heal on one instance, and the managed-identity federated credential.
@@ -318,7 +318,7 @@ The slice follows the plan's resolution of the iteration-width conflict (`resear
 | US2 AS6 | Ring down for more than 2 minutes: HIGH health event to every agent, then a recovery event | Step 4: the freshness test (Ring down, then back) | **Iteration 002** |
 | US2 AS7 | The event is pushed without waiting for a snapshot; a frame link only if one was already captured | Step 4: the event push path has no capture dependency. Capture itself arrives with media in iteration 003, where the full check runs | **Iteration 002** (partial) |
 | SC-001 (in-bridge) | Bridge-internal processing at most 0.5 s at p95, on every change | Step 4: the latency check in CI, also run in mode A | **Iteration 002** |
-| SC-001 (end to end) | HIGH at most 10 s (goal 5 s at p95); MEDIUM at most 30 s | Step 8: pilot journal, `pushed_at - ring_ts` | Pilot measurement, **iteration 002** |
+| SC-001 (in the field) | The bridge's share of a HIGH alert at most 2 s at p95 and 5 s in any case; MEDIUM at most 30 s | Step 8: pilot journal | Pilot measurement, **iteration 002** |
 | SC-002 | 100% of events readable from the cursor after a kill-and-restart and across a dropped home link | Step 4: kill-and-restart and the dropped-link tests; Step 8: observe after a home internet drop | **Iteration 002** |
 | SC-005 | A lost Ring connection is shown as stale within 2 minutes, and agents receive a HIGH health event | Step 4: the freshness test | In Option B: stale within 2 minutes. The HIGH health event: **iteration 002** |
 | SC-006 | The default overview and device-list replies for about 100 devices stay within about 8,000 tokens | Step 4: the agent-economy test. Tokens are estimated as characters ÷ 3, rounded up (`research.md` PT-22) | In Option B |

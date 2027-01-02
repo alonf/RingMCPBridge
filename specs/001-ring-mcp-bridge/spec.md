@@ -13,7 +13,7 @@
 - **The pain:** agents learn about events at home late (today through Ring notification emails that an agent reads). They get no device or sensor state and cannot act. Today's workaround is the Ring app by hand, voice-assistant announcements and those emails.
 - **The job:** let any MCP-capable AI agent know what is happening at home (doorbell, motion, sensors, alarm, flood) in real time, reason about it, and act within safe limits.
 - **People affected beyond the user:** the household (a wrong arm or disarm, a missed alert), owners of shared Ring locations (privacy and consent), visitors and passers-by on camera (privacy), and the Ring account itself (the risk of being blocked on the unofficial path).
-- **Outcomes:** a high-priority event (flood, alarm, doorbell) reaches the agent within 10 seconds, with a snapshot where one applies; the bridge runs a week without a manual re-login; every Disarm requires explicit owner approval, and an agent may arm automatically within the owner's authorization; a new open-source user reaches their first event within 15 minutes of cloning.
+- **Outcomes:** a high-priority event (flood, alarm, doorbell) reaches the agent without much delay from the bridge itself (SC-001), with a snapshot where one applies; the bridge runs a week without a manual re-login; every Disarm requires explicit owner approval, and an agent may arm automatically within the owner's authorization; a new open-source user reaches their first event within 15 minutes of cloning.
 - **Non-goals for v1:** face recognition or identifying people; a hosted multi-user service; changing Ring settings (motion zones, schedules, notifications); two-way audio; continuous recording; panic or emergency dispatch; non-Ring devices; a built-in automation rules engine (vision, not v1).
 - **Vision:** the home as a safe, queryable, event-driven MCP surface that any AI agent can use.
 
@@ -32,6 +32,10 @@ Alon's decisions below are quoted from his timestamped messages. All times are I
 The 4 December clarifications establish automatic arming eligibility, notification timing, the exit delay and who assesses possible occupancy.
 
 ## Clarifications
+
+### Session 2027-01-02
+
+- **Alon, speed of HIGH alerts (SC-001).** “I do not so much care about the delay of Ring itself. We should not add too much delay”, then “yes” to the new limits. Only the bridge's own share decides whether SC-001 is met: at most 2 seconds at the 95th percentile, and never more than 5 seconds while the connection works. Ring's share is measured and reported. This replaces the limit of 10 seconds and the goal of 5 seconds from the device to the agent.
 
 ### Session 2026-12-14
 
@@ -333,7 +337,7 @@ Ring sharing grants the account read access. For each household the user can sel
 **Known conflicts and their reconciliation path (TG-004):**
 
 - **The official Ring API vs the unofficial path:** v1 uses the unofficial path, and its terms-of-service risk is accepted. Spike S1 (an official private-app proof of concept, scheduled during development) decides whether an official adapter replaces or complements it later behind the same Ring boundary. The contract does not change.
-- **The 10-second outcome vs unmeasured hops:** the bridge's internal 0.5-second target is enforced in CI. The end-to-end figure is measured in the pilot. If it misses 10 seconds, the slow hop is identified, and this spec is amended before release.
+- **The 10-second outcome vs unmeasured hops:** the bridge's internal 0.5-second target is enforced in CI. The pilot then showed that most of the delay comes before the bridge. On 2 January 2027 the owner replaced the 10 seconds from end to end with a limit for the bridge's own share (SC-001).
 - **The 7-day unattended outcome vs Ring's session behaviour for non-US accounts:** verified by a 7-day soak in the pilot. A failure goes back to plan.
 
 ### Key Entities *(include if feature involves data)*
@@ -356,7 +360,7 @@ Ring sharing grants the account read access. For each household the user can sel
 
 ### Measurable Outcomes
 
-- **SC-001**: A HIGH event reaches every connected agent within 10 seconds of the device triggering (the acceptance ceiling). The goal is 5 seconds at the 95th percentile, measured in a pilot log. A MEDIUM event reaches agents within 30 seconds. The bridge's own processing takes at most 0.5 seconds at the 95th percentile, checked automatically on every change.
+- **SC-001**: The bridge adds at most 2 seconds to a HIGH alert at the 95th percentile, and never more than 5 seconds while the connection works. This time starts when Ring's message reaches the home, for a camera on the official interface its signed callback, and ends when the receiving service accepts the alert. It is measured in a pilot log. Ring's own share is measured and reported, but has no limit. A MEDIUM event reaches agents within 30 seconds. The bridge's own processing takes at most 0.5 seconds at the 95th percentile, checked automatically on every change.
 - **SC-002**: No HIGH event is lost. In a kill-and-restart test and across a dropped home link, 100% of events are readable from the agent's cursor, with none skipped and no repeats beyond the same event id.
 - **SC-003**: The bridge runs at least 7 consecutive days with no manual Ring re-login, recorded in a pilot journal.
 - **SC-004**: 0 Disarm or camera-light actions run without valid individual approval. Every arming command requires valid individual confirmation or valid authorization for automatic arming. For actions requiring individual confirmation, 100% of attempts with a missing, expired, reused or foreign confirmation are refused, and every Disarm attempt is refused while Disarm is off or when the request lacks a correct bridge PIN.

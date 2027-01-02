@@ -46,6 +46,12 @@ The owner had the other two, `0a357d40` and `e1b94c2b`, corrected in 006.
 | The workflow cannot build an image without deploying it | 2 |
 | The workflow uses the Bicep version of the machine it gets. It needs a fixed one, and a test that compares the compiled template with the last one that was deployed (DRIFT-006-04) | 2 |
 
+## Found in the field
+
+| What | Points |
+| --- | ---: |
+| Ring often sends a quicker notice before its signed callback, about 2 seconds earlier in half of 27 cases. Find out whether the bridge can use it and still send one alert for each event | 3 |
+
 ## Dependency updates
 
 | What | Points |

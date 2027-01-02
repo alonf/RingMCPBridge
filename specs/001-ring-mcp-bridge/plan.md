@@ -61,7 +61,7 @@ Details, versions and sources for each line are in [research.md](research.md) (R
 **Performance Goals**:
 
 - At most 0.5 s p95 inside the bridge, checked in CI.
-- HIGH events within 10 s end to end, with a goal of 5 s p95. MEDIUM events within 30 s.
+- At most 2 s p95 and 5 s in any case from Ring's message at home to the accepted HIGH alert, while the connection works (changed on 2 January 2027). MEDIUM events within 30 s.
 - Reconnect within 60 s. Stale shown within 2 minutes.
 - Overview replies of about 8,000 tokens at most. A 60 s tool deadline.
 

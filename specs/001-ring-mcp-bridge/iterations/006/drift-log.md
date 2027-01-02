@@ -60,6 +60,14 @@
 - **Resolution**: fixed, and the deployment of `80fdfc2` on 1 January 2027 showed it. Both files have their old form again. One comment tells Bicep that the constant `'[]'` in `main.bicep` is no secret. Bicep 0.41.2 and 0.50.24 now give the same compiled template. Its part for the core is the same as in `77cf043`, which was deployed without a problem.
 - **Class closure**: NONE - the workflow still uses the version that the machine has, and neither the preview nor the validation of Azure shows such an error inside a module. The seed of iteration 007 has both.
 
+### DRIFT-006-05 — SC-001 limits Ring's delay, which the bridge cannot change
+
+- **Observed**: Five of 136 alerts needed more than 10 seconds on the first day in the field. In all five, the event reached the home late, and the bridge then needed at most 1.5 seconds.
+- **Requirement citation**: SC-001. The specification says that it is amended when the pilot misses 10 seconds.
+- **Effect**: The bridge could fail SC-001 although it is fast, or pass it although it adds too much itself.
+- **Resolution**: resolved by the owner on 2 January 2027. SC-001 now limits the bridge's own share, 2 seconds at the 95th percentile and 5 seconds in any case while the connection works. Ring's share is reported. The specification, the plans, the task V02 and the quickstart are changed. The workshop records keep the old numbers as history.
+- **Class closure**: NONE - a changed goal has no automatic check. The CI still checks the 0.5 seconds inside the bridge.
+
 <!--
   Every new ### DRIFT-... event includes:
 
