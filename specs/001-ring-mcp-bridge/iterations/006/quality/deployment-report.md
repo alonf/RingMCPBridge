@@ -14,7 +14,7 @@
 | Update of the home connector | Successful. The link was open again after about 4 seconds |
 | Events after the restart of the home | The home sent 88 known events again, and the core recognised all of them as duplicates |
 | First hour | No warning and no error on either side, no mismatch in the audit |
-| Real doorbell press | Open |
+| First real doorbell press | Sent once, accepted by the receiving service 4.8 seconds after the press. The time of the press is from Ring |
 
 ## The report before the deployment
 

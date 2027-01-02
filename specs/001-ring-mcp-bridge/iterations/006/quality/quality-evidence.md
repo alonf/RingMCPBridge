@@ -209,4 +209,13 @@ The Implementer reproduced `8a2e1c82` in a temporary test, which is not committe
 
 ### V02: field evidence, started
 
-Commit `80fdfc2` runs in Azure and at home since 1 January 2027. The [deployment report](deployment-report.md) has the results of the deployment. Still open: the timed doorbell presses (SC-001), one outage of the core and one dropped home link (SC-002), and the real alerts (FR-043).
+Commit `80fdfc2` runs in Azure and at home since 1 January 2027. The [deployment report](deployment-report.md) has the results of the deployment. 
+
+First day:
+
+- The first real doorbell press went out once. The receiving service accepted it 4.8 seconds after the press. The start time comes from Ring, so the press does not count for SC-001.
+- Door sensors: opening and closing two doors reached the home's log.
+- Time from the event to the accepted alert, first tries, all kinds of events: median 1.5 seconds and 95% within 8.6 seconds for 136 alerts of the new version. The released version had 2.4 and 8.7 seconds for 1982 alerts in the two weeks before.
+- Five of the 136 alerts needed more than 10 seconds (3.7%, the released version had 3.2%). In all five, the event reached the home late. The bridge then needed at most 1.5 seconds. A press can be late in the same way, which is a risk for SC-001.
+
+Still open: the timed doorbell presses (SC-001), one outage of the core and one dropped home link (SC-002), and the real alerts (FR-043).
