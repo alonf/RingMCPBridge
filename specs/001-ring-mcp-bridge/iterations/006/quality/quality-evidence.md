@@ -221,4 +221,17 @@ First day:
 
 On 2 January 2027 the owner changed SC-001, see DRIFT-006-05.
 
-Still open: nine more real doorbell presses (SC-001), one outage of the core and one dropped home link (SC-002), and the real alerts (FR-043).
+Outage test, 2 January 2027, approved by the owner:
+
+| Step | Result |
+| --- | --- |
+| Core stopped for 21 minutes | Azure raised the alert 11 minutes after the stop. The core was ready 72 seconds after the start command, and the home connected at once |
+| Press while the core was stopped | Found in Ring's history 2 minutes after the core was ready. An alert went out 46 seconds later |
+| Home connector stopped for 4 minutes | It connected 2 seconds after its start |
+| Press while the home connector was stopped | Not found by the quicker reads in the first 15 minutes. The regular read found one press without a callback about one hour after the start, and an alert went out 44 seconds later |
+
+- The cause of the hour is not known. Ring's repeated callbacks did not arrive either, although the home was connected again.
+- That the late press is the one of the test is likely, but not proven: the logs do not show the time of the press.
+- Each press was recovered once. Whether each reader can read both presses from its cursor is not checked yet.
+
+Still open: the real doorbell presses up to ten (SC-001), the readers' lists (SC-002), and the arrival of the email and the SMS (FR-043).

@@ -23,8 +23,8 @@
 ## Summary
 
 **Total drift events**: 5
-**Resolution rate**: 80% (4/5 resolved)
-**Specification drift**: One, the fifth event. The owner changed SC-001. The first event refines an approved hazard control. The second one misses a limit of another control and waits for the owner. The third one concerns the choice of the reviewer. The fourth one is a template that a newer version of the Bicep tool rejects.
+**Resolution rate**: 100% (5/5 resolved)
+**Specification drift**: One, the fifth event. The owner changed SC-001. The first event refines an approved hazard control. The second one misses a limit of another control, and the owner accepted it. The third one concerns the choice of the reviewer. The fourth one is a template that a newer version of the Bicep tool rejects.
 
 ## Events
 
@@ -40,7 +40,7 @@
 - **Observed**: Hazard row H10 allows 5 seconds for the first step on slow storage. It took 0.6 to 0.8 seconds with an empty cache. When SQL Server also had to create its first statistics, it took 4.9 and 5.4 seconds.
 - **Requirement citation**: Hazard control H10, a provisional limit [P].
 - **Effect**: The slow part is a read before the chain is locked. The new core starts to serve later, and events wait at home. The limit protects against a wait of two minutes, after which an event becomes a late summary.
-- **Resolution**: open. The Implementer proposes to accept it. The owner decides together with the deployment.
+- **Resolution**: accepted by the owner on 2 January 2027.
 - **Class closure**: NONE - the time depends on the storage and on whether the database already has its statistics. An automated test on a fast database would not show it. The deployment report has the measurements.
 
 ### DRIFT-006-03 — The third code review ended without a result, and Copilot was refused at first

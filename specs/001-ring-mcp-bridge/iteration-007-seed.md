@@ -51,6 +51,7 @@ The owner had the other two, `0a357d40` and `e1b94c2b`, corrected in 006.
 | What | Points |
 | --- | ---: |
 | Ring often sends a quicker notice before its signed callback, about 2 seconds earlier in half of 27 cases. Find out whether the bridge can use it and still send one alert for each event | 3 |
+| After the home was away, a press came back only one hour later, with the regular read of Ring's history. The quicker reads end after 15 minutes. Read more often in the first hour. Check too that a press which Ring lists more than 15 minutes late cannot be missed for good | 3 |
 
 ## Dependency updates
 
